@@ -55,7 +55,7 @@ internal class KeypadLayer(
      * String-resource id of the menu row picked last, so reopening the
      * menu lands there instead of back at the top. Repeat actions
      * (zoom in twice, undo twice, Bottom then Top) otherwise cost a
-     * full D-pad walk down a twenty-three-row list every time. Stored by
+     * full D-pad walk down a twenty-five-row list every time. Stored by
      * row identity, not index: the Clear-find row comes and goes with
      * find highlights and shifts every row below Find.
      */
@@ -299,6 +299,11 @@ internal class KeypadLayer(
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
             R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
             R.string.keypad_menu_reload to { activeView()?.reload() },
+            // No address bar to type muse.ai into: if a link or a sign-in
+            // hop strands the main page somewhere else, this row is the
+            // way back. It navigates the main page, so during a popup it
+            // explains instead, like New chat above.
+            R.string.keypad_menu_home to { goHome() },
             // Back is the right softkey; without this row there is no way
             // forward again on a keypad phone.
             R.string.keypad_menu_forward to { forwardPage() },
@@ -320,7 +325,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-four rows is a long D-pad walk. The first nine are numbered
+        // Twenty-five rows (twenty-six with Clear find) is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before. The menu also
         // reopens on the row picked last (see lastMenuRow), so a repeat
@@ -818,6 +823,30 @@ internal class KeypadLayer(
             return
         }
         activity.openInBrowser(url)
+    }
+
+    /**
+     * Menu Home: load muse.ai in the main page again. Already-home is
+     * said out loud instead of reloading under the user (a reload could
+     * drop a half-typed draft for nothing); Reload is its own row for
+     * when that is what is wanted. Find highlights belong to the page
+     * being left, so they clear before the jump.
+     */
+    private fun goHome() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull ?: return
+        val url = webView.url?.trim().orEmpty()
+        val atHome = url == SiteConfig.HOME_URL ||
+            url == SiteConfig.HOME_URL.trimEnd('/')
+        if (atHome) {
+            toast(activity.getString(R.string.keypad_already_home))
+            return
+        }
+        if (findView === webView) clearFind()
+        webView.loadSiteUrl(SiteConfig.HOME_URL)
     }
 
     private fun showHelp() {
