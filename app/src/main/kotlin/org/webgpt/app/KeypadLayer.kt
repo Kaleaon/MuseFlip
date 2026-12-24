@@ -2,8 +2,12 @@ package org.webgpt.app
 
 import android.content.Context
 import android.content.Intent
+import android.text.InputType
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
+import android.widget.EditText
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONTokener
@@ -38,9 +42,27 @@ internal class KeypadLayer(
     private val imageActions: ImageActions,
 ) {
 
+    /**
+     * The visible page carrying find-in-page highlights, if any. While it
+     * is set, # steps to the next match and * to the previous one (there
+     * is no Ctrl+F on a keypad phone); both keys type normally again once
+     * the highlights are cleared or the page they were on goes away.
+     */
+    private var findView: WebView? = null
+
     /** @return true if the key was consumed. */
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_POUND || code == KeyEvent.KEYCODE_STAR) {
+            // Only borrow #/* while find highlights are up on the page the
+            // user is looking at. A popup opening over the searched page,
+            // or that page closing, hands the keys back to typing.
+            val target = findView
+            if (target == null || target.parent == null || target !== activeView()) {
+                if (target != null) clearFind()
+                return false
+            }
+        }
         if (code !in HANDLED_KEYS) return false
         // Consume the matching key-up so the WebView never sees half a press
         // (and Back does not also fire onBackPressed on release).
@@ -65,6 +87,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (event.repeatCount == 0) unlessEditing(event) { activate() }
             }
+            // Find stepping borrows #/* only while highlights are up (see
+            // the guard above); while typing they stay literal characters.
+            KeyEvent.KEYCODE_POUND ->
+                if (event.repeatCount == 0) unlessEditing(event) { findView?.findNext(true) }
+            KeyEvent.KEYCODE_STAR ->
+                if (event.repeatCount == 0) unlessEditing(event) { findView?.findNext(false) }
         }
         return true
     }
@@ -137,7 +165,11 @@ internal class KeypadLayer(
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.activate();") { value ->
             val result = parseJsString(value)
             when {
-                result == "editable" -> showKeyboard()
+                result == "editable" -> {
+                    // Typing takes #/* back as literal characters.
+                    clearFind()
+                    showKeyboard()
+                }
                 // Center on a highlighted image opens share/save — the
                 // keypad replacement for long-press.
                 result != null && result.startsWith("image:") ->
@@ -168,6 +200,7 @@ internal class KeypadLayer(
         val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.focusComposer();") { value ->
             if (value == "true") {
+                clearFind()
                 showKeyboard()
             } else {
                 toast(activity.getString(R.string.keypad_no_composer))
@@ -195,48 +228,133 @@ internal class KeypadLayer(
     }
 
     private fun showMenu() {
-        val items = arrayOf(
-            activity.getString(R.string.keypad_menu_composer),
-            activity.getString(R.string.keypad_menu_done_typing),
-            activity.getString(R.string.keypad_menu_voice),
-            activity.getString(R.string.keypad_menu_new_chat),
-            activity.getString(R.string.keypad_menu_reload),
-            activity.getString(R.string.keypad_menu_settings),
-            activity.getString(R.string.keypad_menu_share),
-            activity.getString(R.string.keypad_menu_image),
-            activity.getString(R.string.keypad_menu_zoom_in),
-            activity.getString(R.string.keypad_menu_zoom_out),
-            activity.getString(R.string.keypad_menu_help),
+        // Label/action pairs, not parallel indices: the clear-find row only
+        // exists while highlights are up, and an index table would drift.
+        val entries = mutableListOf<Pair<Int, () -> Unit>>(
+            R.string.keypad_menu_composer to { focusComposer() },
+            R.string.keypad_menu_done_typing to { doneTyping(announce = true) },
+            R.string.keypad_menu_voice to { toggleVoice() },
+            // New chat navigates the main page; while a popup (sign-in) is
+            // up that page is hidden, so say so instead of navigating
+            // behind the user's back. Reload/forward/find/share act on the
+            // visible page.
+            R.string.keypad_menu_new_chat to {
+                if (activity.popups.hasOpenPopup()) {
+                    toast(activity.getString(R.string.keypad_finish_popup_first))
+                } else {
+                    eval("newChat()")
+                }
+            },
+            R.string.keypad_menu_reload to { activeView()?.reload() },
+            // Back is the right softkey; without this row there is no way
+            // forward again on a keypad phone.
+            R.string.keypad_menu_forward to { forwardPage() },
+            R.string.keypad_menu_find to { findInPage() },
         )
+        if (findView != null && findView === activeView()) {
+            entries += R.string.keypad_menu_find_clear to {
+                clearFind()
+                toast(activity.getString(R.string.keypad_find_cleared))
+            }
+        }
+        entries += listOf<Pair<Int, () -> Unit>>(
+            R.string.keypad_menu_settings to {
+                activity.startActivity(Intent(activity, SettingsActivity::class.java))
+            },
+            R.string.keypad_menu_share to {
+                activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
+            },
+            R.string.keypad_menu_image to { imageActionsFromMenu() },
+            // No pinch on a keypad phone: zoom lives in the menu and acts
+            // on the visible page, popup included.
+            R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
+            R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
+            R.string.keypad_menu_help to { showHelp() },
+        )
+        val items = entries.map { activity.getString(it.first) }.toTypedArray()
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_title)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> focusComposer()
-                    1 -> doneTyping(announce = true)
-                    2 -> toggleVoice()
-                    // New chat navigates the main page; while a popup (sign-in)
-                    // is up that page is hidden, so say so instead of
-                    // navigating behind the user's back. Reload/share act on
-                    // the visible page.
-                    3 -> if (activity.popups.hasOpenPopup()) {
-                        toast(activity.getString(R.string.keypad_finish_popup_first))
-                    } else {
-                        eval("newChat()")
-                    }
-                    4 -> activeView()?.reload()
-                    5 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
-                    6 -> activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
-                    7 -> imageActionsFromMenu()
-                    // No pinch on a keypad phone: zoom lives in the menu and
-                    // acts on the visible page, popup included.
-                    8 -> zoomPage(inward = true)
-                    9 -> zoomPage(inward = false)
-                    10 -> showHelp()
-                }
-            }
+            .setItems(items) { _, which -> entries[which].second() }
             .show()
             .focusFirstListItem()
+    }
+
+    /** Menu Forward for the visible page; says so when there is nowhere ahead. */
+    private fun forwardPage() {
+        val webView = activeView() ?: return
+        if (webView.canGoForward()) {
+            webView.goForward()
+        } else {
+            toast(activity.getString(R.string.keypad_no_forward))
+        }
+    }
+
+    /**
+     * Find in page without Ctrl+F: type the words, matches highlight on
+     * the visible page, then #/* step through them (see [findView]).
+     */
+    private fun findInPage() {
+        val webView = activeView() ?: return
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        val input = EditText(activity).apply {
+            hint = activity.getString(R.string.keypad_find_hint)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(pad, pad, pad, pad)
+            // D-pad Down from the field lands on the dialog's Find button.
+            nextFocusDownId = android.R.id.button1
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_find)
+            .setView(input)
+            .setPositiveButton(R.string.keypad_find_search) { _, _ ->
+                val query = input.text.toString().trim()
+                if (query.isEmpty()) {
+                    toast(activity.getString(R.string.keypad_find_empty))
+                } else {
+                    startFind(webView, query)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // Typing is the point: focus the field, not the button, and bind
+        // the IME to it the same way the composer path does.
+        input.requestFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.restartInput(input)
+        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun startFind(webView: WebView, query: String) {
+        clearFind()
+        webView.setFindListener { _, numberOfMatches, isDoneCounting ->
+            if (!isDoneCounting) return@setFindListener
+            // The searched popup may have closed while counting.
+            if (webView.parent == null) {
+                webView.setFindListener(null)
+                return@setFindListener
+            }
+            // One-shot: findNext would re-enter this listener, so drop it
+            // before the user starts stepping with #/*.
+            webView.setFindListener(null)
+            if (numberOfMatches == 0) {
+                webView.clearMatches()
+                toast(activity.getString(R.string.keypad_find_none))
+            } else {
+                findView = webView
+                toast(
+                    activity.getString(R.string.keypad_find_matches, numberOfMatches)
+                )
+            }
+        }
+        webView.findAllAsync(query)
+    }
+
+    /** Drops find highlights and hands #/* back to typing. */
+    private fun clearFind() {
+        findView?.clearMatches()
+        findView = null
     }
 
     /** Image share/save without long-press: focused/largest visible image. */
@@ -306,6 +424,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_POUND,
+            KeyEvent.KEYCODE_STAR,
         )
 
         /**
