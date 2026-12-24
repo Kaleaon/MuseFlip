@@ -45,6 +45,34 @@ internal object TextSize {
 }
 
 /**
+ * Persisted Desktop site choice from the keypad menu. Off (the mobile
+ * user agent) is the default and what sign-in was built around; on asks
+ * sites for their desktop layout, the escape hatch when a mobile page
+ * hides a control or a sign-in hop misbehaves. Remembered across
+ * restarts so a page that only works as desktop keeps working, and read
+ * back by the main WebView and every popup so the whole sign-in chain
+ * presents one consistent browser.
+ */
+internal object SiteMode {
+    private const val PREF_KEY = "keypad_desktop_site"
+
+    fun isDesktop(context: Context): Boolean =
+        context.appPrefs.getBoolean(PREF_KEY, false)
+
+    /** The user agent the saved choice asks for. */
+    fun userAgent(context: Context): String =
+        if (isDesktop(context)) SiteConfig.DESKTOP_USER_AGENT
+        else SiteConfig.USER_AGENT
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val desktop = !isDesktop(context)
+        context.appPrefs.edit().putBoolean(PREF_KEY, desktop).apply()
+        return desktop
+    }
+}
+
+/**
  * Pages the user saved from the keypad menu (bookmarks), newest first.
  * Finding a chat again means walking the site's own list with the D-pad,
  * which is slow on a keypad phone; a saved page is one menu row and one

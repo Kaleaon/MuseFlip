@@ -32,6 +32,16 @@ object SiteConfig {
             "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     /**
+     * Desktop Chrome token for the menu's Desktop site toggle: some pages
+     * (or a broken mobile layout / sign-in hop) only work, or only offer
+     * a control, in their desktop form. No "Mobile" token, so sites serve
+     * the desktop layout; zoom and Larger text make it readable at 480 wide.
+     */
+    const val DESKTOP_USER_AGENT =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    /**
      * Sent with every top-level load. An empty X-Requested-With stops the
      * WebView from announcing the app package, which makes Muse show its
      * "install the app" banner.

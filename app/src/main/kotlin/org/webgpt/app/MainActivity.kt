@@ -387,7 +387,9 @@ class MainActivity : Activity() {
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
 
-            userAgentString = SiteConfig.USER_AGENT
+            // Mobile by default; the menu's Desktop site toggle is
+            // remembered, so a rebuilt WebView keeps the chosen form.
+            userAgentString = SiteMode.userAgent(this@MainActivity)
 
             useWideViewPort = true
             loadWithOverviewMode = true

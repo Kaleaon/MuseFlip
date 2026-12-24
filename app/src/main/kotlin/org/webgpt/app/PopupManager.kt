@@ -145,6 +145,17 @@ internal class PopupManager(private val activity: MainActivity) {
         }
     }
 
+    /**
+     * Applies a Desktop site toggle to every popup already created, so a
+     * sign-in popup opened afterwards (it copies the main view's agent)
+     * and one still around present the same browser as the main page.
+     */
+    fun applyUserAgent(userAgent: String) {
+        for (popup in views.toList()) {
+            popup.settings.userAgentString = userAgent
+        }
+    }
+
     fun pauseAll() {
         for (popup in views.toList()) {
             try {

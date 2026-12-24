@@ -360,12 +360,21 @@ internal class KeypadLayer(
             // names the file and then it is gone. This row opens the
             // phone's downloads list; fail-soft if it has none.
             R.string.keypad_menu_downloads to { openDownloads() },
+            // Desktop site: the row names the form a press switches to,
+            // like Save/Remove above. The escape hatch when the mobile
+            // page hides a control or a sign-in hop misbehaves; the
+            // choice is remembered (see SiteMode).
+            (if (SiteMode.isDesktop(activity)) {
+                R.string.keypad_menu_mobile_site
+            } else {
+                R.string.keypad_menu_desktop_site
+            }) to { toggleDesktopSite() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-one rows (thirty-two with Clear find or Stop loading)
+        // Thirty-two rows (thirty-three with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -404,6 +413,10 @@ internal class KeypadLayer(
             // if the picked flavour is gone, land on the saved list.
             R.string.keypad_menu_save_page,
             R.string.keypad_menu_remove_saved -> R.string.keypad_menu_saved_pages
+            // Desktop/Mobile flips the same way; land on Downloads,
+            // the row it hangs off, if the picked flavour is gone.
+            R.string.keypad_menu_desktop_site,
+            R.string.keypad_menu_mobile_site -> R.string.keypad_menu_downloads
             else -> R.string.keypad_menu_find
         }
         val startRow = entries.indexOfFirst { it.first == lastMenuRow }
@@ -795,6 +808,34 @@ internal class KeypadLayer(
         activity.webViewOrNull?.settings?.textZoom = percent
         activity.popups.applyTextZoom(percent)
         toast(activity.getString(R.string.keypad_text_size, percent))
+    }
+
+    /**
+     * Menu Desktop site / Mobile site: flips the saved user agent,
+     * applies it to the main page and every popup, and reloads the main
+     * page so the site serves the other form. During a popup it explains
+     * instead: swapping the browser identity mid-sign-in can break the
+     * chain, and the reload would land on the hidden main page anyway.
+     * Find highlights belong to the form being left, so they clear.
+     */
+    private fun toggleDesktopSite() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val desktop = SiteMode.toggle(activity)
+        val userAgent = SiteMode.userAgent(activity)
+        val webView = activity.webViewOrNull
+        webView?.settings?.userAgentString = userAgent
+        activity.popups.applyUserAgent(userAgent)
+        if (findView === webView) clearFind()
+        webView?.reload()
+        toast(
+            activity.getString(
+                if (desktop) R.string.keypad_desktop_site_on
+                else R.string.keypad_desktop_site_off
+            )
+        )
     }
 
     private fun zoomPage(inward: Boolean) {
