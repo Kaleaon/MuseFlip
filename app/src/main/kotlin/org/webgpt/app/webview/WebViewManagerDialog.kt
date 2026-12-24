@@ -12,6 +12,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.openInBrowser
+import org.webgpt.app.scrollableDialogMessage
 
 /**
  * Material AlertDialog that hosts the WebView picker UI.
@@ -128,16 +129,24 @@ class WebViewManagerDialog @JvmOverloads constructor(
     }
 
     private fun showInfoDialog() {
+        // Keypad: the body is several lines at 480px wide, so it gets the
+        // shared D-pad-scrollable dialog body (like help/welcome) instead
+        // of a plain message whose overflow needs a touch drag. Focus
+        // lands on the text; Down past the end reaches Understood, and
+        // Center there returns to the manager. Back still cancels (and
+        // dismisses the manager too, when it is cancelable).
+        val scroll = scrollableDialogMessage(
+            activity, activity.getString(R.string.webview_info_body)
+        )
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.webview_info_title)
-            .setMessage(R.string.webview_info_body)
+            .setView(scroll)
             .setPositiveButton(R.string.understood, null)
             .setOnCancelListener {
                 if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
             }
             .show()
-            // Keypad: Center on Understood returns to the manager.
-            .getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        scroll.post { scroll.requestFocus() }
     }
 
     private fun buildSources(): List<WebViewSource> = listOf(
