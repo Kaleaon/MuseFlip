@@ -339,12 +339,16 @@ internal class KeypadLayer(
             // sign-in hop, a page that needs a real browser). Fail-soft
             // if the phone has no browser at all.
             R.string.keypad_menu_browser to { openPageInBrowser() },
+            // Long-press link menu, keypad edition: share / open in the
+            // phone's browser / copy the highlighted link without opening
+            // it here first (Center is what opens it here).
+            R.string.keypad_menu_link to { linkActionsFromMenu() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-seven rows (twenty-eight with Clear find or Stop loading)
+        // Twenty-eight rows (twenty-nine with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -873,6 +877,73 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Link actions: the long-press link menu a keypad phone cannot
+     * do. Center opens the highlighted link here; this row is for the
+     * other things a browser offers on a link — share it, hand it to
+     * the phone's browser, or copy its address — without leaving the
+     * page being read. A highlighted image inside a link counts as that
+     * link. Only http/https links get actions: a javascript:/data: href
+     * is page machinery, not an address to share or hand to another app,
+     * and Copy highlighted already covers plain copying.
+     */
+    private fun linkActionsFromMenu() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.highlightedLink();"
+        ) { value ->
+            val result = parseJsString(value)
+            when {
+                result.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_link_none))
+                result == "nonweb" ->
+                    toast(activity.getString(R.string.keypad_link_not_web))
+                else -> {
+                    // Helper returns the address, a newline, then the
+                    // link's label (possibly empty); the address itself
+                    // never carries a newline.
+                    val url = result.substringBefore('\n').trim()
+                    val label = result.substringAfter('\n', "").trim()
+                    if (url.isEmpty()) {
+                        toast(activity.getString(R.string.keypad_link_none))
+                    } else {
+                        showLinkActions(url, label)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Link-actions dialog: label + full address, D-pad-scrollable. */
+    private fun showLinkActions(url: String, label: String) {
+        val shownLabel = label.ifEmpty {
+            activity.getString(R.string.keypad_link_untitled)
+        }
+        val body = scrollableDialogMessage(
+            activity,
+            activity.getString(R.string.keypad_link_body, shownLabel, url),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_link)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_link_share) { _, _ ->
+                activity.shareText(label.takeIf { it.isNotEmpty() }, url)
+            }
+            .setNeutralButton(R.string.keypad_menu_browser) { _, _ ->
+                activity.openInBrowser(url)
+            }
+            .setNegativeButton(R.string.keypad_link_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(url)) R.string.keypad_copied_link
+                        else R.string.keypad_copy_failed
+                    )
+                )
+            }
+            .show()
+        body.post { body.requestFocus() }
+    }
+
+    /**
      * Menu Home: load muse.ai in the main page again. Already-home is
      * said out loud instead of reloading under the user (a reload could
      * drop a half-typed draft for nothing); Reload is its own row for
@@ -953,7 +1024,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.editHistory) return;
+              if (window.__flipgpt && window.__flipgpt.highlightedLink) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -1417,6 +1488,35 @@ internal class KeypadLayer(
                     clean(cur.getAttribute && cur.getAttribute('alt')) ||
                     clean(typeof cur.value === 'string' ? cur.value : '');
                   return label ? 'text:' + label : null;
+                },
+                // Menu Link actions (no long-press link menu on a keypad
+                // phone): the highlighted link, or the link wrapping a
+                // highlighted image/element. Returns the address, a
+                // newline, and the label (possibly empty) so the dialog
+                // can show both; 'nonweb' for a javascript:/data:/mailto:
+                // href, which is not an address to share or hand to the
+                // phone's browser; null when no link is highlighted.
+                // Reading only: the orange highlight stays put.
+                highlightedLink: function () {
+                  function clean(s) {
+                    return (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+                  }
+                  var cur = liveCursor();
+                  if (!cur) return null;
+                  var a = null;
+                  if ((cur.tagName || '').toLowerCase() === 'a' && cur.href) {
+                    a = cur;
+                  } else if (cur.closest) {
+                    try { a = cur.closest('a[href]'); } catch (e) {}
+                  }
+                  if (!a || !a.href) return null;
+                  var href = String(a.href).trim();
+                  if (!/^https?:\/\//i.test(href)) return 'nonweb';
+                  var label = clean(a.textContent) ||
+                    clean(a.getAttribute && a.getAttribute('aria-label')) ||
+                    clean(a.getAttribute && a.getAttribute('title')) ||
+                    clean(cur.getAttribute && cur.getAttribute('alt'));
+                  return href + '\n' + label;
                 },
                 // Menu Select all text (no long-press on a keypad
                 // phone): select everything in the same box Paste would
