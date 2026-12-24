@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="28dp"
-            android:text="WebGPT"
+            android:text="MuseFlip"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="14sp" />
 
@@ -157,6 +157,8 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/webview_manager_button"
+                    android:focusable="true"
+                    android:nextFocusDown="@id/webview_optimize_switch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
@@ -202,6 +204,9 @@
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/webview_optimize_switch"
+                        android:focusable="true"
+                        android:nextFocusUp="@id/webview_manager_button"
+                        android:nextFocusDown="@id/loading_progress_switch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="16dp" />
@@ -269,6 +274,9 @@
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/loading_progress_switch"
+                    android:focusable="true"
+                    android:nextFocusUp="@id/webview_optimize_switch"
+                    android:nextFocusDown="@id/check_update_button"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp" />
@@ -343,6 +351,9 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/check_update_button"
+                    android:focusable="true"
+                    android:nextFocusUp="@id/loading_progress_switch"
+                    android:nextFocusDown="@id/apply_button"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
@@ -423,7 +434,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="org.webgpt.app"
+                        android:text="org.museflip.app"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:fontFamily="monospace" />
@@ -436,6 +447,8 @@
         <!-- ============ APPLY BUTTON ============ -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/apply_button"
+            android:focusable="true"
+            android:nextFocusUp="@id/check_update_button"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:text="Apply &amp; restart app"

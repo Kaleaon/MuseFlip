@@ -23,11 +23,14 @@
     android:paddingBottom="5dp"
     android:focusable="true"
     android:clickable="true"
+    android:descendantFocusability="blocksDescendants"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
     <com.google.android.material.radiobutton.MaterialRadioButton
         android:id="@+id/rdo_check"
+        android:focusable="false"
+        android:clickable="false"
         android:background="@null"
         android:layout_width="wrap_content"
         android:layout_height="match_parent" />

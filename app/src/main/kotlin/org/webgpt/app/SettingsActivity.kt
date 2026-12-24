@@ -24,7 +24,14 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
-        findViewById<Button>(R.id.webview_manager_button).setOnClickListener { showWebViewManager() }
+        val webViewManagerButton = findViewById<Button>(R.id.webview_manager_button)
+        webViewManagerButton.setOnClickListener { showWebViewManager() }
+        // Keypad-first (Schok, no touch): land D-pad focus on the first
+        // control so Up/Down + Center work immediately, instead of leaving
+        // focus on the ScrollView where arrows only scroll. The explicit
+        // nextFocusUp/Down chain in activity_settings.xml then walks
+        // manager -> switches -> update -> apply in visual order.
+        webViewManagerButton.post { webViewManagerButton.requestFocus() }
 
         // Persists immediately; takes effect after "Apply & restart".
         bindPrefSwitch(R.id.webview_optimize_switch, App.PREF_WEBVIEW_OPTIMIZE, "Optimize WebView")
