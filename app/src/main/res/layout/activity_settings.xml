@@ -19,7 +19,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Settings"
+            android:text="@string/settings_heading"
             android:textColor="?attr/colorOnBackground"
             android:textSize="32sp"
             android:textStyle="bold"
@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="28dp"
-            android:text="MuseFlip"
+            android:text="@string/app_name"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="14sp" />
 
@@ -62,7 +62,7 @@
                     android:layout_marginEnd="14dp"
                     android:layout_marginTop="2dp"
                     android:src="@drawable/ic_info"
-                    android:contentDescription="info" />
+                    android:contentDescription="@string/settings_info_description" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -73,7 +73,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Google sign-in"
+                        android:text="@string/google_sign_in_title"
                         android:textColor="?attr/colorOnSecondaryContainer"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -83,7 +83,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
-                        android:text="If Google refuses to sign in on the first try, alternate between entering your full Gmail address (example@gmail.com) and just the username (example) a few times. Google checks whether the address is a real Gmail account, and after a couple of attempts it usually lets you through."
+                        android:text="@string/google_sign_in_tip"
                         android:textColor="?attr/colorOnSecondaryContainer"
                         android:textSize="13sp" />
 
@@ -97,7 +97,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="10dp"
-            android:text="WebView"
+            android:text="@string/settings_section_webview"
             android:textColor="?attr/colorPrimary"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -222,7 +222,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="10dp"
-            android:text="Interface"
+            android:text="@string/settings_section_interface"
             android:textColor="?attr/colorPrimary"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -290,7 +290,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="10dp"
-            android:text="Updates"
+            android:text="@string/settings_section_updates"
             android:textColor="?attr/colorPrimary"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -372,7 +372,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="10dp"
-            android:text="About"
+            android:text="@string/settings_section_about"
             android:textColor="?attr/colorPrimary"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -404,7 +404,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Version"
+                        android:text="@string/about_version_label"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
 
@@ -412,7 +412,6 @@
                         android:id="@+id/about_version"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="6.0"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
 
@@ -427,14 +426,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Package"
+                        android:text="@string/about_package_label"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
 
                     <TextView
+                        android:id="@+id/about_package"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="org.museflip.app"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:fontFamily="monospace" />
@@ -451,7 +450,7 @@
             android:nextFocusUp="@id/check_update_button"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:text="Apply &amp; restart app"
+            android:text="@string/apply_restart"
             android:textSize="16sp"
             android:textStyle="bold"
             app:backgroundTint="?attr/colorPrimary"

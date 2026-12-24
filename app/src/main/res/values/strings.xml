@@ -125,4 +125,24 @@
     <string name="offline_retry">Retry</string>
     <string name="offline_close_app">Close app</string>
     <string name="share_relay_failed">Couldn\'t open the share in %1$s</string>
+
+    <!-- Layout text (Settings / WebView picker / image sheet / loading):
+         every visible label lives in resources, none hardcoded in XML.
+         About version/package are set from the installed app at runtime. -->
+    <string name="settings_heading">Settings</string>
+    <string name="settings_info_description">Info</string>
+    <string name="google_sign_in_title">Google sign-in</string>
+    <string name="google_sign_in_tip">If Google refuses to sign in on the first try, alternate between entering your full Gmail address (example@gmail.com) and just the username (example) a few times. Google checks whether the address is a real Gmail account, and after a couple of attempts it usually lets you through.</string>
+    <string name="settings_section_webview">WebView</string>
+    <string name="settings_section_interface">Interface</string>
+    <string name="settings_section_updates">Updates</string>
+    <string name="settings_section_about">About</string>
+    <string name="about_version_label">Version</string>
+    <string name="about_package_label">Package</string>
+    <string name="apply_restart">Apply &amp; restart app</string>
+    <string name="webview_tab_installed">Installed</string>
+    <string name="webview_tab_downloader">Downloader</string>
+    <string name="image_share_via">Send via other apps</string>
+    <string name="image_save_folder">Save to Download folder</string>
+    <string name="loading_description">Loading</string>
 </resources>

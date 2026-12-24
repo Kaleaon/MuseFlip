@@ -56,6 +56,9 @@ class SettingsActivity : Activity() {
         checkUpdateButton.setOnClickListener { checkForUpdates() }
 
         findViewById<TextView>(R.id.about_version).text = appVersion
+        // Actual installed package, not a layout literal — stays truthful
+        // if the applicationId ever changes (Joe decision still open).
+        findViewById<TextView>(R.id.about_package).text = packageName
 
         // The toggles persist on their own. This button restarts the process so
         // changes that need a fresh start (the optimize hook) take effect.

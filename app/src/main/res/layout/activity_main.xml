@@ -65,7 +65,7 @@
             android:src="@drawable/logo_black"
             android:adjustViewBounds="true"
             android:scaleType="fitCenter"
-            android:contentDescription="loading" />
+            android:contentDescription="@string/loading_description" />
 
     </FrameLayout>
 
