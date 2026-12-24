@@ -55,7 +55,7 @@ internal class KeypadLayer(
      * String-resource id of the menu row picked last, so reopening the
      * menu lands there instead of back at the top. Repeat actions
      * (zoom in twice, undo twice, Bottom then Top) otherwise cost a
-     * full D-pad walk down a twenty-two-row list every time. Stored by
+     * full D-pad walk down a twenty-three-row list every time. Stored by
      * row identity, not index: the Clear-find row comes and goes with
      * find highlights and shifts every row below Find.
      */
@@ -306,12 +306,16 @@ internal class KeypadLayer(
             // means stepping back through every page between. The history
             // list jumps straight to the page picked.
             R.string.keypad_menu_history to { showHistory() },
+            // No address bar on a keypad phone: this row shows where the
+            // visible page actually is (sign-in hops included) and can
+            // copy the full address for pasting elsewhere.
+            R.string.keypad_menu_address to { showPageAddress() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-two rows is a long D-pad walk. The first nine are numbered
+        // Twenty-three rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before. The menu also
         // reopens on the row picked last (see lastMenuRow), so a repeat
@@ -744,6 +748,46 @@ internal class KeypadLayer(
                 )
             }
         }
+    }
+
+    /**
+     * Menu Page address for the visible page: its title and full address
+     * in a D-pad-scrollable dialog, with Copy address on the positive
+     * button. There is no address bar to glance at on this phone, and a
+     * sign-in hop that lands somewhere unexpected is only diagnosable if
+     * the user can see (and copy) where they actually are. The address
+     * copied is the one shown, even if the page navigates itself under
+     * the open dialog.
+     */
+    private fun showPageAddress() {
+        val webView = activeView() ?: return
+        val url = webView.url?.trim().orEmpty()
+        if (url.isEmpty()) {
+            toast(activity.getString(R.string.keypad_address_none))
+            return
+        }
+        val title = webView.title
+            ?.replace(Regex("\\s+"), " ")?.trim()
+            .takeUnless { it.isNullOrEmpty() }
+            ?: activity.getString(R.string.keypad_history_untitled)
+        val body = scrollableDialogMessage(
+            activity,
+            activity.getString(R.string.keypad_address_body, title, url),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_address)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_address_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(url)) R.string.keypad_address_copied
+                        else R.string.keypad_copy_failed
+                    )
+                )
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+        body.post { body.requestFocus() }
     }
 
     private fun showHelp() {
