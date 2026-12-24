@@ -51,8 +51,8 @@ object NavigationPolicy {
     private const val GOOGLE_ACCOUNTS_PREFIX = "accounts.google."
 
     /**
-     * True for exactly the listed domain or any subdomain of it ("chatgpt.com",
-     * "auth.openai.com"), never for look-alikes such as "evilchatgpt.com".
+     * True for exactly the listed domain or any subdomain of it ("muse.ai",
+     * "accounts.google.com"), never for look-alikes such as "evilmuse.ai".
      */
     fun isAllowedHost(host: String?): Boolean =
         host != null && SiteConfig.ALLOWED_HOSTS.any { hostIs(host, it) }
@@ -99,7 +99,7 @@ object NavigationPolicy {
 
     /**
      * True if the page a WebView is on right now belongs to the sign-in chain
-     * (accounts.google.com, auth.openai.com or a login hop host). A navigation
+     * (accounts.google.com, meta.com, facebook.com or a login hop host). A navigation
      * started from such a page is part of the login. One started from a chat page
      * is a link the user tapped.
      */
@@ -109,7 +109,7 @@ object NavigationPolicy {
     }
 
     /**
-     * Main-frame host policy. Only ChatGPT, OpenAI and Google's sign-in entry
+     * Main-frame host policy. Only Muse, Meta/Facebook and Google's sign-in entry
      * point load from anywhere. The rest of the allowlist (google.com, gemini,
      * googleusercontent.com, gstatic.com) loads in the app only while a sign-in
      * is in progress: the login chain hops through those hosts, but a link the
@@ -147,9 +147,9 @@ object NavigationPolicy {
 
     /**
      * Policy for iframes: the full allowlist plus the login hops. URLs without a
-     * host (blob:, data:) must load. Blocking them broke ChatGPT's embedded
-     * investigation panel with "Error loading application: Runtime error", since
-     * that panel is an iframe app whose URL has no host.
+     * host (blob:, data:) must load. Blocking them broke embedded iframe
+     * panels upstream (the panel app's URL has no host), and Muse may
+     * embed the same way.
      */
     fun decideFrame(url: String?): Decision {
         val uri = parse(url) ?: return Decision.LOAD

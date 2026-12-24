@@ -45,7 +45,7 @@ internal class LoadingScreen(private val activity: MainActivity) {
     }
 
     /**
-     * Reports page progress to the bar. chatgpt.com reports 100% before its
+     * Reports page progress to the bar. The site can report 100% before its
      * single-page app has hydrated, so the raw value is mapped onto 0 to 90%.
      * Only [hideNow] completes the bar, from the same "really ready" signal
      * that dismisses the overlay.

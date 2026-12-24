@@ -58,7 +58,7 @@ class ShareHandler(private val activity: MainActivity) {
     /**
      * When a file was last injected. The site re-opens its file input after a
      * programmatic attach, and answering that with the pending file would
-     * attach it twice and trip ChatGPT's attachment limit.
+     * attach it twice and trip the site's attachment limit.
      */
     @Volatile var lastFileInjectionAt = 0L
 

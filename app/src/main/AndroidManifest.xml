@@ -110,7 +110,7 @@
              panned window leaves the composer under the keyboard and the
              page's visualViewport logic never sees a resize. Pinning
              adjustResize makes the window (and thus the WebView viewport)
-             always shrink when the IME opens, which is what chatgpt.com's
+             always shrink when the IME opens, which is what the site's
              own keyboard handling expects. -->
         <activity
             android:name=".MainActivity"
@@ -127,12 +127,12 @@
         </activity>
 
         <!--
-          The share target ("SHARE TEXT / FILES INTO WEBGPT"). It is a transparent
-          trampoline that forwards every share into WebGPT's own task — see
+          The share target ("SHARE TEXT / FILES INTO MUSEFLIP"). It is a transparent
+          trampoline that forwards every share into MuseFlip's own task — see
           ShareRelayActivity. The share filters are here, not on MainActivity, so no
           MainActivity (and no launch window of it) is ever created in the sender's
           task. All of them live on this one activity, so the share sheet still lists
-          WebGPT once. Transparent: nothing flashes while it forwards. noHistory:
+          MuseFlip once. Transparent: nothing flashes while it forwards. noHistory:
           self-destructs the moment it is backgrounded. taskAffinity="": it owns no
           task of its own and can never spawn one. excludeFromRecents is deliberately
           NOT set — the relay lives in the SENDER's task, and that flag would hide the
@@ -145,7 +145,7 @@
             android:noHistory="true"
             android:taskAffinity="">
 
-            <!-- Receive text shares ("Ask WebGPT" appears in the share menu
+            <!-- Receive text shares ("Ask MuseFlip" appears in the share menu
                  when sharing text from other apps) -->
             <intent-filter android:label="Ask MuseFlip">
                 <action android:name="android.intent.action.SEND" />
@@ -160,7 +160,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <!-- "Ask WebGPT" in text selection menu (long-press text in any app) -->
+            <!-- "Ask MuseFlip" in text selection menu (long-press text in any app) -->
             <intent-filter android:label="Ask MuseFlip">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />

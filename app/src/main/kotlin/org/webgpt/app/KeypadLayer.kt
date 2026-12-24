@@ -142,6 +142,12 @@ internal class KeypadLayer(
                 // keypad replacement for long-press.
                 result != null && result.startsWith("image:") ->
                     imageActions.showDialog(result.removePrefix("image:"))
+                // Center cycles a dropdown / steps a slider (no touch
+                // dropdown to drive); say what it landed on.
+                result != null && result.startsWith("select:") ->
+                    toast(activity.getString(R.string.keypad_selected, result.removePrefix("select:")))
+                result != null && result.startsWith("range:") ->
+                    toast(activity.getString(R.string.keypad_selected, result.removePrefix("range:")))
             }
         }
     }
@@ -325,17 +331,32 @@ internal class KeypadLayer(
                 return null;
               }
               function focusables() {
-                var sel = 'a[href],button,input,textarea,select,img,' +
-                  '[contenteditable="true"],[role="button"],[tabindex]';
+                var sel = 'a[href],button,input,textarea,select,img,summary,' +
+                  'label[for],[contenteditable="true"],[role="button"],' +
+                  '[role="switch"],[role="checkbox"],[role="radio"],' +
+                  '[role="menuitem"],[role="tab"],[role="link"],[tabindex]';
                 var all = document.querySelectorAll(sel);
                 var out = [];
                 for (var i = 0; i < all.length && out.length < 300; i++) {
                   var el = all[i];
                   if (el.disabled) continue;
+                  if ((el.type || '').toLowerCase() === 'hidden') continue;
                   if (el.getAttribute && el.getAttribute('tabindex') === '-1' &&
                       !isEditable(el)) continue;
-                  if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') continue;
+                  if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') continue;
+                  if (el.closest && el.closest('[aria-hidden="true"]')) continue;
                   if (!visible(el)) continue;
+                  // One stop per control: skip elements nested inside an
+                  // already-kept one (a span in a button, the input inside
+                  // its label). Images stay even inside links, so Center
+                  // can still offer share/save on them.
+                  var nested = false;
+                  if ((el.tagName || '').toLowerCase() !== 'img') {
+                    for (var k = 0; k < out.length; k++) {
+                      if (out[k].contains && out[k].contains(el)) { nested = true; break; }
+                    }
+                  }
+                  if (nested) continue;
                   // Images are highlightable so Center can open share/save,
                   // but skip icons/avatars too small to be the point.
                   if ((el.tagName || '').toLowerCase() === 'img') {
@@ -426,6 +447,52 @@ internal class KeypadLayer(
                     window.__flipgptKeyFocusUntil = Date.now() + 5000;
                     cur.focus();
                     return 'editable';
+                  }
+                  // A label is often the visible target for a visually
+                  // hidden checkbox/switch; drive its control instead.
+                  var tag = (cur.tagName || '').toLowerCase();
+                  if (tag === 'label') {
+                    var ctl = cur.control ||
+                      document.getElementById(cur.getAttribute('for') || '');
+                    if (ctl && isEditable(ctl)) {
+                      mark(ctl);
+                      window.__flipgptKeyFocusUntil = Date.now() + 5000;
+                      ctl.focus();
+                      return 'editable';
+                    }
+                    if (ctl) cur = ctl; else { cur.click(); return 'clicked'; }
+                    tag = (cur.tagName || '').toLowerCase();
+                  }
+                  // No touch dropdown on a keypad phone: Center cycles a
+                  // select to its next enabled option (wrapping), and
+                  // steps a slider up by one step (wrapping to the low
+                  // end). Both fire the events a real pick would.
+                  if (tag === 'select' && cur.options && cur.options.length) {
+                    var n = cur.options.length, next = -1;
+                    for (var s = 1; s <= n; s++) {
+                      var cand = (cur.selectedIndex + s) % n;
+                      if (!cur.options[cand].disabled) { next = cand; break; }
+                    }
+                    if (next < 0) return 'none';
+                    cur.selectedIndex = next;
+                    cur.dispatchEvent(new Event('input', {bubbles: true}));
+                    cur.dispatchEvent(new Event('change', {bubbles: true}));
+                    return 'select:' + (cur.options[next].text || cur.value || '');
+                  }
+                  if (tag === 'input' && (cur.type || '').toLowerCase() === 'range') {
+                    var lo = parseFloat(cur.min), hi = parseFloat(cur.max);
+                    if (isNaN(lo)) lo = 0;
+                    if (isNaN(hi)) hi = 100;
+                    var step = parseFloat(cur.step);
+                    if (isNaN(step) || step <= 0) step = (hi - lo) / 10 || 1;
+                    var val = parseFloat(cur.value);
+                    if (isNaN(val)) val = lo;
+                    val = val + step;
+                    if (val > hi) val = lo;
+                    cur.value = val;
+                    cur.dispatchEvent(new Event('input', {bubbles: true}));
+                    cur.dispatchEvent(new Event('change', {bubbles: true}));
+                    return 'range:' + cur.value;
                   }
                   try { cur.focus({preventScroll: true}); } catch (e) {}
                   cur.click();

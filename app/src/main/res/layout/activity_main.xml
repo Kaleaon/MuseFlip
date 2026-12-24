@@ -41,7 +41,7 @@
              INSIDE the overlay so it appears exactly when the logo
              appears and fades out with the whole overlay — it never
              animates or pulses on its own. Progress is HONEST, not raw:
-             chatgpt.com reports 100% before the SPA has hydrated (the
+             the site can report 100% before the SPA has hydrated (the
              misleading full load the loading screen's detection system
              exists for), so the bar maps the raw percentage onto 0–90%
              and is only completed to 100% by hideLoadingOverlayNow() —
