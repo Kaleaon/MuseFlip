@@ -64,7 +64,7 @@ internal class PopupManager(private val activity: MainActivity) {
         // No Android blue focus surround alongside the orange keypad
         // highlight (Joe, Dec 24, 2026); same as the main WebView.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            popup.isDefaultFocusHighlightEnabled = false
+            popup.setDefaultFocusHighlightEnabled(false)
         }
 
         popup.settings.apply {

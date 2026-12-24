@@ -364,7 +364,7 @@ class MainActivity : Activity() {
         // selection. The orange DOM highlight (or the composer's own
         // ring while typing) is the only indicator.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            webView.isDefaultFocusHighlightEnabled = false
+            webView.setDefaultFocusHighlightEnabled(false)
         }
         webView.requestFocus()
         applyWebViewBackground(webView)
