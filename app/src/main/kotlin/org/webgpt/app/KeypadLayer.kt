@@ -230,14 +230,17 @@ internal class KeypadLayer(
     private fun showMenu() {
         // Label/action pairs, not parallel indices: the clear-find row only
         // exists while highlights are up, and an index table would drift.
+        // Order is by how often a keypad user reaches for each row, and the
+        // first nine rows carry their number key as a shortcut (see below),
+        // so the everyday actions sit inside 1-9 and Settings/Help, which
+        // are rare, close the list instead of splitting the page actions.
         val entries = mutableListOf<Pair<Int, () -> Unit>>(
             R.string.keypad_menu_composer to { focusComposer() },
-            R.string.keypad_menu_done_typing to { doneTyping(announce = true) },
             R.string.keypad_menu_voice to { toggleVoice() },
             // New chat navigates the main page; while a popup (sign-in) is
             // up that page is hidden, so say so instead of navigating
-            // behind the user's back. Reload/forward/find/share act on the
-            // visible page.
+            // behind the user's back. The page actions below act on the
+            // visible page instead.
             R.string.keypad_menu_new_chat to {
                 if (activity.popups.hasOpenPopup()) {
                     toast(activity.getString(R.string.keypad_finish_popup_first))
@@ -245,10 +248,15 @@ internal class KeypadLayer(
                     eval("newChat()")
                 }
             },
-            R.string.keypad_menu_reload to { activeView()?.reload() },
-            // Back is the right softkey; without this row there is no way
-            // forward again on a keypad phone.
-            R.string.keypad_menu_forward to { forwardPage() },
+            R.string.keypad_menu_done_typing to { doneTyping(announce = true) },
+            // No long-press copy on a keypad phone: copy whatever the
+            // orange highlight is sitting on (link address, image
+            // address, draft, or label text).
+            R.string.keypad_menu_copy to { copyHighlighted() },
+            R.string.keypad_menu_image to { imageActionsFromMenu() },
+            R.string.keypad_menu_share to {
+                activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
+            },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -258,33 +266,47 @@ internal class KeypadLayer(
             }
         }
         entries += listOf<Pair<Int, () -> Unit>>(
-            R.string.keypad_menu_settings to {
-                activity.startActivity(Intent(activity, SettingsActivity::class.java))
-            },
-            R.string.keypad_menu_share to {
-                activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
-            },
-            R.string.keypad_menu_image to { imageActionsFromMenu() },
-            // No long-press copy on a keypad phone: copy whatever the
-            // orange highlight is sitting on (link address, image
-            // address, draft, or label text).
-            R.string.keypad_menu_copy to { copyHighlighted() },
+            // A long chat is dozens of D-pad scrolls end to end; jump
+            // straight to the newest messages, or back to the start.
+            R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
+            R.string.keypad_menu_top to { scrollToEdge(bottom = false) },
             // No pinch on a keypad phone: zoom lives in the menu and acts
             // on the visible page, popup included.
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
             R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
-            // A long chat is dozens of D-pad scrolls end to end; jump
-            // straight to the start, or to the newest messages at the end.
-            R.string.keypad_menu_top to { scrollToEdge(bottom = false) },
-            R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
+            R.string.keypad_menu_reload to { activeView()?.reload() },
+            // Back is the right softkey; without this row there is no way
+            // forward again on a keypad phone.
+            R.string.keypad_menu_forward to { forwardPage() },
+            R.string.keypad_menu_settings to {
+                activity.startActivity(Intent(activity, SettingsActivity::class.java))
+            },
             R.string.keypad_menu_help to { showHelp() },
         )
-        val items = entries.map { activity.getString(it.first) }.toTypedArray()
-        MaterialAlertDialogBuilder(activity)
+        // Sixteen rows is a long D-pad walk. The first nine are numbered
+        // in the list and pressing that number key picks the row at once;
+        // the rest stay D-pad + Center, exactly as before.
+        val items = entries.mapIndexed { index, entry ->
+            val label = activity.getString(entry.first)
+            if (index < 9) "${index + 1}. $label" else label
+        }.toTypedArray()
+        val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_title)
             .setItems(items) { _, which -> entries[which].second() }
             .show()
-            .focusFirstListItem()
+        dialog.setOnKeyListener { _, keyCode, event ->
+            val index = keyCode - KeyEvent.KEYCODE_1
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 && index in 0..8 && index < entries.size
+            ) {
+                dialog.dismiss()
+                entries[index].second()
+                true
+            } else {
+                false
+            }
+        }
+        dialog.focusFirstListItem()
     }
 
     /** Menu Forward for the visible page; says so when there is nowhere ahead. */
