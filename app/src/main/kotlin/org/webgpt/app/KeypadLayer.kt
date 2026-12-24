@@ -276,6 +276,10 @@ internal class KeypadLayer(
             // Cut keeps it company there for the same reason.
             R.string.keypad_menu_select_all to { selectAllText() },
             R.string.keypad_menu_cut to { cutText() },
+            // No Ctrl+Z on a keypad either: undo/redo the last edit in
+            // the box being typed in or highlighted, beside Cut.
+            R.string.keypad_menu_undo to { editHistory(redo = false) },
+            R.string.keypad_menu_redo to { editHistory(redo = true) },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -293,7 +297,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Nineteen rows is a long D-pad walk. The first nine are numbered
+        // Twenty-one rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before.
         val items = entries.mapIndexed { index, entry ->
@@ -554,6 +558,42 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Undo/Redo edit: no Ctrl+Z on a keypad, and Select all plus
+     * the clear key can wipe a long draft in two presses. Acts only on
+     * the box being typed in or highlighted (like Cut, no composer
+     * fallback — the edit history belongs to a specific box), and says
+     * so when there is nothing to take back instead of doing nothing.
+     */
+    private fun editHistory(redo: Boolean) {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.editHistory(" + redo + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "undone", "redone" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            if (redo) R.string.keypad_redone
+                            else R.string.keypad_undone
+                        )
+                    )
+                }
+                "readonly" ->
+                    toast(activity.getString(R.string.keypad_paste_readonly))
+                "nothing" -> toast(
+                    activity.getString(
+                        if (redo) R.string.keypad_redo_nothing
+                        else R.string.keypad_undo_nothing
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_undo_none))
+            }
+        }
+    }
+
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
@@ -646,7 +686,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.cutText) return;
+              if (window.__flipgpt && window.__flipgpt.editHistory) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -1301,6 +1341,44 @@ internal class KeypadLayer(
                 cancelCut: function () {
                   pendingCut = null;
                   return true;
+                },
+                // Menu Undo/Redo edit (no Ctrl+Z on a keypad phone):
+                // take back, or re-apply, the last typing or deleting
+                // in the box being typed in or highlighted. No composer
+                // fallback, like Cut: the history belongs to the box
+                // the user is in. The before/after comparison is the
+                // verdict, because execCommand can claim success with
+                // an empty history; a menu Paste or Cut made through
+                // the value setter may not be in that history, which
+                // then honestly reports 'nothing'. Returns 'undone',
+                // 'redone', 'nothing', 'readonly', or 'none'.
+                editHistory: function (redo) {
+                  var ae = document.activeElement;
+                  var target = null;
+                  if (isEditable(ae) && visible(ae)) {
+                    target = ae;
+                  } else {
+                    var cur = liveCursor();
+                    if (cur && isEditable(cur)) target = cur;
+                  }
+                  if (!target) return 'none';
+                  if (target.disabled || target.readOnly) return 'readonly';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  var before = (tag === 'input' || tag === 'textarea') ?
+                    (typeof target.value === 'string' ? target.value : '') :
+                    (target.textContent || '');
+                  var done = false;
+                  try {
+                    done = !!(document.execCommand &&
+                      document.execCommand(redo ? 'redo' : 'undo',
+                        false, null));
+                  } catch (e) {}
+                  var after = (tag === 'input' || tag === 'textarea') ?
+                    (typeof target.value === 'string' ? target.value : '') :
+                    (target.textContent || '');
+                  if (!done || after === before) return 'nothing';
+                  return redo ? 'redone' : 'undone';
                 },
                 // Menu Paste (no long-press on a keypad phone): insert at
                 // the caret of the box being typed in, else the
