@@ -28,7 +28,7 @@
 
     <!-- First-launch welcome dialog -->
     <string name="welcome_title">Welcome to MuseFlip</string>
-    <string name="welcome_body">MuseFlip is a D-pad and feature-phone client for Muse (muse.ai), built on the FlipGPT/WebGPT stack for keypad phones like the Schok SC3218.\n\nLeft softkey opens the menu (new chat, reload, settings, share, image actions, keypad help). Right softkey goes back. D-pad Up/Down scrolls, Left/Right steps the orange highlight through links, buttons and images, Center opens the highlighted item or starts typing. Highlight an image and press Center to share or save it — no long-press needed. The Call key starts or ends voice.\n\nSign in once and MuseFlip keeps you signed in across restarts. If a sign-in provider is blocked in the WebView, try another sign-in option Muse offers.</string>
+    <string name="welcome_body">MuseFlip is a D-pad and feature-phone client for Muse (muse.ai), built on the FlipGPT/WebGPT stack for keypad phones like the Schok SC3218.\n\nLeft softkey opens the menu (new chat, reload, settings, share, image actions, keypad help). Right softkey goes back, and while typing it leaves the message box instead of exiting. D-pad Up/Down scrolls, Left/Right steps the orange highlight through links, buttons and images, Center opens the highlighted item or starts typing. Highlight an image and press Center to share or save it — no long-press needed. The Call key starts or ends voice.\n\nSign in once and MuseFlip keeps you signed in across restarts. If a sign-in provider is blocked in the WebView, try another sign-in option Muse offers.</string>
 
     <!-- Image actions bottom sheet -->
     <string name="image_actions_title">Image</string>
@@ -45,6 +45,9 @@
     <!-- D-pad / softkey menu -->
     <string name="keypad_menu_title">MuseFlip Menu</string>
     <string name="keypad_menu_composer">Type a message</string>
+    <string name="keypad_menu_done_typing">Done typing (leave message box)</string>
+    <string name="keypad_done_typing">Left the message box — D-pad scrolls and steps again</string>
+    <string name="keypad_not_typing">Not in the message box</string>
     <string name="keypad_menu_voice">Voice on/off (Call key)</string>
     <string name="keypad_voice_started">Voice starting…</string>
     <string name="keypad_voice_stopped">Voice ended</string>
@@ -55,8 +58,8 @@
     <string name="keypad_menu_share">Share page</string>
     <string name="keypad_menu_image">Image actions</string>
     <string name="keypad_menu_help">Keypad help</string>
-    <string name="keypad_no_composer">No message box on this page yet</string>
+    <string name="keypad_no_composer">No message box here yet — sign in first, or wait for the page to finish loading</string>
     <string name="keypad_no_image">No image on screen — scroll to one first</string>
     <string name="keypad_help_title">Keypad help</string>
-    <string name="keypad_help_body">Left softkey: menu (new chat, reload, settings, share, image actions).\n\nRight softkey: back (closes popups, then page history, then exits).\n\nD-pad Up/Down: scroll the page.\n\nD-pad Left/Right: move the orange highlight through links, buttons and the message box.\n\nCenter: open the highlighted item; on a highlighted image, share or save it; with nothing highlighted, jump to the message box to type.\n\nImage actions in the menu acts on the largest image on screen.\n\nCall key: start or end voice (also in the left-softkey menu).\n\nWhile typing, the D-pad moves the text cursor instead. Press the left softkey for the menu at any time.</string>
+    <string name="keypad_help_body">Left softkey: menu (new chat, reload, settings, share, image actions).\n\nRight softkey: back (closes popups, then page history, then exits).\n\nD-pad Up/Down: scroll the page.\n\nD-pad Left/Right: move the orange highlight through links, buttons and the message box.\n\nCenter: open the highlighted item; on a highlighted image, share or save it; with nothing highlighted, jump to the message box to type.\n\nImage actions in the menu acts on the largest image on screen.\n\nCall key: start or end voice (also in the left-softkey menu).\n\nWhile typing, the D-pad moves the text cursor instead. Press the right softkey once to leave the message box (it will not exit the app), or pick Done typing in the left-softkey menu. Press the left softkey for the menu at any time.\n\nIf typing does not appear: pick Type a message in the menu so the message box has focus, then type. If keys still do nothing, reload the page from the menu and try again.\n\nIf sign-in is blocked (\'browser or app may not be secure\' or a provider refuses): go back and try another sign-in option Muse offers, such as email instead of Google. Sign in once and MuseFlip keeps you signed in across restarts — do not clear the app\'s storage, or you will have to sign in again. If a sign-in page opens in the phone\'s browser instead of in MuseFlip, note which page it was; that host still needs adding.</string>
 </resources>

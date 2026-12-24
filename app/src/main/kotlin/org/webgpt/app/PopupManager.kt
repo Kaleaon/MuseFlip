@@ -67,8 +67,8 @@ internal class PopupManager(private val activity: MainActivity) {
             allowContentAccess = false
         }
 
-        // Third-party cookies stay enabled here: the accounts.google.com / auth.openai.com
-        // redirect chain needs them.
+        // Third-party cookies stay enabled here: the Muse sign-in redirect
+        // chain (meta.com / facebook.com / accounts.google.com) needs them.
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(popup, true)
@@ -103,6 +103,9 @@ internal class PopupManager(private val activity: MainActivity) {
         remove(top)
         return true
     }
+
+    /** True if a popup is on screen (same test [closeTop] uses). */
+    fun hasOpenPopup(): Boolean = views.any { it.parent != null }
 
     fun pauseAll() {
         for (popup in views.toList()) {

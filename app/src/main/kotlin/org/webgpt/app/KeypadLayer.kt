@@ -45,7 +45,7 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) showMenu()
             }
             KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_BACK -> {
-                if (event.repeatCount == 0) activity.handleBackKey()
+                if (event.repeatCount == 0) handleBack()
             }
             KeyEvent.KEYCODE_CALL -> {
                 if (event.repeatCount == 0) toggleVoice()
@@ -75,6 +75,45 @@ internal class KeypadLayer(
                 webView.dispatchKeyEvent(event)
             } else {
                 action()
+            }
+        }
+    }
+
+    /**
+     * RIGHT softkey / Back, in order: close an open popup (sign-in chain),
+     * else leave the message box if typing (so Back never exits the app
+     * from inside the composer), else normal back/history/exit.
+     */
+    private fun handleBack() {
+        if (activity.popups.hasOpenPopup()) {
+            activity.handleBackKey()
+            return
+        }
+        val webView = activity.webViewOrNull ?: run {
+            activity.handleBackKey()
+            return
+        }
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.isEditing();") { value ->
+            if (value == "true") {
+                doneTyping(announce = true)
+            } else {
+                activity.handleBackKey()
+            }
+        }
+    }
+
+    /** Leaves the message box: blur the editable, keep its highlight, drop the IME. */
+    private fun doneTyping(announce: Boolean) {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.blurEditing();") { value ->
+            hideKeyboard()
+            if (announce) {
+                toast(
+                    activity.getString(
+                        if (value == "true") R.string.keypad_done_typing
+                        else R.string.keypad_not_typing
+                    )
+                )
             }
         }
     }
@@ -125,12 +164,25 @@ internal class KeypadLayer(
         val webView = activity.webViewOrNull ?: return
         webView.requestFocus()
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        // Rebind the IME to the just-focused editable: on keypad phones the
+        // hardware keys reach the page through the input connection, and a
+        // stale connection from a previous field eats them. SHOW_IMPLICIT
+        // (not FORCED) so a hardware-keypad phone is not buried under a
+        // soft keyboard it cannot drive.
+        imm?.restartInput(webView)
         imm?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideKeyboard() {
+        val webView = activity.webViewOrNull ?: return
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(webView.windowToken, 0)
     }
 
     private fun showMenu() {
         val items = arrayOf(
             activity.getString(R.string.keypad_menu_composer),
+            activity.getString(R.string.keypad_menu_done_typing),
             activity.getString(R.string.keypad_menu_voice),
             activity.getString(R.string.keypad_menu_new_chat),
             activity.getString(R.string.keypad_menu_reload),
@@ -144,13 +196,14 @@ internal class KeypadLayer(
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> focusComposer()
-                    1 -> toggleVoice()
-                    2 -> eval("newChat()")
-                    3 -> activity.webViewOrNull?.reload()
-                    4 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
-                    5 -> activity.shareText(null, activity.webViewOrNull?.url ?: SiteConfig.HOME_URL)
-                    6 -> imageActionsFromMenu()
-                    7 -> showHelp()
+                    1 -> doneTyping(announce = true)
+                    2 -> toggleVoice()
+                    3 -> eval("newChat()")
+                    4 -> activity.webViewOrNull?.reload()
+                    5 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
+                    6 -> activity.shareText(null, activity.webViewOrNull?.url ?: SiteConfig.HOME_URL)
+                    7 -> imageActionsFromMenu()
+                    8 -> showHelp()
                 }
             }
             .show()
@@ -214,7 +267,7 @@ internal class KeypadLayer(
          */
         val HELPER_JS = """
             (function () {
-              if (window.__flipgpt && window.__flipgpt.toggleVoice) return;
+              if (window.__flipgpt && window.__flipgpt.blurEditing) return;
               var cursor = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
@@ -296,6 +349,15 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 isEditing: function () { return isEditable(document.activeElement); },
+                blurEditing: function () {
+                  var el = document.activeElement;
+                  if (!isEditable(el)) return false;
+                  el.blur();
+                  // Keep the highlight on the box just left, so Left/Right
+                  // stepping resumes from there instead of from the top.
+                  mark(el);
+                  return true;
+                },
                 scrollPage: function (dir) {
                   var cands = [];
                   var root = document.scrollingElement || document.documentElement;
