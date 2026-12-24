@@ -358,6 +358,14 @@ class MainActivity : Activity() {
 
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
+        // Single highlighter (Joe, Dec 24, 2026): Android's default focus
+        // highlight drew a blue surround around the focused WebView while
+        // the keypad layer's orange highlight was also up, jamming
+        // selection. The orange DOM highlight (or the composer's own
+        // ring while typing) is the only indicator.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.isDefaultFocusHighlightEnabled = false
+        }
         webView.requestFocus()
         applyWebViewBackground(webView)
 

@@ -3,6 +3,7 @@ package org.webgpt.app
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Message
 import android.util.Log
 import android.view.ViewGroup
@@ -60,6 +61,11 @@ internal class PopupManager(private val activity: MainActivity) {
         // same way in MainActivity.configureWebView.
         popup.isFocusable = true
         popup.isFocusableInTouchMode = true
+        // No Android blue focus surround alongside the orange keypad
+        // highlight (Joe, Dec 24, 2026); same as the main WebView.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            popup.isDefaultFocusHighlightEnabled = false
+        }
 
         popup.settings.apply {
             javaScriptEnabled = true

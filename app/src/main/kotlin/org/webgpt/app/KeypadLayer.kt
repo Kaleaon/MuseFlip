@@ -298,7 +298,14 @@ internal class KeypadLayer(
                 s.id = 'flipgpt-key-style';
                 s.textContent =
                   '.flipgpt-key-focus{outline:3px solid #F09609 !important;' +
-                  'outline-offset:2px !important;border-radius:4px !important;}';
+                  'outline-offset:2px !important;border-radius:4px !important;}' +
+                  /* Single indicator ownership (Joe, Dec 24 2026): while the
+                     orange keypad highlight is up, the page/browser blue
+                     focus ring must not show as a second highlighter. Real
+                     focus (typing) removes keypad mode, so the composer's
+                     own ring/caret is then the only indicator. */
+                  'html.flipgpt-keypad-mode *:focus{outline:none !important;' +
+                  'box-shadow:none !important;}';
                 (document.head || document.documentElement).appendChild(s);
               }
               function visible(el) {
@@ -370,15 +377,68 @@ internal class KeypadLayer(
               }
               function mark(el) {
                 ensureStyle();
+                // Orange owns the indicator: drop any real DOM focus (the
+                // blue ring) wherever it sits, including on el itself.
+                // Stepping only runs while not editing, so this never
+                // yanks focus out of a box the user is typing in; typing
+                // entry goes through realFocus() instead.
+                var ae = document.activeElement;
+                if (ae && ae !== document.body &&
+                    ae !== document.documentElement && ae.blur) {
+                  try { ae.blur(); } catch (e) {}
+                }
                 var old = document.querySelectorAll('.flipgpt-key-focus');
                 for (var i = 0; i < old.length; i++) {
                   if (old[i] !== el) old[i].classList.remove('flipgpt-key-focus');
                 }
                 cursor = el;
                 if (el) {
+                  document.documentElement.classList.add('flipgpt-keypad-mode');
                   el.classList.add('flipgpt-key-focus');
                   try { el.scrollIntoView({block: 'center', inline: 'nearest'}); } catch (e) {}
+                } else {
+                  document.documentElement.classList.remove('flipgpt-keypad-mode');
                 }
+              }
+              // Remove orange WITHOUT blurring: clearMark is how the
+              // indicator is handed to real focus (typing), so blurring
+              // here would yank focus straight back out of the box.
+              function clearMark() {
+                var old = document.querySelectorAll('.flipgpt-key-focus');
+                for (var i = 0; i < old.length; i++) {
+                  old[i].classList.remove('flipgpt-key-focus');
+                }
+                cursor = null;
+                document.documentElement.classList.remove('flipgpt-keypad-mode');
+              }
+              // Hand the indicator to real focus for typing: if the focus
+              // lands, orange and keypad mode go away so only the page's
+              // own ring/caret shows; if it does not land (focus guard,
+              // hidden field), orange stays as the sole indicator.
+              function realFocus(el) {
+                window.__flipgptKeyFocusUntil = Date.now() + 5000;
+                try { el.focus(); } catch (e) {}
+                if (document.activeElement === el) {
+                  clearMark();
+                  return true;
+                }
+                mark(el);
+                return false;
+              }
+              // After a Center/voice/new-chat click: a click often leaves
+              // real focus (blue ring) on the clicked control, or moves it
+              // into a text box the page opened. If a text box took focus,
+              // typing owns the indicator; otherwise blur and re-mark so
+              // orange is the only highlighter and stepping resumes here.
+              function afterClick(el) {
+                var ae = document.activeElement;
+                if (ae && isEditable(ae)) { clearMark(); return; }
+                if (el && el.isConnected && visible(el)) { mark(el); return; }
+                if (ae && ae.blur && ae !== document.body &&
+                    ae !== document.documentElement) {
+                  try { ae.blur(); } catch (e) {}
+                }
+                clearMark();
               }
               function liveCursor() {
                 if (cursor && cursor.isConnected && visible(cursor)) return cursor;
@@ -444,8 +504,7 @@ internal class KeypadLayer(
                     return isrc ? 'image:' + isrc : 'none';
                   }
                   if (isEditable(cur)) {
-                    window.__flipgptKeyFocusUntil = Date.now() + 5000;
-                    cur.focus();
+                    realFocus(cur);
                     return 'editable';
                   }
                   // A label is often the visible target for a visually
@@ -455,12 +514,11 @@ internal class KeypadLayer(
                     var ctl = cur.control ||
                       document.getElementById(cur.getAttribute('for') || '');
                     if (ctl && isEditable(ctl)) {
-                      mark(ctl);
-                      window.__flipgptKeyFocusUntil = Date.now() + 5000;
-                      ctl.focus();
+                      realFocus(ctl);
                       return 'editable';
                     }
-                    if (ctl) cur = ctl; else { cur.click(); return 'clicked'; }
+                    if (ctl) cur = ctl;
+                    else { cur.click(); afterClick(cur); return 'clicked'; }
                     tag = (cur.tagName || '').toLowerCase();
                   }
                   // No touch dropdown on a keypad phone: Center cycles a
@@ -477,6 +535,7 @@ internal class KeypadLayer(
                     cur.selectedIndex = next;
                     cur.dispatchEvent(new Event('input', {bubbles: true}));
                     cur.dispatchEvent(new Event('change', {bubbles: true}));
+                    mark(cur);
                     return 'select:' + (cur.options[next].text || cur.value || '');
                   }
                   if (tag === 'input' && (cur.type || '').toLowerCase() === 'range') {
@@ -492,10 +551,12 @@ internal class KeypadLayer(
                     cur.value = val;
                     cur.dispatchEvent(new Event('input', {bubbles: true}));
                     cur.dispatchEvent(new Event('change', {bubbles: true}));
+                    mark(cur);
                     return 'range:' + cur.value;
                   }
                   try { cur.focus({preventScroll: true}); } catch (e) {}
                   cur.click();
+                  afterClick(cur);
                   return 'clicked';
                 },
                 focusComposer: function () {
@@ -514,9 +575,7 @@ internal class KeypadLayer(
                     }
                   }
                   if (!el) return false;
-                  mark(el);
-                  window.__flipgptKeyFocusUntil = Date.now() + 5000;
-                  el.focus();
+                  realFocus(el);
                   return true;
                 },
                 newChat: function () {
@@ -526,6 +585,7 @@ internal class KeypadLayer(
                       (els[i].textContent || '');
                     if (/new (chat|conversation)|start (a )?new/i.test(label) && visible(els[i])) {
                       els[i].click();
+                      afterClick(els[i]);
                       return true;
                     }
                   }
@@ -558,6 +618,7 @@ internal class KeypadLayer(
                   if (!target) return 'none';
                   mark(target);
                   target.click();
+                  afterClick(target);
                   return stop ? 'stopped' : 'started';
                 },
                 currentImageSrc: function () {

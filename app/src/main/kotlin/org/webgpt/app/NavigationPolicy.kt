@@ -2,6 +2,7 @@ package org.webgpt.app
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import java.util.Locale
 
 /**
@@ -150,11 +151,18 @@ object NavigationPolicy {
      * host (blob:, data:) must load. Blocking them broke embedded iframe
      * panels upstream (the panel app's URL has no host), and Muse may
      * embed the same way.
+     *
+     * A non-allowlisted iframe navigation is BLOCKed silently, never handed
+     * to the system browser: an embedded frame (tracker, widget, captcha)
+     * must not hijack the phone's browser — or, on a phone with no
+     * browser, spam "no browser available" toasts and strand the user
+     * (Joe, Dec 24, 2026). Only a main-frame navigation the user can see
+     * may open externally.
      */
     fun decideFrame(url: String?): Decision {
         val uri = parse(url) ?: return Decision.LOAD
         val host = uri.host ?: return Decision.LOAD
-        return if (!isAllowedHost(host) && !isLoginHopUrl(uri)) Decision.OPEN_EXTERNALLY else Decision.LOAD
+        return if (!isAllowedHost(host) && !isLoginHopUrl(uri)) Decision.BLOCK else Decision.LOAD
     }
 }
 
@@ -166,8 +174,35 @@ object NavigationPolicy {
 internal fun NavigationPolicy.Decision.apply(context: Context, url: String): Boolean = when (this) {
     NavigationPolicy.Decision.LOAD -> false
     NavigationPolicy.Decision.OPEN_EXTERNALLY -> {
-        context.openInBrowser(url)
-        true
+        if (context.openInBrowser(url, showToastIfMissing = false)) {
+            true
+        } else {
+            // No browser/handler on this phone (Joe, Dec 24, 2026): never
+            // strand the user on a dead page or crash. An http/https link
+            // — including a sign-in hop to a host not yet allowlisted —
+            // loads here in the WebView instead, where the D-pad layer
+            // still drives it; other schemes have nowhere safe to go.
+            val scheme = try {
+                Uri.parse(url).scheme?.lowercase(Locale.ROOT)
+            } catch (t: Throwable) {
+                null
+            }
+            if (scheme == "http" || scheme == "https") {
+                toast(context, R.string.no_browser_opening_here)
+                false
+            } else {
+                toast(context, R.string.no_browser_available)
+                true
+            }
+        }
     }
     NavigationPolicy.Decision.BLOCK -> true
+}
+
+private fun toast(context: Context, messageRes: Int) {
+    try {
+        Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
+    } catch (t: Throwable) {
+        // A failed toast must not crash navigation handling.
+    }
 }
