@@ -96,7 +96,7 @@ class ShareRelayActivity : Activity() {
         if (text != null) {
             copyShareToClipboard(text)
         } else {
-            longToast("Couldn't open the share in ${getString(R.string.app_name)}")
+            longToast(getString(R.string.share_relay_failed, getString(R.string.app_name)))
         }
     }
 
