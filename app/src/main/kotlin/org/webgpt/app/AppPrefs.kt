@@ -2,6 +2,8 @@ package org.webgpt.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** The app's single SharedPreferences file. */
 internal val Context.appPrefs: SharedPreferences
@@ -39,5 +41,55 @@ internal object TextSize {
         val percent = STEPS[next]
         context.appPrefs.edit().putInt(PREF_KEY, percent).apply()
         return percent
+    }
+}
+
+/**
+ * Pages the user saved from the keypad menu (bookmarks), newest first.
+ * Finding a chat again means walking the site's own list with the D-pad,
+ * which is slow on a keypad phone; a saved page is one menu row and one
+ * Center press. Stored as a JSON array in the app prefs; a corrupt or
+ * hand-edited value reads as empty instead of crashing the menu.
+ */
+internal object SavedPages {
+    private const val PREF_KEY = "keypad_saved_pages"
+    private const val MAX_PAGES = 50
+
+    data class Page(val title: String, val url: String)
+
+    fun list(context: Context): List<Page> {
+        val raw = context.appPrefs.getString(PREF_KEY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val url = item.optString("url").trim()
+                if (url.isEmpty()) null
+                else Page(item.optString("title").trim(), url)
+            }
+        } catch (t: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun contains(context: Context, url: String): Boolean =
+        list(context).any { it.url == url }
+
+    /** Saves [page] at the front; re-saving a page refreshes its title. */
+    fun add(context: Context, page: Page) {
+        val pages = listOf(page) + list(context).filter { it.url != page.url }
+        store(context, pages.take(MAX_PAGES))
+    }
+
+    fun remove(context: Context, url: String) {
+        store(context, list(context).filter { it.url != url })
+    }
+
+    private fun store(context: Context, pages: List<Page>) {
+        val array = JSONArray()
+        pages.forEach { page ->
+            array.put(JSONObject().put("title", page.title).put("url", page.url))
+        }
+        context.appPrefs.edit().putString(PREF_KEY, array.toString()).apply()
     }
 }

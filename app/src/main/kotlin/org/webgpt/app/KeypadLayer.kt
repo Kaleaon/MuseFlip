@@ -330,6 +330,16 @@ internal class KeypadLayer(
             // means stepping back through every page between. The history
             // list jumps straight to the page picked.
             R.string.keypad_menu_history to { showHistory() },
+            // Saved pages (bookmarks): finding a chat again in the
+            // site's own list is a long D-pad walk, so the main page can
+            // be saved here and reopened from the list below. The save
+            // row flips to Remove while the main page is already saved.
+            (if (mainPageIsSaved()) {
+                R.string.keypad_menu_remove_saved
+            } else {
+                R.string.keypad_menu_save_page
+            }) to { toggleSavedPage() },
+            R.string.keypad_menu_saved_pages to { showSavedPages() },
             // No address bar on a keypad phone: this row shows where the
             // visible page actually is (sign-in hops included) and can
             // copy the full address for pasting elsewhere.
@@ -348,7 +358,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-eight rows (twenty-nine with Clear find or Stop loading)
+        // Thirty rows (thirty-one with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -381,10 +391,13 @@ internal class KeypadLayer(
                 false
             }
         }
-        val fallbackRow = if (lastMenuRow == R.string.keypad_menu_stop_loading) {
-            R.string.keypad_menu_reload
-        } else {
-            R.string.keypad_menu_find
+        val fallbackRow = when (lastMenuRow) {
+            R.string.keypad_menu_stop_loading -> R.string.keypad_menu_reload
+            // The save row flips between Save and Remove with the page;
+            // if the picked flavour is gone, land on the saved list.
+            R.string.keypad_menu_save_page,
+            R.string.keypad_menu_remove_saved -> R.string.keypad_menu_saved_pages
+            else -> R.string.keypad_menu_find
         }
         val startRow = entries.indexOfFirst { it.first == lastMenuRow }
             .takeIf { it >= 0 }
@@ -941,6 +954,87 @@ internal class KeypadLayer(
             }
             .show()
         body.post { body.requestFocus() }
+    }
+
+    /** True while the main page's address is in the saved list. */
+    private fun mainPageIsSaved(): Boolean {
+        val url = activity.webViewOrNull?.url?.trim().orEmpty()
+        return url.isNotEmpty() && SavedPages.contains(activity, url)
+    }
+
+    /**
+     * Menu Save this page / Remove saved page, acting on the main page:
+     * a popup is a sign-in hop or share sheet, never the page worth
+     * keeping, so during one this explains instead of saving the hidden
+     * page behind it. Only http/https addresses are saved — about: and
+     * data: pages have nothing to reopen later.
+     */
+    private fun toggleSavedPage() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull ?: return
+        val url = webView.url?.trim().orEmpty()
+        if (!url.startsWith("https://", ignoreCase = true) &&
+            !url.startsWith("http://", ignoreCase = true)
+        ) {
+            toast(activity.getString(R.string.keypad_saved_not_web))
+            return
+        }
+        if (SavedPages.contains(activity, url)) {
+            SavedPages.remove(activity, url)
+            toast(activity.getString(R.string.keypad_saved_removed))
+        } else {
+            val title = webView.title
+                ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+            SavedPages.add(activity, SavedPages.Page(title, url))
+            toast(activity.getString(R.string.keypad_saved_added))
+        }
+    }
+
+    /**
+     * Menu Saved pages: newest first, Center reopens the page in the
+     * main view. Chat pages often share one title, so a repeated title
+     * gets its address appended, like Page history. Picking the page
+     * already on screen says so instead of reloading under a draft.
+     */
+    private fun showSavedPages() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val pages = SavedPages.list(activity)
+        if (pages.isEmpty()) {
+            toast(activity.getString(R.string.keypad_saved_none))
+            return
+        }
+        val items = pages.map { page ->
+            val address = shortAddress(page.url)
+            when {
+                page.title.isEmpty() ->
+                    address.ifEmpty {
+                        activity.getString(R.string.keypad_history_untitled)
+                    }
+                pages.count { it.title == page.title } > 1 &&
+                    address.isNotEmpty() -> "${page.title} — $address"
+                else -> page.title
+            }
+        }.toTypedArray()
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_saved_pages)
+            .setItems(items) { _, which ->
+                val webView = activity.webViewOrNull ?: return@setItems
+                val target = pages[which].url
+                if (webView.url?.trim() == target) {
+                    toast(activity.getString(R.string.keypad_saved_here))
+                } else {
+                    if (findView === webView) clearFind()
+                    webView.loadSiteUrl(target)
+                }
+            }
+            .show()
+        dialog.focusListItem(0)
     }
 
     /**
