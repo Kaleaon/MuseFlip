@@ -265,6 +265,10 @@ internal class KeypadLayer(
                 activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
             },
             R.string.keypad_menu_image to { imageActionsFromMenu() },
+            // No long-press copy on a keypad phone: copy whatever the
+            // orange highlight is sitting on (link address, image
+            // address, draft, or label text).
+            R.string.keypad_menu_copy to { copyHighlighted() },
             // No pinch on a keypad phone: zoom lives in the menu and acts
             // on the visible page, popup included.
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
@@ -374,6 +378,37 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Copy highlighted: the keypad replacement for long-press copy.
+     * A highlighted link/image copies its address; anything else copies
+     * its text (a draft in the message box, a button label). Nothing
+     * highlighted and nothing selected says so instead of copying air.
+     */
+    private fun copyHighlighted() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.highlightedCopy();") { value ->
+            val result = parseJsString(value)
+            val isLink = result != null && result.startsWith("link:")
+            val payload = when {
+                result == null -> null
+                isLink -> result.removePrefix("link:")
+                result.startsWith("text:") -> result.removePrefix("text:")
+                else -> null
+            }
+            when {
+                payload.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_nothing_to_copy))
+                activity.copyText(payload) -> toast(
+                    activity.getString(
+                        if (isLink) R.string.keypad_copied_link
+                        else R.string.keypad_copied_text
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_copy_failed))
+            }
+        }
+    }
+
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
@@ -459,7 +494,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.scrollEdge) return;
+              if (window.__flipgpt && window.__flipgpt.highlightedCopy) return;
               var cursor = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
@@ -834,6 +869,43 @@ internal class KeypadLayer(
                     if (area > bestArea) { bestArea = area; best = img; bestSrc = src; }
                   }
                   return bestSrc;
+                },
+                // Menu Copy highlighted (no long-press on a keypad phone):
+                // a highlighted link or image copies its address, a text
+                // box copies its draft, anything else copies its label
+                // text. With no highlight, a page text selection copies
+                // instead; otherwise null so the menu can say so.
+                highlightedCopy: function () {
+                  function clean(s) {
+                    return (s || '').replace(/\s+/g, ' ').trim().slice(0, 20000);
+                  }
+                  var cur = liveCursor();
+                  if (!cur) {
+                    var sel = '';
+                    try {
+                      sel = window.getSelection ? String(window.getSelection()) : '';
+                    } catch (e) {}
+                    sel = clean(sel);
+                    return sel ? 'text:' + sel : null;
+                  }
+                  var tag = (cur.tagName || '').toLowerCase();
+                  if (tag === 'a' && cur.href) return 'link:' + cur.href;
+                  if (tag === 'img') {
+                    var isrc = cur.currentSrc || cur.src;
+                    if (isrc) return 'link:' + isrc;
+                  }
+                  if (isEditable(cur)) {
+                    var draft = (typeof cur.value === 'string' && cur.value) ?
+                      cur.value : (cur.innerText || cur.textContent || '');
+                    draft = draft.trim().slice(0, 20000);
+                    return draft ? 'text:' + draft : null;
+                  }
+                  var label = clean(cur.textContent) ||
+                    clean(cur.getAttribute && cur.getAttribute('aria-label')) ||
+                    clean(cur.getAttribute && cur.getAttribute('title')) ||
+                    clean(cur.getAttribute && cur.getAttribute('alt')) ||
+                    clean(typeof cur.value === 'string' ? cur.value : '');
+                  return label ? 'text:' + label : null;
                 }
               };
             })();
