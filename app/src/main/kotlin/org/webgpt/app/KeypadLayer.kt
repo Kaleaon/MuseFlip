@@ -310,12 +310,17 @@ internal class KeypadLayer(
             // visible page actually is (sign-in hops included) and can
             // copy the full address for pasting elsewhere.
             R.string.keypad_menu_address to { showPageAddress() },
+            // Escape hatch beside Page address: hand the visible page to
+            // the phone's browser when it will not work here (a stuck
+            // sign-in hop, a page that needs a real browser). Fail-soft
+            // if the phone has no browser at all.
+            R.string.keypad_menu_browser to { openPageInBrowser() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-three rows is a long D-pad walk. The first nine are numbered
+        // Twenty-four rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before. The menu also
         // reopens on the row picked last (see lastMenuRow), so a repeat
@@ -788,6 +793,31 @@ internal class KeypadLayer(
             .setNegativeButton(android.R.string.ok, null)
             .show()
         body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Open in browser for the visible page, popup included: the
+     * deliberate version of the browser bounce, for a page that will not
+     * work in the WebView. Only http/https addresses go out — about:,
+     * data: and friends have nothing a browser can open, and handing
+     * them to another app would be a surprise. A phone with no browser
+     * gets the fail-soft toast from openInBrowser and stays here; this
+     * row must never be the crash Joe reported on Dec 24, 2026.
+     */
+    private fun openPageInBrowser() {
+        val webView = activeView() ?: return
+        val url = webView.url?.trim().orEmpty()
+        if (url.isEmpty()) {
+            toast(activity.getString(R.string.keypad_address_none))
+            return
+        }
+        if (!url.startsWith("https://", ignoreCase = true) &&
+            !url.startsWith("http://", ignoreCase = true)
+        ) {
+            toast(activity.getString(R.string.keypad_browser_not_web))
+            return
+        }
+        activity.openInBrowser(url)
     }
 
     private fun showHelp() {
