@@ -87,7 +87,14 @@ internal class KeypadLayer(
     private fun activate() {
         val webView = activity.webViewOrNull ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.activate();") { value ->
-            if (parseJsString(value) == "editable") showKeyboard()
+            val result = parseJsString(value)
+            when {
+                result == "editable" -> showKeyboard()
+                // Center on a highlighted image opens share/save — the
+                // keypad replacement for long-press.
+                result != null && result.startsWith("image:") ->
+                    imageActions.showDialog(result.removePrefix("image:"))
+            }
         }
     }
 
@@ -248,7 +255,7 @@ internal class KeypadLayer(
                 return null;
               }
               function focusables() {
-                var sel = 'a[href],button,input,textarea,select,' +
+                var sel = 'a[href],button,input,textarea,select,img,' +
                   '[contenteditable="true"],[role="button"],[tabindex]';
                 var all = document.querySelectorAll(sel);
                 var out = [];
@@ -258,7 +265,15 @@ internal class KeypadLayer(
                   if (el.getAttribute && el.getAttribute('tabindex') === '-1' &&
                       !isEditable(el)) continue;
                   if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') continue;
-                  if (visible(el)) out.push(el);
+                  if (!visible(el)) continue;
+                  // Images are highlightable so Center can open share/save,
+                  // but skip icons/avatars too small to be the point.
+                  if ((el.tagName || '').toLowerCase() === 'img') {
+                    var ir = el.getBoundingClientRect();
+                    if (ir.width < 48 || ir.height < 48) continue;
+                    if (!el.currentSrc && !el.src) continue;
+                  }
+                  out.push(el);
                 }
                 return out;
               }
@@ -324,6 +339,10 @@ internal class KeypadLayer(
                   if (!cur) {
                     return this.focusComposer() ? 'editable' : 'none';
                   }
+                  if ((cur.tagName || '').toLowerCase() === 'img') {
+                    var isrc = cur.currentSrc || cur.src;
+                    return isrc ? 'image:' + isrc : 'none';
+                  }
                   if (isEditable(cur)) {
                     window.__flipgptKeyFocusUntil = Date.now() + 5000;
                     cur.focus();
@@ -384,20 +403,24 @@ internal class KeypadLayer(
                 },
                 currentImageSrc: function () {
                   var cur = liveCursor();
-                  if (cur && (cur.tagName || '').toLowerCase() === 'img' && cur.src) {
-                    return cur.src;
+                  if (cur && (cur.tagName || '').toLowerCase() === 'img') {
+                    var csrc = cur.currentSrc || cur.src;
+                    if (csrc) return csrc;
                   }
                   var imgs = document.querySelectorAll('img');
-                  var best = null, bestArea = 0;
+                  var best = null, bestSrc = null, bestArea = 0;
                   for (var i = 0; i < imgs.length; i++) {
                     var img = imgs[i];
-                    if (!img.src || !visible(img)) continue;
+                    var src = img.currentSrc || img.src;
+                    if (!src || !visible(img)) continue;
+                    if (img.getAttribute && img.getAttribute('aria-hidden') === 'true') continue;
                     var r = img.getBoundingClientRect();
+                    if (r.width < 48 || r.height < 48) continue;
                     if (r.bottom < 0 || r.top > window.innerHeight) continue;
                     var area = r.width * r.height;
-                    if (area > bestArea) { bestArea = area; best = img; }
+                    if (area > bestArea) { bestArea = area; best = img; bestSrc = src; }
                   }
-                  return best ? best.src : null;
+                  return bestSrc;
                 }
               };
             })();

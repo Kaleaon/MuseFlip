@@ -28,7 +28,7 @@
 
     <!-- First-launch welcome dialog -->
     <string name="welcome_title">Welcome to MuseFlip</string>
-    <string name="welcome_body">MuseFlip is a D-pad and feature-phone client for Muse (muse.ai), built on the FlipGPT/WebGPT stack for keypad phones like the Schok SC3218.\n\nLeft softkey opens the menu (new chat, reload, settings, share, image actions, keypad help). Right softkey goes back. D-pad Up/Down scrolls, Left/Right steps the orange highlight through links and buttons, Center opens the highlighted item or starts typing. The Call key starts or ends voice.\n\nSign in once and MuseFlip keeps you signed in across restarts. If a sign-in provider is blocked in the WebView, try another sign-in option Muse offers.</string>
+    <string name="welcome_body">MuseFlip is a D-pad and feature-phone client for Muse (muse.ai), built on the FlipGPT/WebGPT stack for keypad phones like the Schok SC3218.\n\nLeft softkey opens the menu (new chat, reload, settings, share, image actions, keypad help). Right softkey goes back. D-pad Up/Down scrolls, Left/Right steps the orange highlight through links, buttons and images, Center opens the highlighted item or starts typing. Highlight an image and press Center to share or save it — no long-press needed. The Call key starts or ends voice.\n\nSign in once and MuseFlip keeps you signed in across restarts. If a sign-in provider is blocked in the WebView, try another sign-in option Muse offers.</string>
 
     <!-- Image actions bottom sheet -->
     <string name="image_actions_title">Image</string>
@@ -56,7 +56,7 @@
     <string name="keypad_menu_image">Image actions</string>
     <string name="keypad_menu_help">Keypad help</string>
     <string name="keypad_no_composer">No message box on this page yet</string>
-    <string name="keypad_no_image">No image on screen</string>
+    <string name="keypad_no_image">No image on screen — scroll to one first</string>
     <string name="keypad_help_title">Keypad help</string>
-    <string name="keypad_help_body">Left softkey: menu (new chat, reload, settings, share, image actions).\n\nRight softkey: back (closes popups, then page history, then exits).\n\nD-pad Up/Down: scroll the page.\n\nD-pad Left/Right: move the orange highlight through links, buttons and the message box.\n\nCenter: open the highlighted item; with nothing highlighted, jump to the message box to type.\n\nCall key: start or end voice (also in the left-softkey menu).\n\nWhile typing, the D-pad moves the text cursor instead. Press the left softkey for the menu at any time.</string>
+    <string name="keypad_help_body">Left softkey: menu (new chat, reload, settings, share, image actions).\n\nRight softkey: back (closes popups, then page history, then exits).\n\nD-pad Up/Down: scroll the page.\n\nD-pad Left/Right: move the orange highlight through links, buttons and the message box.\n\nCenter: open the highlighted item; on a highlighted image, share or save it; with nothing highlighted, jump to the message box to type.\n\nImage actions in the menu acts on the largest image on screen.\n\nCall key: start or end voice (also in the left-softkey menu).\n\nWhile typing, the D-pad moves the text cursor instead. Press the left softkey for the menu at any time.</string>
 </resources>

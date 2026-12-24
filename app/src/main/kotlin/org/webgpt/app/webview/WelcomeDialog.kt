@@ -9,8 +9,9 @@ import org.webgpt.app.appPrefs
 /**
  * First-launch welcome dialog.
  *
- * Explains that the app has a hidden Settings menu (where the WebView switcher
- * lives). It is shown once: after the user taps "Understood" the preference
+ * Teaches the keypad controls (softkeys, D-pad, Call key, image actions)
+ * and that Settings lives in the menu. Shown once: after the user presses
+ * Center on "Understood" the preference
  * `welcome_shown` is set and the dialog never appears again.
  *
  * Call [showIfNeeded] from MainActivity.onCreate() after the WebView switcher
@@ -26,7 +27,7 @@ object WelcomeDialog {
 
     /**
      * Shows the dialog if it has not been shown yet. It is non-cancelable: the
-     * user must tap "Understood", which is what marks it as shown.
+     * user must press Center on "Understood", which marks it as shown.
      */
     @JvmStatic
     fun showIfNeeded(activity: Activity) {
@@ -40,5 +41,8 @@ object WelcomeDialog {
                 dialog.dismiss()
             }
             .show()
+            // Keypad: land D-pad focus on Understood so Center dismisses.
+            .getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            ?.requestFocus()
     }
 }

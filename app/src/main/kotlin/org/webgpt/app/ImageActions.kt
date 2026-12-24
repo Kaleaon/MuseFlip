@@ -21,9 +21,12 @@ import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
- * Long-press menu for images in the WebView.
+ * Share/save dialog for images in the WebView.
  *
- * Holding down on an image opens a dialog with two actions: share the image
+ * On a keypad phone there is no long-press: highlight an image with D-pad
+ * Left/Right and press Center, or use Image actions in the softkey menu
+ * (largest image on screen). Touch devices can still long-press. Either
+ * way the dialog offers two actions: share the image
  * through the system chooser, or save it into the public Download folder. http(s)
  * images are fetched natively with the WebView's cookies, because the URL usually
  * needs the logged-in session. data: images are decoded in place, and blob: images
@@ -129,7 +132,7 @@ internal class ImageActions(private val activity: MainActivity) {
     /**
      * A blob: URL only exists inside the page, so the page reads it and hands the bytes back as a
      * data URL through the bridge's existing `shareFile`, which writes the cache file and opens the
-     * chooser (`Activity.shareFile` in ShareOut.kt). Conversation images in ChatGPT are blob: URLs.
+     * chooser (`Activity.shareFile` in ShareOut.kt). Conversation images may be blob: URLs.
      * The bridge call has no failure callback: if the page cannot read the blob, nothing more
      * happens after the "Loading image to share..." toast.
      */
