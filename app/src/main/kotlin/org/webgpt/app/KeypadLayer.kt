@@ -270,6 +270,10 @@ internal class KeypadLayer(
             }
         }
         entries += listOf<Pair<Int, () -> Unit>>(
+            // Select-all is the third long-press staple (with Copy and
+            // Paste above), but it is occasional, so it sits just past
+            // the numbered nine instead of pushing Find out of them.
+            R.string.keypad_menu_select_all to { selectAllText() },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -287,7 +291,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventeen rows is a long D-pad walk. The first nine are numbered
+        // Eighteen rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before.
         val items = entries.mapIndexed { index, entry ->
@@ -406,9 +410,12 @@ internal class KeypadLayer(
 
     /**
      * Menu Copy highlighted: the keypad replacement for long-press copy.
-     * A highlighted link/image copies its address; anything else copies
-     * its text (a draft in the message box, a button label). Nothing
-     * highlighted and nothing selected says so instead of copying air.
+     * While typing, it copies the selection in the box, or the whole
+     * draft when nothing is selected — the orange highlight is gone
+     * then, so without this the draft was unreachable until the user
+     * left the box and highlighted it again. Otherwise a highlighted
+     * link/image copies its address and anything else copies its text
+     * (a button label). Nothing to copy says so instead of copying air.
      */
     private fun copyHighlighted() {
         val webView = activeView() ?: return
@@ -462,6 +469,32 @@ internal class KeypadLayer(
                 }
                 "readonly" -> toast(activity.getString(R.string.keypad_paste_readonly))
                 else -> toast(activity.getString(R.string.keypad_no_paste_box))
+            }
+        }
+    }
+
+    /**
+     * Menu Select all text: the third long-press staple, beside Copy
+     * highlighted and Paste. Selects everything in the box being typed
+     * in, else the highlighted box, else the composer (or a sign-in
+     * field) on the visible page, so Copy highlighted then copies the
+     * selection, typing replaces it, and the clear key deletes it —
+     * clearing a long draft key by key on a keypad is the alternative.
+     * An empty box and a page with no box both say so.
+     */
+    private fun selectAllText() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.selectAllText();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "selected" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(activity.getString(R.string.keypad_selected_all))
+                }
+                "empty" -> toast(activity.getString(R.string.keypad_select_empty))
+                else -> toast(activity.getString(R.string.keypad_no_text_box))
             }
         }
     }
@@ -558,7 +591,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.pasteText) return;
+              if (window.__flipgpt && window.__flipgpt.selectAllText) return;
               var cursor = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
@@ -711,6 +744,24 @@ internal class KeypadLayer(
               function liveCursor() {
                 if (cursor && cursor.isConnected && visible(cursor)) return cursor;
                 cursor = null;
+                return null;
+              }
+              // The text box menu Paste / Select all act on: the box
+              // being typed in, else the highlighted box, else the
+              // composer, else the first sign-in field on the page.
+              function editableTarget() {
+                var ae = document.activeElement;
+                if (isEditable(ae) && visible(ae)) return ae;
+                var cur = liveCursor();
+                if (cur && isEditable(cur)) return cur;
+                var el = composer();
+                if (el) return el;
+                var inputs = document.querySelectorAll('input,textarea');
+                for (var i = 0; i < inputs.length; i++) {
+                  if (isEditable(inputs[i]) && visible(inputs[i])) {
+                    return inputs[i];
+                  }
+                }
                 return null;
               }
               // Scrollable regions, largest first: the page root plus any
@@ -935,13 +986,44 @@ internal class KeypadLayer(
                   return bestSrc;
                 },
                 // Menu Copy highlighted (no long-press on a keypad phone):
-                // a highlighted link or image copies its address, a text
-                // box copies its draft, anything else copies its label
-                // text. With no highlight, a page text selection copies
-                // instead; otherwise null so the menu can say so.
+                // while typing, the selection in the box copies, or the
+                // whole draft when nothing is selected (the orange
+                // highlight is gone then, so the draft needs this path).
+                // Otherwise a highlighted link or image copies its
+                // address, a highlighted text box copies its draft, and
+                // anything else copies its label text. With no highlight,
+                // a page text selection copies instead; otherwise null
+                // so the menu can say so.
                 highlightedCopy: function () {
                   function clean(s) {
                     return (s || '').replace(/\s+/g, ' ').trim().slice(0, 20000);
+                  }
+                  var ae = document.activeElement;
+                  if (isEditable(ae) && visible(ae)) {
+                    var atag = (ae.tagName || '').toLowerCase();
+                    var chosen = '';
+                    if ((atag === 'input' || atag === 'textarea') &&
+                        typeof ae.selectionStart === 'number' &&
+                        typeof ae.selectionEnd === 'number' &&
+                        ae.selectionEnd > ae.selectionStart) {
+                      chosen = (ae.value || '').slice(
+                        ae.selectionStart, ae.selectionEnd);
+                    } else if (atag !== 'input' && atag !== 'textarea') {
+                      try {
+                        var selObj = window.getSelection ?
+                          window.getSelection() : null;
+                        if (selObj && selObj.anchorNode && ae.contains &&
+                            ae.contains(selObj.anchorNode)) {
+                          chosen = String(selObj);
+                        }
+                      } catch (e) {}
+                    }
+                    chosen = chosen.trim().slice(0, 20000);
+                    if (chosen) return 'text:' + chosen;
+                    var whole = (typeof ae.value === 'string' && ae.value) ?
+                      ae.value : (ae.innerText || ae.textContent || '');
+                    whole = whole.trim().slice(0, 20000);
+                    return whole ? 'text:' + whole : null;
                   }
                   var cur = liveCursor();
                   if (!cur) {
@@ -971,6 +1053,51 @@ internal class KeypadLayer(
                     clean(typeof cur.value === 'string' ? cur.value : '');
                   return label ? 'text:' + label : null;
                 },
+                // Menu Select all text (no long-press on a keypad
+                // phone): select everything in the same box Paste would
+                // target, so Copy highlighted copies it, typing replaces
+                // it, and the clear key deletes it. A read-only box can
+                // still be selected for copying; a disabled one cannot
+                // take focus at all. Returns 'selected', 'empty', or
+                // 'none' (no box on this page).
+                selectAllText: function () {
+                  var target = editableTarget();
+                  if (!target || target.disabled) return 'none';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    if (!value) return 'empty';
+                    try {
+                      target.setSelectionRange(0, value.length);
+                    } catch (e) {
+                      try { target.select(); } catch (e2) {}
+                    }
+                    return 'selected';
+                  }
+                  var text = target.innerText || target.textContent || '';
+                  if (!text.trim()) return 'empty';
+                  var done = false;
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (sel && document.createRange) {
+                      var range = document.createRange();
+                      range.selectNodeContents(target);
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                      done = true;
+                    }
+                  } catch (e) {}
+                  if (!done) {
+                    try {
+                      done = !!(document.execCommand &&
+                        document.execCommand('selectAll', false, null));
+                    } catch (e) {}
+                  }
+                  return done ? 'selected' : 'none';
+                },
                 // Menu Paste (no long-press on a keypad phone): insert at
                 // the caret of the box being typed in, else the
                 // highlighted box, else the composer or first sign-in
@@ -979,23 +1106,7 @@ internal class KeypadLayer(
                 // 'pasted', 'readonly', or 'none' (no box on this page).
                 pasteText: function (text) {
                   if (!text) return 'none';
-                  var target = null;
-                  var ae = document.activeElement;
-                  if (isEditable(ae) && visible(ae)) target = ae;
-                  if (!target) {
-                    var cur = liveCursor();
-                    if (cur && isEditable(cur)) target = cur;
-                  }
-                  if (!target) target = composer();
-                  if (!target) {
-                    var inputs = document.querySelectorAll('input,textarea');
-                    for (var i = 0; i < inputs.length; i++) {
-                      if (isEditable(inputs[i]) && visible(inputs[i])) {
-                        target = inputs[i];
-                        break;
-                      }
-                    }
-                  }
+                  var target = editableTarget();
                   if (!target) return 'none';
                   if (target.disabled || target.readOnly) return 'readonly';
                   if (!realFocus(target)) return 'none';
