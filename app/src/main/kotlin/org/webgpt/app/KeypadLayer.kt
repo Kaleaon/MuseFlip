@@ -269,6 +269,10 @@ internal class KeypadLayer(
             // on the visible page, popup included.
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
             R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
+            // A long chat is dozens of D-pad scrolls end to end; jump
+            // straight to the start, or to the newest messages at the end.
+            R.string.keypad_menu_top to { scrollToEdge(bottom = false) },
+            R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
             R.string.keypad_menu_help to { showHelp() },
         )
         val items = entries.map { activity.getString(it.first) }.toTypedArray()
@@ -387,6 +391,24 @@ internal class KeypadLayer(
         }
     }
 
+    /** Menu Top/Bottom for the visible page; says so when already there. */
+    private fun scrollToEdge(bottom: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (bottom) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.scrollEdge(" + dir + ");"
+        ) { value ->
+            if (value != "true") {
+                toast(
+                    activity.getString(
+                        if (bottom) R.string.keypad_already_bottom
+                        else R.string.keypad_already_top
+                    )
+                )
+            }
+        }
+    }
+
     private fun showHelp() {
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_help_title)
@@ -435,7 +457,9 @@ internal class KeypadLayer(
          */
         val HELPER_JS = """
             (function () {
-              if (window.__flipgpt && window.__flipgpt.blurEditing) return;
+              // Guard names the newest helper function, so a page still
+              // running an older install gets the current one on next key.
+              if (window.__flipgpt && window.__flipgpt.scrollEdge) return;
               var cursor = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
@@ -590,6 +614,25 @@ internal class KeypadLayer(
                 cursor = null;
                 return null;
               }
+              // Scrollable regions, largest first: the page root plus any
+              // big inner scroller (a chat transcript usually scrolls in
+              // a div, not the document).
+              function scrollCandidates() {
+                var cands = [];
+                var root = document.scrollingElement || document.documentElement;
+                if (root) cands.push(root);
+                var divs = document.querySelectorAll('main,div');
+                for (var i = 0; i < divs.length; i++) {
+                  var el = divs[i];
+                  if (el.scrollHeight > el.clientHeight + 40 && el.clientHeight > 200) {
+                    cands.push(el);
+                  }
+                }
+                cands.sort(function (a, b) {
+                  return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
+                });
+                return cands;
+              }
               window.__flipgpt = {
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
@@ -602,19 +645,7 @@ internal class KeypadLayer(
                   return true;
                 },
                 scrollPage: function (dir) {
-                  var cands = [];
-                  var root = document.scrollingElement || document.documentElement;
-                  if (root) cands.push(root);
-                  var divs = document.querySelectorAll('main,div');
-                  for (var i = 0; i < divs.length; i++) {
-                    var el = divs[i];
-                    if (el.scrollHeight > el.clientHeight + 40 && el.clientHeight > 200) {
-                      cands.push(el);
-                    }
-                  }
-                  cands.sort(function (a, b) {
-                    return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
-                  });
+                  var cands = scrollCandidates();
                   for (var j = 0; j < cands.length; j++) {
                     var c = cands[j];
                     var max = c.scrollHeight - c.clientHeight;
@@ -623,6 +654,23 @@ internal class KeypadLayer(
                     if (dir < 0 && c.scrollTop <= 2) continue;
                     c.scrollTop = Math.max(0, Math.min(max,
                       c.scrollTop + dir * Math.round(c.clientHeight * 0.65)));
+                    return true;
+                  }
+                  return false;
+                },
+                // Menu Top/Bottom: same scrollable the D-pad drives, taken
+                // straight to its start (dir -1) or end (dir 1). False
+                // when nothing scrolls or it is already at that edge, so
+                // the menu can say so instead of silently doing nothing.
+                scrollEdge: function (dir) {
+                  var cands = scrollCandidates();
+                  for (var j = 0; j < cands.length; j++) {
+                    var c = cands[j];
+                    var max = c.scrollHeight - c.clientHeight;
+                    if (max <= 0) continue;
+                    if (dir > 0 && c.scrollTop >= max - 2) continue;
+                    if (dir < 0 && c.scrollTop <= 2) continue;
+                    c.scrollTop = dir > 0 ? max : 0;
                     return true;
                   }
                   return false;
