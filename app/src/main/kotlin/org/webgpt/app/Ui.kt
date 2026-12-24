@@ -81,11 +81,22 @@ internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): Sc
 }
 
 /** Same, for setItems dialogs: focus the list with the first row selected. */
-internal fun AlertDialog.focusFirstListItem() {
+internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
+
+/**
+ * Same, landing on [index] instead of the top: a long keypad menu that
+ * always restarts at row one makes repeat actions (zoom, zoom again;
+ * undo, undo again) a full D-pad walk every time. The index is clamped
+ * to the rows actually present, and setSelection scrolls the row into
+ * view on a small screen.
+ */
+internal fun AlertDialog.focusListItem(index: Int) {
     val list = listView ?: return
     list.post {
+        val count = list.adapter?.count ?: 0
+        if (count == 0) return@post
         list.requestFocus()
-        list.setSelection(0)
+        list.setSelection(index.coerceIn(0, count - 1))
     }
 }
 

@@ -51,6 +51,16 @@ internal class KeypadLayer(
      */
     private var findView: WebView? = null
 
+    /**
+     * String-resource id of the menu row picked last, so reopening the
+     * menu lands there instead of back at the top. Repeat actions
+     * (zoom in twice, undo twice, Bottom then Top) otherwise cost a
+     * full D-pad walk down a twenty-one-row list every time. Stored by
+     * row identity, not index: the Clear-find row comes and goes with
+     * find highlights and shifts every row below Find.
+     */
+    private var lastMenuRow: Int = R.string.keypad_menu_composer
+
     /** @return true if the key was consumed. */
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -299,20 +309,28 @@ internal class KeypadLayer(
         )
         // Twenty-one rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
-        // the rest stay D-pad + Center, exactly as before.
+        // the rest stay D-pad + Center, exactly as before. The menu also
+        // reopens on the row picked last (see lastMenuRow), so a repeat
+        // action is Center, not another walk. If that row is gone — the
+        // Clear-find row after its highlights were cleared — land on
+        // Find in page, the row it hung off, instead of the top.
         val items = entries.mapIndexed { index, entry ->
             val label = activity.getString(entry.first)
             if (index < 9) "${index + 1}. $label" else label
         }.toTypedArray()
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_title)
-            .setItems(items) { _, which -> entries[which].second() }
+            .setItems(items) { _, which ->
+                lastMenuRow = entries[which].first
+                entries[which].second()
+            }
             .show()
         dialog.setOnKeyListener { _, keyCode, event ->
             val index = keyCode - KeyEvent.KEYCODE_1
             if (event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 && index in 0..8 && index < entries.size
             ) {
+                lastMenuRow = entries[index].first
                 dialog.dismiss()
                 entries[index].second()
                 true
@@ -320,7 +338,11 @@ internal class KeypadLayer(
                 false
             }
         }
-        dialog.focusFirstListItem()
+        val startRow = entries.indexOfFirst { it.first == lastMenuRow }
+            .takeIf { it >= 0 }
+            ?: entries.indexOfFirst { it.first == R.string.keypad_menu_find }
+                .coerceAtLeast(0)
+        dialog.focusListItem(startRow)
     }
 
     /** Menu Forward for the visible page; says so when there is nowhere ahead. */
