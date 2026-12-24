@@ -118,9 +118,39 @@ internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
  * undo, undo again) a full D-pad walk every time. The index is clamped
  * to the rows actually present, and setSelection scrolls the row into
  * view on a small screen.
+ *
+ * The list also wraps: D-pad Up on the first row lands on the last, and
+ * (unless [wrapDown] is false) Down on the last row lands back on the
+ * first. The main menu is thirty rows, so Settings/Help at the bottom
+ * were a thirty-press walk from the top and a dead end once reached;
+ * wrapping makes either end one press from the other. Callers whose
+ * dialog has buttons under the list pass wrapDown = false, so Down past
+ * the last row still reaches those buttons instead of wrapping away
+ * from them; Up still wraps, since nothing sits above the list.
  */
-internal fun AlertDialog.focusListItem(index: Int) {
+internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
     val list = listView ?: return
+    list.setOnKeyListener { _, keyCode, event ->
+        if (event.action != KeyEvent.ACTION_DOWN) {
+            false
+        } else {
+            val count = list.adapter?.count ?: 0
+            val selected = list.selectedItemPosition
+            when {
+                count <= 1 || selected !in 0 until count -> false
+                keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 -> {
+                    list.setSelection(count - 1)
+                    true
+                }
+                wrapDown && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                    selected == count - 1 -> {
+                    list.setSelection(0)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
     list.post {
         val count = list.adapter?.count ?: 0
         if (count == 0) return@post

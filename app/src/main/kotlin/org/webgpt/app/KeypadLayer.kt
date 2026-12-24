@@ -1060,7 +1060,9 @@ internal class KeypadLayer(
         ).forEach { which ->
             dialog.getButton(which)?.nextFocusUpId = android.R.id.list
         }
-        dialog.focusListItem(0)
+        // No Down wrap here: Down past the last row must reach the
+        // Rename/Remove/Cancel buttons, not jump back to the top.
+        dialog.focusListItem(0, wrapDown = false)
     }
 
     /**
@@ -1101,7 +1103,8 @@ internal class KeypadLayer(
             }
             .setOnCancelListener { showSavedPages() }
             .show()
-        dialog.focusListItem(0)
+        // No Down wrap: Down past the last row still reaches Cancel.
+        dialog.focusListItem(0, wrapDown = false)
     }
 
     /**
