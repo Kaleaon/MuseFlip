@@ -13,6 +13,8 @@
 -->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:focusable="false"
+    android:descendantFocusability="afterDescendants"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
@@ -52,6 +54,8 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_installed"
+            android:focusable="true"
+            android:nextFocusRight="@id/btn_downloader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="32dp"
@@ -63,6 +67,8 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_downloader"
+            android:focusable="true"
+            android:nextFocusLeft="@id/btn_installed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="32dp"
@@ -99,6 +105,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_refresh"
+            android:focusable="true"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/refresh"

@@ -1,5 +1,14 @@
 # WEBSITE_SPECIFICS.md
 
+> **MuseFlip note:** everything below is the upstream WebGPT document about
+> adapting to `chatgpt.com`, kept verbatim as lineage/reference for the shell
+> code MuseFlip inherited via FlipGPT. It is NOT a description of Muse or
+> muse.ai behaviour: MuseFlip's site layer is `SiteConfig.kt` (HOME_HOST
+> `muse.ai`, allowed/sign-in hosts, composer selectors) plus the keypad
+> layer, and the exact Muse sign-in chain, composer DOM and voice-button
+> labels are still unverified until checked on the Schok. Where this file
+> says ChatGPT/OpenAI, read it as upstream history, not current behaviour.
+
 Everything in WebGPT that exists because of `chatgpt.com`, or because of how WebGPT looks. Two
 questions are answered here: what failed with the site and why the code is as it is now, and what
 was added to a generic WebView app to adapt it to ChatGPT. Generic WebView code is documented by its

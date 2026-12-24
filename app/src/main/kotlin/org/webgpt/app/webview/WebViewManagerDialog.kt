@@ -38,6 +38,9 @@ class WebViewManagerDialog @JvmOverloads constructor(
 
     private val installedAdapter: WebViewInstalledAdapter
 
+    /** Inflated picker body, kept so show() can land D-pad focus in it. */
+    private val dialogView: View
+
     /** The shown manager dialog, so the info dialog can dismiss it on cancel. */
     private var managerDialog: AlertDialog? = null
 
@@ -51,6 +54,7 @@ class WebViewManagerDialog @JvmOverloads constructor(
     init {
         val sources = buildSources()
         val view = activity.layoutInflater.inflate(R.layout.dialog_webview_manager, null)
+        dialogView = view
 
         val tabs = view.findViewById<MaterialButtonToggleGroup>(R.id.tgl_tab)
         val installedTab = view.findViewById<LinearLayout>(R.id.lay_installed)
@@ -107,6 +111,12 @@ class WebViewManagerDialog @JvmOverloads constructor(
         val dialog = super.show()
         managerDialog = dialog
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
+        // Keypad: land focus on the checked tab so D-pad Down walks the
+        // picker rows and Center switches tabs, no touch needed. Posted so
+        // the dialog window has attached before focus is requested.
+        dialogView.post {
+            dialogView.findViewById<View>(R.id.btn_installed)?.requestFocus()
+        }
         return dialog
     }
 
@@ -126,6 +136,8 @@ class WebViewManagerDialog @JvmOverloads constructor(
                 if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
             }
             .show()
+            // Keypad: Center on Understood returns to the manager.
+            .getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
     }
 
     private fun buildSources(): List<WebViewSource> = listOf(
