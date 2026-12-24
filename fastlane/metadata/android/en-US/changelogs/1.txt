@@ -1,0 +1,7 @@
+First MuseFlip release (1.0.0).
+
+- Muse (muse.ai) in a WebView, driven entirely from a physical keypad: D-pad scroll and highlight, Center to open or type, LEFT softkey menu, RIGHT softkey back, Call key voice. No touch or long-press required.
+- Sign in once and stay signed in across restarts.
+- Settings and the WebView picker live in the in-app menu, D-pad operable.
+- Highlight an image, press Center to share or save it.
+- Built on FlipGPT/WebGPT (MIT); unofficial, not affiliated with Meta.

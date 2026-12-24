@@ -3,6 +3,10 @@
     <string name="app_name">MuseFlip</string>
     <string name="settings_title">MuseFlip Settings</string>
 
+    <!-- Share / text-selection labels other apps show for MuseFlip -->
+    <string name="ask_museflip">Ask MuseFlip</string>
+    <string name="send_to_museflip">Send to MuseFlip</string>
+
     <!-- WebView Manager -->
     <string name="webview_manager">WebView Manager</string>
     <string name="webview_manager_summary">Pick which WebView implementation this app uses</string>

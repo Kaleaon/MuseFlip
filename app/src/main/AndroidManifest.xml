@@ -151,21 +151,21 @@
 
             <!-- Receive text shares ("Ask MuseFlip" appears in the share menu
                  when sharing text from other apps) -->
-            <intent-filter android:label="Ask MuseFlip">
+            <intent-filter android:label="@string/ask_museflip">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
             </intent-filter>
 
             <!-- Receive file shares (any file type — image, document, code, etc.) -->
-            <intent-filter android:label="Send to MuseFlip">
+            <intent-filter android:label="@string/send_to_museflip">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <!-- "Ask MuseFlip" in text selection menu (long-press text in any app) -->
-            <intent-filter android:label="Ask MuseFlip">
+            <!-- "Ask MuseFlip" in the text-selection menu of other apps -->
+            <intent-filter android:label="@string/ask_museflip">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
