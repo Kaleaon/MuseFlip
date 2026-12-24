@@ -1,0 +1,27 @@
+# ─── App classes — keep everything in our package ──────────────────────
+# The app uses reflection extensively (Hooker, proxies), so we keep all
+# classes in org.webgpt.app.** intact. R8 will still shrink the dependency
+# libraries (Material, androidx, etc.).
+-keep class org.webgpt.app.** { *; }
+
+# ─── @JavascriptInterface methods ─────────────────────────────────────
+# WebView calls these by name from JavaScript. They must not be renamed.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# ─── ContentProvider (declared in manifest) ─────────────────────────────────
+-keep class org.webgpt.app.webview.DeveloperModeContentProvider { *; }
+
+# ─── Reflection targets in Hooker.kt ────────────────────────────────
+# These classes are loaded by name via Class.forName().
+-keep class org.webgpt.app.webview.IServiceManagerProxy { *; }
+-keep class org.webgpt.app.webview.IWebViewUpdateServiceProxy { *; }
+-keep class org.webgpt.app.webview.IPackageManagerProxy { *; }
+-keep class org.webgpt.app.webview.Hooker { *; }
+
+# ─── Material Components ──────────────────────────────────────────────
+# Material3 themes reference many attributes by reflection. Keep the
+# styleable arrays so theme inflation doesn't crash.
+-keep class com.google.android.material.R$styleable { *; }
+-keep class com.google.android.material.R$attr { *; }

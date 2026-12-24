@@ -1,0 +1,404 @@
+package org.webgpt.app
+
+import android.content.Context
+import android.content.Intent
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONTokener
+
+/**
+ * D-pad / softkey layer for keypad phones (Schok SC3218: no touchscreen,
+ * no long-press). LEFT softkey (or Menu) opens the options menu, RIGHT
+ * softkey (or Back) goes back, Up/Down scroll the page, Left/Right step a
+ * visible highlight through the page's links, buttons and composer, and
+ * Center activates the highlighted element. The Call key toggles voice:
+ * it clicks the page's voice-mode / dictation control (or its end/stop
+ * control when voice is already running).
+ *
+ * The highlight is a virtual cursor (a CSS class), not real DOM focus:
+ * really focusing the composer while stepping would trap Left/Right in
+ * caret movement with no way to step away. Center is what turns the
+ * highlight into a real focus (composer) or a click (everything else).
+ *
+ * While the user is actually editing text (composer/input really focused),
+ * D-pad and Center keys are handed back to the WebView untouched, so caret
+ * movement and Enter keep their normal meaning. The editing check is a JS
+ * round-trip, so a handed-back key lands a beat late; acceptable for v1.
+ */
+internal class KeypadLayer(
+    private val activity: MainActivity,
+    private val imageActions: ImageActions,
+) {
+
+    /** @return true if the key was consumed. */
+    fun handle(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code !in HANDLED_KEYS) return false
+        // Consume the matching key-up so the WebView never sees half a press
+        // (and Back does not also fire onBackPressed on release).
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+
+        when (code) {
+            KeyEvent.KEYCODE_SOFT_LEFT, KeyEvent.KEYCODE_MENU -> {
+                if (event.repeatCount == 0) showMenu()
+            }
+            KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_BACK -> {
+                if (event.repeatCount == 0) activity.handleBackKey()
+            }
+            KeyEvent.KEYCODE_CALL -> {
+                if (event.repeatCount == 0) toggleVoice()
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
+            KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            KeyEvent.KEYCODE_DPAD_LEFT -> unlessEditing(event) { eval("stepFocus(-1)") }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> unlessEditing(event) { eval("stepFocus(1)") }
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.repeatCount == 0) unlessEditing(event) { activate() }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Runs [action] unless a text field is really focused, in which case the
+     * original key event is re-dispatched to the WebView for caret/Enter
+     * handling.
+     */
+    private fun unlessEditing(event: KeyEvent, action: () -> Unit) {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.isEditing();") { value ->
+            if (value == "true") {
+                webView.dispatchKeyEvent(event)
+            } else {
+                action()
+            }
+        }
+    }
+
+    private fun eval(call: String) {
+        activity.webViewOrNull?.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt." + call + ";", null)
+    }
+
+    /** Center: click the highlighted element, or focus the composer if none. */
+    private fun activate() {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.activate();") { value ->
+            if (parseJsString(value) == "editable") showKeyboard()
+        }
+    }
+
+    /** Call key: start voice/dictation, or end it if already running. */
+    private fun toggleVoice() {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.toggleVoice();") { value ->
+            when (parseJsString(value)) {
+                "started" -> toast(activity.getString(R.string.keypad_voice_started))
+                "stopped" -> toast(activity.getString(R.string.keypad_voice_stopped))
+                else -> toast(activity.getString(R.string.keypad_voice_none))
+            }
+        }
+    }
+
+    private fun focusComposer() {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.focusComposer();") { value ->
+            if (value == "true") {
+                showKeyboard()
+            } else {
+                toast(activity.getString(R.string.keypad_no_composer))
+            }
+        }
+    }
+
+    private fun showKeyboard() {
+        val webView = activity.webViewOrNull ?: return
+        webView.requestFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun showMenu() {
+        val items = arrayOf(
+            activity.getString(R.string.keypad_menu_composer),
+            activity.getString(R.string.keypad_menu_voice),
+            activity.getString(R.string.keypad_menu_new_chat),
+            activity.getString(R.string.keypad_menu_reload),
+            activity.getString(R.string.keypad_menu_settings),
+            activity.getString(R.string.keypad_menu_share),
+            activity.getString(R.string.keypad_menu_image),
+            activity.getString(R.string.keypad_menu_help),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> focusComposer()
+                    1 -> toggleVoice()
+                    2 -> eval("newChat()")
+                    3 -> activity.webViewOrNull?.reload()
+                    4 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
+                    5 -> activity.shareText(null, activity.webViewOrNull?.url ?: SiteConfig.HOME_URL)
+                    6 -> imageActionsFromMenu()
+                    7 -> showHelp()
+                }
+            }
+            .show()
+    }
+
+    /** Image share/save without long-press: focused/largest visible image. */
+    private fun imageActionsFromMenu() {
+        val webView = activity.webViewOrNull ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.currentImageSrc();") { value ->
+            val src = parseJsString(value)
+            if (src.isNullOrEmpty()) {
+                toast(activity.getString(R.string.keypad_no_image))
+            } else {
+                imageActions.showDialog(src)
+            }
+        }
+    }
+
+    private fun showHelp() {
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_help_title)
+            .setMessage(R.string.keypad_help_body)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /** evaluateJavascript hands back a JSON-encoded value ("null", "\"text\""). */
+    private fun parseJsString(value: String?): String? {
+        if (value.isNullOrEmpty() || value == "null") return null
+        return try {
+            JSONTokener(value).nextValue() as? String
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private companion object {
+        val HANDLED_KEYS = setOf(
+            KeyEvent.KEYCODE_SOFT_LEFT,
+            KeyEvent.KEYCODE_SOFT_RIGHT,
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_CALL,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+        )
+
+        /**
+         * Idempotent page helper. Re-evaluated before every key action so it
+         * survives SPA navigations without a document-start registration;
+         * the guard makes repeat installs a no-op.
+         */
+        val HELPER_JS = """
+            (function () {
+              if (window.__flipgpt && window.__flipgpt.toggleVoice) return;
+              var cursor = null;
+              function ensureStyle() {
+                if (document.getElementById('flipgpt-key-style')) return;
+                var s = document.createElement('style');
+                s.id = 'flipgpt-key-style';
+                s.textContent =
+                  '.flipgpt-key-focus{outline:3px solid #F09609 !important;' +
+                  'outline-offset:2px !important;border-radius:4px !important;}';
+                (document.head || document.documentElement).appendChild(s);
+              }
+              function visible(el) {
+                if (!el || !el.getBoundingClientRect) return false;
+                var r = el.getBoundingClientRect();
+                if (r.width < 4 || r.height < 4) return false;
+                var st = window.getComputedStyle(el);
+                return st.display !== 'none' && st.visibility !== 'hidden';
+              }
+              function isEditable(el) {
+                if (!el) return false;
+                var tag = (el.tagName || '').toLowerCase();
+                if (tag === 'textarea') return true;
+                if (tag === 'input') {
+                  var t = (el.type || 'text').toLowerCase();
+                  return ['text','search','email','password','url','tel','number'].indexOf(t) >= 0;
+                }
+                return el.isContentEditable === true;
+              }
+              function composer() {
+                var sels = ['#prompt-textarea',
+                  'div[contenteditable="true"][role="textbox"]',
+                  'div[contenteditable="true"]', 'textarea[placeholder]'];
+                for (var i = 0; i < sels.length; i++) {
+                  var el = document.querySelector(sels[i]);
+                  if (el && visible(el)) return el;
+                }
+                return null;
+              }
+              function focusables() {
+                var sel = 'a[href],button,input,textarea,select,' +
+                  '[contenteditable="true"],[role="button"],[tabindex]';
+                var all = document.querySelectorAll(sel);
+                var out = [];
+                for (var i = 0; i < all.length && out.length < 300; i++) {
+                  var el = all[i];
+                  if (el.disabled) continue;
+                  if (el.getAttribute && el.getAttribute('tabindex') === '-1' &&
+                      !isEditable(el)) continue;
+                  if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') continue;
+                  if (visible(el)) out.push(el);
+                }
+                return out;
+              }
+              function mark(el) {
+                ensureStyle();
+                var old = document.querySelectorAll('.flipgpt-key-focus');
+                for (var i = 0; i < old.length; i++) {
+                  if (old[i] !== el) old[i].classList.remove('flipgpt-key-focus');
+                }
+                cursor = el;
+                if (el) {
+                  el.classList.add('flipgpt-key-focus');
+                  try { el.scrollIntoView({block: 'center', inline: 'nearest'}); } catch (e) {}
+                }
+              }
+              function liveCursor() {
+                if (cursor && cursor.isConnected && visible(cursor)) return cursor;
+                cursor = null;
+                return null;
+              }
+              window.__flipgpt = {
+                isEditing: function () { return isEditable(document.activeElement); },
+                scrollPage: function (dir) {
+                  var cands = [];
+                  var root = document.scrollingElement || document.documentElement;
+                  if (root) cands.push(root);
+                  var divs = document.querySelectorAll('main,div');
+                  for (var i = 0; i < divs.length; i++) {
+                    var el = divs[i];
+                    if (el.scrollHeight > el.clientHeight + 40 && el.clientHeight > 200) {
+                      cands.push(el);
+                    }
+                  }
+                  cands.sort(function (a, b) {
+                    return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
+                  });
+                  for (var j = 0; j < cands.length; j++) {
+                    var c = cands[j];
+                    var max = c.scrollHeight - c.clientHeight;
+                    if (max <= 0) continue;
+                    if (dir > 0 && c.scrollTop >= max - 2) continue;
+                    if (dir < 0 && c.scrollTop <= 2) continue;
+                    c.scrollTop = Math.max(0, Math.min(max,
+                      c.scrollTop + dir * Math.round(c.clientHeight * 0.65)));
+                    return true;
+                  }
+                  return false;
+                },
+                stepFocus: function (dir) {
+                  var list = focusables();
+                  if (!list.length) return false;
+                  var cur = liveCursor();
+                  var idx = cur ? list.indexOf(cur) : -1;
+                  if (idx < 0) {
+                    mark(dir > 0 ? list[0] : list[list.length - 1]);
+                  } else {
+                    mark(list[(idx + dir + list.length) % list.length]);
+                  }
+                  return true;
+                },
+                activate: function () {
+                  var cur = liveCursor();
+                  if (!cur) {
+                    return this.focusComposer() ? 'editable' : 'none';
+                  }
+                  if (isEditable(cur)) {
+                    window.__flipgptKeyFocusUntil = Date.now() + 5000;
+                    cur.focus();
+                    return 'editable';
+                  }
+                  try { cur.focus({preventScroll: true}); } catch (e) {}
+                  cur.click();
+                  return 'clicked';
+                },
+                focusComposer: function () {
+                  var el = composer();
+                  if (!el) return false;
+                  mark(el);
+                  window.__flipgptKeyFocusUntil = Date.now() + 5000;
+                  el.focus();
+                  return true;
+                },
+                newChat: function () {
+                  var els = document.querySelectorAll('a[href],button');
+                  for (var i = 0; i < els.length; i++) {
+                    var label = (els[i].getAttribute('aria-label') || '') + ' ' +
+                      (els[i].textContent || '');
+                    if (/new chat/i.test(label) && visible(els[i])) {
+                      els[i].click();
+                      return true;
+                    }
+                  }
+                  if ((location.hostname || '').indexOf('muse.ai') >= 0) {
+                    location.assign('/');
+                    return true;
+                  }
+                  return false;
+                },
+                toggleVoice: function () {
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var stop = null, start = null, dictate = null;
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (el.disabled || !visible(el)) continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '') + ' ' +
+                      (el.getAttribute('data-testid') || '') + ' ' +
+                      (el.textContent || '')).toLowerCase();
+                    if (/(end|stop|close|exit|leave)[^.]{0,24}(voice|call|conversation)/.test(label) ||
+                        /stop recording/.test(label)) {
+                      if (!stop) stop = el;
+                    } else if (/(start|begin|use|open)[^.]{0,24}voice|voice mode|voice chat/.test(label)) {
+                      if (!start) start = el;
+                    } else if (/dictat|microphone|start recording|(^| )mic( |$)/.test(label)) {
+                      if (!dictate) dictate = el;
+                    }
+                  }
+                  var target = stop || start || dictate;
+                  if (!target) return 'none';
+                  mark(target);
+                  target.click();
+                  return stop ? 'stopped' : 'started';
+                },
+                currentImageSrc: function () {
+                  var cur = liveCursor();
+                  if (cur && (cur.tagName || '').toLowerCase() === 'img' && cur.src) {
+                    return cur.src;
+                  }
+                  var imgs = document.querySelectorAll('img');
+                  var best = null, bestArea = 0;
+                  for (var i = 0; i < imgs.length; i++) {
+                    var img = imgs[i];
+                    if (!img.src || !visible(img)) continue;
+                    var r = img.getBoundingClientRect();
+                    if (r.bottom < 0 || r.top > window.innerHeight) continue;
+                    var area = r.width * r.height;
+                    if (area > bestArea) { bestArea = area; best = img; }
+                  }
+                  return best ? best.src : null;
+                }
+              };
+            })();
+        """.trimIndent()
+    }
+}

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MuseFlip</string>
+    <string name="settings_title">MuseFlip Settings</string>
+
+    <!-- WebView Manager -->
+    <string name="webview_manager">WebView Manager</string>
+    <string name="webview_manager_summary">Pick which WebView implementation this app uses</string>
+    <string name="webview_empty">No supported WebView implementations found. Please install one in the Downloader tab.</string>
+    <string name="unsupported_message">The current WebView implementation is not supported. Please select or install another one.</string>
+    <string name="learn_more">Learn more</string>
+    <string name="refresh">Refresh</string>
+    <string name="download">Download</string>
+    <string name="unsupported">Unsupported</string>
+    <string name="webview_optimize_title">Optimize WebView performance</string>
+    <string name="webview_optimize_summary">Force-enable ignore-gpu-blocklist and WebViewSurfaceControl on the chosen WebView</string>
+
+    <!-- Loading screen progress bar (Settings → Interface) -->
+    <string name="loading_progress_title">Show page loading progress</string>
+    <string name="loading_progress_summary">Displays a Material progress bar at the top of the loading screen while the page loads</string>
+    <string name="webview_restart_required">Restart required to apply the new WebView</string>
+    <string name="webview_pick_another">Select another WebView implementation to stop the crashes</string>
+
+    <!-- WebView info dialog -->
+    <string name="webview_info_title">Why change the WebView?</string>
+    <string name="webview_info_body">Changing the WebView implementation can fix broken features — such as the copy button and microphone access — and can drastically improve the app\'s overall performance.\n\nThorium WebView is strongly recommended on Huawei devices.</string>
+    <string name="understood">Understood</string>
+
+    <!-- First-launch welcome dialog -->
+    <string name="welcome_title">Welcome to MuseFlip</string>
+    <string name="welcome_body">MuseFlip is a D-pad and feature-phone client for Muse (muse.ai), built on the FlipGPT/WebGPT stack for keypad phones like the Schok SC3218.\n\nLeft softkey opens the menu (new chat, reload, settings, share, image actions, keypad help). Right softkey goes back. D-pad Up/Down scrolls, Left/Right steps the orange highlight through links and buttons, Center opens the highlighted item or starts typing. The Call key starts or ends voice.\n\nSign in once and MuseFlip keeps you signed in across restarts. If a sign-in provider is blocked in the WebView, try another sign-in option Muse offers.</string>
+
+    <!-- Image actions bottom sheet -->
+    <string name="image_actions_title">Image</string>
+    <string name="action_share_image">Share image</string>
+    <string name="action_download_image">Download image</string>
+
+    <!-- Update checker -->
+    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates_summary">Check GitHub for a newer version of the app</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You\'re on the latest version</string>
+    <string name="update_available">Update available: v%1$s</string>
+
+    <!-- D-pad / softkey menu -->
+    <string name="keypad_menu_title">MuseFlip Menu</string>
+    <string name="keypad_menu_composer">Type a message</string>
+    <string name="keypad_menu_voice">Voice on/off (Call key)</string>
+    <string name="keypad_voice_started">Voice starting…</string>
+    <string name="keypad_voice_stopped">Voice ended</string>
+    <string name="keypad_voice_none">No voice button on this page — sign in first, or Muse may not offer voice here</string>
+    <string name="keypad_menu_new_chat">New chat</string>
+    <string name="keypad_menu_reload">Reload page</string>
+    <string name="keypad_menu_settings">Settings</string>
+    <string name="keypad_menu_share">Share page</string>
+    <string name="keypad_menu_image">Image actions</string>
+    <string name="keypad_menu_help">Keypad help</string>
+    <string name="keypad_no_composer">No message box on this page yet</string>
+    <string name="keypad_no_image">No image on screen</string>
+    <string name="keypad_help_title">Keypad help</string>
+    <string name="keypad_help_body">Left softkey: menu (new chat, reload, settings, share, image actions).\n\nRight softkey: back (closes popups, then page history, then exits).\n\nD-pad Up/Down: scroll the page.\n\nD-pad Left/Right: move the orange highlight through links, buttons and the message box.\n\nCenter: open the highlighted item; with nothing highlighted, jump to the message box to type.\n\nCall key: start or end voice (also in the left-softkey menu).\n\nWhile typing, the D-pad moves the text cursor instead. Press the left softkey for the menu at any time.</string>
+</resources>
