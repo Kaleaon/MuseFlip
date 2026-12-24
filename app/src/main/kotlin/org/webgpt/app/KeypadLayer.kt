@@ -1,5 +1,6 @@
 package org.webgpt.app
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -354,12 +355,17 @@ internal class KeypadLayer(
             // phone's browser / copy the highlighted link without opening
             // it here first (Center is what opens it here).
             R.string.keypad_menu_link to { linkActionsFromMenu() },
+            // Saved images/files land in the phone's Download folder,
+            // but nothing in the app ever showed them again — the toast
+            // names the file and then it is gone. This row opens the
+            // phone's downloads list; fail-soft if it has none.
+            R.string.keypad_menu_downloads to { openDownloads() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty rows (thirty-one with Clear find or Stop loading)
+        // Thirty-one rows (thirty-two with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -888,6 +894,21 @@ internal class KeypadLayer(
             return
         }
         activity.openInBrowser(url)
+    }
+
+    /**
+     * Menu Downloads: hand off to the phone's downloads list, where the
+     * images and files this app saved (Download folder) can be opened
+     * again. A stripped keypad phone may have no downloads app at all,
+     * so like Open in browser this fails soft with a toast naming where
+     * the files live instead of crashing (Joe, Dec 24, 2026).
+     */
+    private fun openDownloads() {
+        try {
+            activity.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (t: Throwable) {
+            toast(activity.getString(R.string.keypad_downloads_none))
+        }
     }
 
     /**
