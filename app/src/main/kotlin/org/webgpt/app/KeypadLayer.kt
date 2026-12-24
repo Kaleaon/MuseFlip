@@ -273,7 +273,9 @@ internal class KeypadLayer(
             // Select-all is the third long-press staple (with Copy and
             // Paste above), but it is occasional, so it sits just past
             // the numbered nine instead of pushing Find out of them.
+            // Cut keeps it company there for the same reason.
             R.string.keypad_menu_select_all to { selectAllText() },
+            R.string.keypad_menu_cut to { cutText() },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -291,7 +293,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighteen rows is a long D-pad walk. The first nine are numbered
+        // Nineteen rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before.
         val items = entries.mapIndexed { index, entry ->
@@ -499,6 +501,59 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Cut text: the last long-press staple, beside Select all.
+     * Cuts the selection in the box being typed in (or the highlighted
+     * box), or the whole draft when nothing is selected, so a draft
+     * can be moved instead of retyped. Unlike Paste it never falls
+     * back to the composer on its own: cutting is destructive, so the
+     * box has to be the one the user is in or has highlighted, and a
+     * password field is refused outright rather than put on the
+     * clipboard. Two phases on purpose: the helper hands the text
+     * over first and only deletes it in confirmCut, after the
+     * clipboard has accepted it, so a failed copy loses nothing.
+     */
+    private fun cutText() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.cutText();"
+        ) { value ->
+            val result = parseJsString(value)
+            val payload = result?.takeIf { it.startsWith("text:") }
+                ?.removePrefix("text:")
+            when {
+                result == "readonly" ->
+                    toast(activity.getString(R.string.keypad_paste_readonly))
+                result == "password" ->
+                    toast(activity.getString(R.string.keypad_cut_password))
+                result == "empty" ->
+                    toast(activity.getString(R.string.keypad_cut_empty))
+                payload.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_cut_none))
+                activity.copyText(payload) -> {
+                    webView.evaluateJavascript(
+                        HELPER_JS + "\nwindow.__flipgpt.confirmCut();"
+                    ) { confirmValue ->
+                        if (parseJsString(confirmValue) == "cut") {
+                            clearFind()
+                            showKeyboard()
+                            toast(activity.getString(R.string.keypad_cut_done))
+                        } else {
+                            toast(activity.getString(R.string.keypad_cut_stale))
+                        }
+                    }
+                }
+                else -> {
+                    webView.evaluateJavascript(
+                        HELPER_JS + "\nwindow.__flipgpt.cancelCut();",
+                        null
+                    )
+                    toast(activity.getString(R.string.keypad_copy_failed))
+                }
+            }
+        }
+    }
+
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
@@ -591,8 +646,11 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.selectAllText) return;
+              if (window.__flipgpt && window.__flipgpt.cutText) return;
               var cursor = null;
+              // A cut waiting on the clipboard: cutText stashes what it
+              // would remove, confirmCut removes it, cancelCut drops it.
+              var pendingCut = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
                 var s = document.createElement('style');
@@ -1097,6 +1155,152 @@ internal class KeypadLayer(
                     } catch (e) {}
                   }
                   return done ? 'selected' : 'none';
+                },
+                // Menu Cut text (no long-press on a keypad phone): the
+                // selection in the box being typed in, else the whole
+                // draft; a highlighted text box cuts the same way. No
+                // composer fallback and no password fields: cutting is
+                // destructive, so it only ever touches the box the user
+                // is in or has highlighted, and never puts a password
+                // on the clipboard. This only prepares the cut and
+                // returns the text; confirmCut deletes it once the
+                // clipboard has it, cancelCut abandons it, so a failed
+                // copy cannot lose the draft. Returns 'text:' plus the
+                // exact text (spaces kept, unlike Copy), 'readonly',
+                // 'password', 'empty', or 'none'.
+                cutText: function () {
+                  pendingCut = null;
+                  var ae = document.activeElement;
+                  var target = null;
+                  if (isEditable(ae) && visible(ae)) {
+                    target = ae;
+                  } else {
+                    var cur = liveCursor();
+                    if (cur && isEditable(cur)) target = cur;
+                  }
+                  if (!target) return 'none';
+                  if (target.disabled || target.readOnly) return 'readonly';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' &&
+                      (target.type || '').toLowerCase() === 'password') {
+                    return 'password';
+                  }
+                  if (!realFocus(target)) return 'none';
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    if (!value) return 'empty';
+                    var start = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : 0;
+                    var end = typeof target.selectionEnd === 'number' ?
+                      target.selectionEnd : 0;
+                    if (end <= start) { start = 0; end = value.length; }
+                    var text = value.slice(start, end);
+                    if (!text) return 'empty';
+                    pendingCut = { target: target, tag: tag, value: value,
+                      start: start, end: end };
+                    try { target.setSelectionRange(start, end); } catch (e) {}
+                    return 'text:' + text;
+                  }
+                  var snapshot = target.textContent || '';
+                  var chosen = '';
+                  var range = null;
+                  try {
+                    var selObj = window.getSelection ?
+                      window.getSelection() : null;
+                    if (selObj && selObj.anchorNode && target.contains &&
+                        target.contains(selObj.anchorNode)) {
+                      chosen = String(selObj);
+                      if (chosen && selObj.rangeCount &&
+                          selObj.getRangeAt) {
+                        var live = selObj.getRangeAt(0);
+                        range = live.cloneRange ? live.cloneRange() : live;
+                      }
+                    }
+                  } catch (e) {}
+                  if (chosen && range) {
+                    pendingCut = { target: target, tag: tag,
+                      snapshot: snapshot, range: range };
+                    return 'text:' + chosen;
+                  }
+                  var whole = target.innerText || snapshot;
+                  if (!whole.trim()) return 'empty';
+                  pendingCut = { target: target, tag: tag,
+                    snapshot: snapshot, range: null };
+                  return 'text:' + whole;
+                },
+                // Second phase of menu Cut: the clipboard has the text,
+                // so remove it — but only if the box still holds exactly
+                // what cutText saw. Anything else is 'stale' and the
+                // text stays put (it is on the clipboard either way).
+                confirmCut: function () {
+                  var p = pendingCut;
+                  pendingCut = null;
+                  if (!p || !p.target || p.target.isConnected === false) {
+                    return 'stale';
+                  }
+                  var target = p.target;
+                  if (p.tag === 'input' || p.tag === 'textarea') {
+                    if (target.value !== p.value) return 'stale';
+                    var next = p.value.slice(0, p.start) +
+                      p.value.slice(p.end);
+                    try {
+                      var proto = p.tag === 'textarea' ?
+                        window.HTMLTextAreaElement.prototype :
+                        window.HTMLInputElement.prototype;
+                      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                      if (desc && desc.set) desc.set.call(target, next);
+                      else target.value = next;
+                    } catch (e) { target.value = next; }
+                    realFocus(target);
+                    try {
+                      target.setSelectionRange(p.start, p.start);
+                    } catch (e) {}
+                    try {
+                      target.dispatchEvent(new InputEvent('input', {
+                        bubbles: true, inputType: 'deleteByCut'
+                      }));
+                    } catch (e) {
+                      target.dispatchEvent(new Event('input', {bubbles: true}));
+                    }
+                    return 'cut';
+                  }
+                  if ((target.textContent || '') !== p.snapshot) {
+                    return 'stale';
+                  }
+                  realFocus(target);
+                  var done = false;
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (sel && document.createRange) {
+                      var range = p.range;
+                      if (!range) {
+                        range = document.createRange();
+                        range.selectNodeContents(target);
+                      }
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                      done = !!(document.execCommand &&
+                        document.execCommand('delete', false, null));
+                    }
+                  } catch (e) {}
+                  if (!done) {
+                    try {
+                      if (p.range && p.range.deleteContents) {
+                        p.range.deleteContents();
+                      } else {
+                        target.textContent = '';
+                      }
+                      target.dispatchEvent(new Event('input', {bubbles: true}));
+                      done = true;
+                    } catch (e) {}
+                  }
+                  return done ? 'cut' : 'stale';
+                },
+                cancelCut: function () {
+                  pendingCut = null;
+                  return true;
                 },
                 // Menu Paste (no long-press on a keypad phone): insert at
                 // the caret of the box being typed in, else the
