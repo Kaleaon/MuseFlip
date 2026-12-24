@@ -291,7 +291,7 @@ internal class KeypadLayer(
 
     /**
      * Find in page without Ctrl+F: type the words, matches highlight on
-     * the visible page, then #/* step through them (see [findView]).
+     * the visible page, then # and * step through them (see [findView]).
      */
     private fun findInPage() {
         val webView = activeView() ?: return
@@ -351,7 +351,7 @@ internal class KeypadLayer(
         webView.findAllAsync(query)
     }
 
-    /** Drops find highlights and hands #/* back to typing. */
+    /** Drops find highlights and hands # and * back to typing. */
     private fun clearFind() {
         findView?.clearMatches()
         findView = null
