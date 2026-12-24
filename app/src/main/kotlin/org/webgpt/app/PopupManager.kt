@@ -8,6 +8,8 @@ import android.os.Message
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -231,6 +233,20 @@ internal class PopupManager(private val activity: MainActivity) {
             override fun onPermissionRequest(request: PermissionRequest) {
                 activity.webPermissions.handle(request)
             }
+
+            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
+                showJsAlert(activity, message, result)
+
+            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
+                showJsConfirm(activity, message, result)
+
+            override fun onJsPrompt(
+                view: WebView,
+                url: String,
+                message: String,
+                defaultValue: String,
+                result: JsPromptResult,
+            ) = showJsPrompt(activity, message, defaultValue, result)
 
             override fun onShowFileChooser(
                 webView: WebView,

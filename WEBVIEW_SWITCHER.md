@@ -1,5 +1,12 @@
 # WebView Switcher — Implementation Summary
 
+> **MuseFlip note:** this document is inherited from the FlipGPT/WebGPT
+> lineage (MIT; see README for attribution). MuseFlip is an independent,
+> unofficial client for muse.ai, not affiliated with Meta. Where the text
+> below says WebGPT/ChatGPT, read it as upstream history; the build and
+> WebView-switcher mechanics themselves are unchanged. Signing secrets keep
+> their upstream `WEBGPT_KEYSTORE*` names.
+
 This document describes what was added to WebGPT (v5.4)
 to implement the in-app WebView selector/switcher reverse-engineered from
 Better xCloud.

@@ -230,6 +230,7 @@ internal class KeypadLayer(
                 }
             }
             .show()
+            .focusFirstListItem()
     }
 
     /** Image share/save without long-press: focused/largest visible image. */
@@ -251,6 +252,7 @@ internal class KeypadLayer(
             .setMessage(R.string.keypad_help_body)
             .setPositiveButton(android.R.string.ok, null)
             .show()
+            .focusPositiveButton()
     }
 
     private fun toast(message: String) {

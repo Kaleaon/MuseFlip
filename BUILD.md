@@ -1,5 +1,12 @@
 # Building the APK on GitHub Actions
 
+> **MuseFlip note:** this document is inherited from the FlipGPT/WebGPT
+> lineage (MIT; see README for attribution). MuseFlip is an independent,
+> unofficial client for muse.ai, not affiliated with Meta. Where the text
+> below says WebGPT/ChatGPT, read it as upstream history; the build and
+> WebView-switcher mechanics themselves are unchanged. Signing secrets keep
+> their upstream `WEBGPT_KEYSTORE*` names.
+
 This fork has been set up so the APK is built automatically on GitHub's servers — no Android Studio required.
 
 ## What the workflow does

@@ -7,6 +7,8 @@ import android.os.Message
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -71,6 +73,20 @@ internal class WebClients(private val activity: MainActivity) {
         override fun onPermissionRequest(request: PermissionRequest) {
             activity.webPermissions.handle(request)
         }
+
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
+            showJsAlert(activity, message, result)
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
+            showJsConfirm(activity, message, result)
+
+        override fun onJsPrompt(
+            view: WebView,
+            url: String,
+            message: String,
+            defaultValue: String,
+            result: JsPromptResult,
+        ) = showJsPrompt(activity, message, defaultValue, result)
 
         override fun onShowFileChooser(
             webView: WebView,
@@ -234,6 +250,9 @@ internal class WebClients(private val activity: MainActivity) {
                     activity.finishAffinity()
                 }
                 .show()
+                // Non-cancelable: Retry must hold D-pad focus or a keypad
+                // user is stuck on this dialog.
+                .also { it.focusPositiveButton() }
         }
     }
 
