@@ -7,8 +7,10 @@ import android.content.res.Configuration
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.util.TypedValue
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -57,7 +59,17 @@ internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): Sc
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
     }
-    return ScrollView(activity).apply {
+    // Cap the height so a very long text cannot push the dialog buttons
+    // off a 480x800 screen; the rest is reached by D-pad scrolling.
+    val maxHeight = (activity.resources.displayMetrics.heightPixels * 0.6f).toInt()
+    return object : ScrollView(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val offered = View.MeasureSpec.getSize(heightMeasureSpec)
+            val limit = if (offered > 0) minOf(offered, maxHeight) else maxHeight
+            val capped = View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
         addView(body)
         isFocusable = true
         isFocusableInTouchMode = false
@@ -81,18 +93,31 @@ internal fun AlertDialog.focusFirstListItem() {
  * Page JS dialogs (alert/confirm/prompt). Without these overrides the page's
  * call simply never answers, which reads as a hang on a keypad phone. Each
  * dialog lands focus on its primary control; Back cancels the JS call.
+ * A long page message gets the same D-pad-scrollable body as help/welcome
+ * (focus on the text, Down past the end reaches the buttons); a short one
+ * keeps plain message + button focus so Center dismisses in one press.
  */
+private fun String?.isLongDialogMessage(): Boolean {
+    val text = this ?: return false
+    return text.length > 280 || text.count { it == '\n' } > 5
+}
+
 internal fun showJsAlert(activity: Activity, message: String?, result: JsResult): Boolean {
     if (activity.isFinishing || activity.isDestroyed) {
         result.cancel()
         return true
     }
-    MaterialAlertDialogBuilder(activity)
-        .setMessage(message ?: "")
+    val scroll = if (message.isLongDialogMessage()) {
+        scrollableDialogMessage(activity, message ?: "")
+    } else {
+        null
+    }
+    val builder = MaterialAlertDialogBuilder(activity)
         .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
         .setOnCancelListener { result.cancel() }
-        .show()
-        .focusPositiveButton()
+    if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
+    val dialog = builder.show()
+    if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
 
@@ -101,13 +126,18 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
         result.cancel()
         return true
     }
-    MaterialAlertDialogBuilder(activity)
-        .setMessage(message ?: "")
+    val scroll = if (message.isLongDialogMessage()) {
+        scrollableDialogMessage(activity, message ?: "")
+    } else {
+        null
+    }
+    val builder = MaterialAlertDialogBuilder(activity)
         .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
         .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
         .setOnCancelListener { result.cancel() }
-        .show()
-        .focusPositiveButton()
+    if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
+    val dialog = builder.show()
+    if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
 
@@ -122,17 +152,42 @@ internal fun showJsPrompt(
         return true
     }
     val input = EditText(activity).apply {
+        id = View.generateViewId()
         setText(defaultValue ?: "")
         setSelection(text.length)
         setSingleLine(true)
     }
-    MaterialAlertDialogBuilder(activity)
-        .setMessage(message ?: "")
-        .setView(input)
+    val builder = MaterialAlertDialogBuilder(activity)
         .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
         .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
         .setOnCancelListener { result.cancel() }
-        .show()
+    if (message.isLongDialogMessage()) {
+        // Scrollable message above the field: Up from the field reads it,
+        // Down from the text returns to typing. Typing still starts focused.
+        val scroll = scrollableDialogMessage(activity, message ?: "").apply {
+            id = View.generateViewId()
+            nextFocusDownId = input.id
+        }
+        input.nextFocusUpId = scroll.id
+        val density = activity.resources.displayMetrics.density
+        val sidePad = (24 * density).toInt()
+        val container = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll)
+            addView(
+                input,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { setMargins(sidePad, (8 * density).toInt(), sidePad, 0) },
+            )
+        }
+        builder.setView(container)
+    } else {
+        builder.setMessage(message ?: "")
+        builder.setView(input)
+    }
+    builder.show()
     // Typing is the point of a prompt: focus the field, not the button.
     input.post { input.requestFocus() }
     return true
