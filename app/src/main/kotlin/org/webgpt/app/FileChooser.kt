@@ -95,15 +95,22 @@ internal class FileChooser(private val activity: MainActivity) {
         }
         val cameraIntent = if (includeCamera) createCameraIntent() else null
 
-        val chooser = Intent.createChooser(contentIntent, "Select file")
+        val chooser = Intent.createChooser(
+            contentIntent, activity.getString(R.string.select_file)
+        )
         if (cameraIntent != null) {
             chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(cameraIntent))
         }
         try {
             @Suppress("DEPRECATION")
             activity.startActivityForResult(chooser, RequestCodes.FILE_CHOOSER)
-        } catch (e: Exception) {
-            Log.e(TAG, "File chooser failed", e)
+        } catch (t: Throwable) {
+            // No picker/camera app (or it died launching): answer the page
+            // with "cancelled" and say so, instead of silently hanging the
+            // attach button on a keypad phone with no other feedback.
+            Log.e(TAG, "File chooser failed", t)
+            forgetCameraFile(delete = true)
+            activity.longToast(activity.getString(R.string.file_picker_unavailable))
             finish(null)
         }
     }

@@ -250,10 +250,9 @@ class SettingsActivity : Activity() {
 
     /** Shows [builder]'s dialog with D-pad focus on the positive button. */
     private fun showFocusedDialog(builder: MaterialAlertDialogBuilder) {
-        val dialog = builder.show()
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.let { button ->
-            button.post { button.requestFocus() }
-        }
+        // Shared Ui.kt helper, so update prompts land focus exactly like
+        // every other native dialog instead of drifting as a second copy.
+        builder.show().focusPositiveButton()
     }
 
     private val appVersion: String

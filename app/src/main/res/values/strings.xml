@@ -60,6 +60,15 @@
     <string name="update_permission_failed">Could not open that setting — allow MuseFlip under Android Settings, Apps, Install unknown apps</string>
     <string name="update_install_failed">Could not start the installer: %1$s</string>
 
+    <!-- System choosers (file picker / share sheet): external surfaces that
+         must fail soft with a message when no app can handle them -->
+    <string name="select_file">Select file</string>
+    <string name="file_picker_unavailable">No file picker or camera app on this phone can do that — nothing was attached</string>
+    <string name="share_title">Share</string>
+    <string name="share_failed">Share failed — no app on this phone can take that</string>
+    <string name="share_failed_detail">Share failed: %1$s</string>
+    <string name="share_nothing">Nothing to share here yet</string>
+
     <!-- D-pad / softkey menu -->
     <string name="keypad_menu_title">MuseFlip Menu</string>
     <string name="keypad_menu_composer">Type a message</string>

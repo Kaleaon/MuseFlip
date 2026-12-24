@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.util.Base64
 import android.util.Log
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
@@ -17,17 +16,22 @@ internal fun Activity.shareText(text: String?, url: String?) {
         text?.takeIf { it.isNotEmpty() },
         url?.takeIf { it.isNotEmpty() },
     ).joinToString("\n")
-    if (message.isEmpty()) return
+    if (message.isEmpty()) {
+        longToast(getString(R.string.share_nothing))
+        return
+    }
     try {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, message)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        startActivity(Intent.createChooser(send, "Share"))
-    } catch (e: Exception) {
-        Log.e(TAG, "shareText failed", e)
-        Toast.makeText(this, "Share failed", Toast.LENGTH_SHORT).show()
+        startActivity(Intent.createChooser(send, getString(R.string.share_title)))
+    } catch (t: Throwable) {
+        // No app can take the share (or the sheet died): say so and stay
+        // alive/D-pad-movable instead of crashing or vanishing silently.
+        Log.e(TAG, "shareText failed", t)
+        longToast(getString(R.string.share_failed))
     }
 }
 
@@ -37,9 +41,15 @@ internal fun Activity.shareText(text: String?, url: String?) {
  */
 internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: String?, mime: String?) {
     Log.i(TAG, "shareFile reached: $fileName")
-    if (dataUrl == null || !dataUrl.startsWith("data:")) return
+    if (dataUrl == null || !dataUrl.startsWith("data:")) {
+        longToast(getString(R.string.share_nothing))
+        return
+    }
     val comma = dataUrl.indexOf(',')
-    if (comma < 0) return
+    if (comma < 0) {
+        longToast(getString(R.string.share_nothing))
+        return
+    }
 
     Thread {
         try {
@@ -60,15 +70,19 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                         if (!title.isNullOrEmpty()) putExtra(Intent.EXTRA_TEXT, title)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    startActivity(Intent.createChooser(send, "Share"))
-                } catch (e: Exception) {
-                    Log.e(TAG, "shareFile intent failed", e)
-                    longToast("Share failed: ${e.message}")
+                    startActivity(
+                        Intent.createChooser(send, getString(R.string.share_title))
+                    )
+                } catch (t: Throwable) {
+                    Log.e(TAG, "shareFile intent failed", t)
+                    longToast(getString(R.string.share_failed))
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "shareFile failed", e)
-            runOnUiThread { longToast("Share failed: ${e.message}") }
+        } catch (t: Throwable) {
+            Log.e(TAG, "shareFile failed", t)
+            runOnUiThread {
+                longToast(getString(R.string.share_failed_detail, t.message ?: "unknown error"))
+            }
         }
     }.start()
 }
