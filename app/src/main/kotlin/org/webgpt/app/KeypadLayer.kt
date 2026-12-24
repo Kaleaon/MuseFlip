@@ -1,6 +1,7 @@
 package org.webgpt.app
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.text.InputType
 import android.view.KeyEvent
@@ -993,23 +994,9 @@ internal class KeypadLayer(
         }
     }
 
-    /**
-     * Menu Saved pages: newest first, Center reopens the page in the
-     * main view. Chat pages often share one title, so a repeated title
-     * gets its address appended, like Page history. Picking the page
-     * already on screen says so instead of reloading under a draft.
-     */
-    private fun showSavedPages() {
-        if (activity.popups.hasOpenPopup()) {
-            toast(activity.getString(R.string.keypad_finish_popup_first))
-            return
-        }
-        val pages = SavedPages.list(activity)
-        if (pages.isEmpty()) {
-            toast(activity.getString(R.string.keypad_saved_none))
-            return
-        }
-        val items = pages.map { page ->
+    /** Row labels for the saved-pages dialogs, shared by all three. */
+    private fun savedPageItems(pages: List<SavedPages.Page>): Array<String> =
+        pages.map { page ->
             val address = shortAddress(page.url)
             when {
                 page.title.isEmpty() ->
@@ -1021,9 +1008,30 @@ internal class KeypadLayer(
                 else -> page.title
             }
         }.toTypedArray()
+
+    /**
+     * Menu Saved pages: newest first, Center reopens the page in the
+     * main view. Chat pages often share one title, so a repeated title
+     * gets its address appended, like Page history. Picking the page
+     * already on screen says so instead of reloading under a draft.
+     * Rename/Remove buttons sit under the list (D-pad Down past the
+     * last row reaches them): without them a stale saved page could
+     * only be dropped by visiting it first, and a chat saved under a
+     * shared title could never get a name of its own.
+     */
+    private fun showSavedPages() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val pages = SavedPages.list(activity)
+        if (pages.isEmpty()) {
+            toast(activity.getString(R.string.keypad_saved_none))
+            return
+        }
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_saved_pages)
-            .setItems(items) { _, which ->
+            .setItems(savedPageItems(pages)) { _, which ->
                 val webView = activity.webViewOrNull ?: return@setItems
                 val target = pages[which].url
                 if (webView.url?.trim() == target) {
@@ -1033,8 +1041,118 @@ internal class KeypadLayer(
                     webView.loadSiteUrl(target)
                 }
             }
+            .setPositiveButton(R.string.keypad_saved_rename) { _, _ ->
+                pickSavedPage(remove = false)
+            }
+            .setNeutralButton(R.string.keypad_saved_remove) { _, _ ->
+                pickSavedPage(remove = true)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // Explicit focus chain: Down past the last row lands on the
+        // buttons instead of dying at the list edge, Up from a button
+        // returns to the list. Left/Right walks the buttons.
+        dialog.listView?.nextFocusDownId = android.R.id.button1
+        listOf(
+            DialogInterface.BUTTON_POSITIVE,
+            DialogInterface.BUTTON_NEUTRAL,
+            DialogInterface.BUTTON_NEGATIVE,
+        ).forEach { which ->
+            dialog.getButton(which)?.nextFocusUpId = android.R.id.list
+        }
+        dialog.focusListItem(0)
+    }
+
+    /**
+     * Second step of Rename/Remove: pick which saved page. The list is
+     * read again here, so a page dropped since the first dialog opened
+     * is never acted on from a stale row. Back returns to the saved
+     * list instead of dropping the user on the page.
+     */
+    private fun pickSavedPage(remove: Boolean) {
+        val pages = SavedPages.list(activity)
+        if (pages.isEmpty()) {
+            toast(activity.getString(R.string.keypad_saved_none))
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(
+                if (remove) R.string.keypad_saved_remove_title
+                else R.string.keypad_saved_rename_title
+            )
+            .setItems(savedPageItems(pages)) { _, which ->
+                val page = pages[which]
+                if (remove) {
+                    if (SavedPages.remove(activity, page.url)) {
+                        toast(activity.getString(R.string.keypad_saved_removed))
+                    } else {
+                        toast(activity.getString(R.string.keypad_saved_gone))
+                    }
+                    // Back to the list: removing several stale pages in
+                    // a row should not mean reopening the menu each time.
+                    // An emptied list says so instead of opening blank.
+                    showSavedPages()
+                } else {
+                    renameSavedPage(page)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                showSavedPages()
+            }
+            .setOnCancelListener { showSavedPages() }
             .show()
         dialog.focusListItem(0)
+    }
+
+    /**
+     * Rename one saved page. The field starts focused with the current
+     * name selected, Enter saves like the Save button, and an empty
+     * name is allowed (the list then shows the address). Saving
+     * returns to the saved list so the new name is visible at once.
+     */
+    private fun renameSavedPage(page: SavedPages.Page) {
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        val input = EditText(activity).apply {
+            setText(page.title)
+            setSelection(text.length)
+            hint = activity.getString(R.string.keypad_saved_rename_hint)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setPadding(pad, pad, pad, pad)
+            nextFocusDownId = android.R.id.button1
+        }
+        var saved = false
+        fun save(dismiss: () -> Unit) {
+            if (saved) return
+            saved = true
+            val title = input.text.toString()
+                .replace(Regex("\\s+"), " ").trim().take(120)
+            dismiss()
+            if (SavedPages.rename(activity, page.url, title)) {
+                toast(activity.getString(R.string.keypad_saved_renamed))
+            } else {
+                toast(activity.getString(R.string.keypad_saved_gone))
+            }
+            showSavedPages()
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_saved_rename_title)
+            .setView(input)
+            .setPositiveButton(R.string.keypad_saved_rename_save) { _, _ ->
+                save {}
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                showSavedPages()
+            }
+            .setOnCancelListener { showSavedPages() }
+            .show()
+        input.onEnterSubmit { save { dialog.dismiss() } }
+        input.requestFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        imm?.restartInput(input)
+        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
     }
 
     /**

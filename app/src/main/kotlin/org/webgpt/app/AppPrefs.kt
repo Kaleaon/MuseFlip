@@ -81,8 +81,28 @@ internal object SavedPages {
         store(context, pages.take(MAX_PAGES))
     }
 
-    fun remove(context: Context, url: String) {
-        store(context, list(context).filter { it.url != url })
+    /** @return false when no saved page had that address any more. */
+    fun remove(context: Context, url: String): Boolean {
+        val pages = list(context)
+        if (pages.none { it.url == url }) return false
+        store(context, pages.filter { it.url != url })
+        return true
+    }
+
+    /**
+     * Renames the saved page at [url] in place, keeping its spot in the
+     * list (unlike re-saving, which moves it to the front). An empty
+     * title is allowed: the list then shows the address instead.
+     * @return false when no saved page had that address any more.
+     */
+    fun rename(context: Context, url: String, title: String): Boolean {
+        val pages = list(context)
+        if (pages.none { it.url == url }) return false
+        store(
+            context,
+            pages.map { if (it.url == url) it.copy(title = title) else it },
+        )
+        return true
     }
 
     private fun store(context: Context, pages: List<Page>) {
