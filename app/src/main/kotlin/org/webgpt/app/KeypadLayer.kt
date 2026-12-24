@@ -369,12 +369,20 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_desktop_site
             }) to { toggleDesktopSite() },
+            // Images on/off, naming the state a press switches to like
+            // Desktop/Mobile above: off saves data and load time on a
+            // slow connection; the choice is remembered (see PageImages).
+            (if (PageImages.isEnabled(activity)) {
+                R.string.keypad_menu_images_off
+            } else {
+                R.string.keypad_menu_images_on
+            }) to { togglePageImages() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-two rows (thirty-three with Clear find or Stop loading)
+        // Thirty-three rows (thirty-four with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -417,6 +425,15 @@ internal class KeypadLayer(
             // the row it hangs off, if the picked flavour is gone.
             R.string.keypad_menu_desktop_site,
             R.string.keypad_menu_mobile_site -> R.string.keypad_menu_downloads
+            // Images on/off flips the same way; land on whichever of
+            // Desktop/Mobile site is showing, the row it hangs off.
+            R.string.keypad_menu_images_off,
+            R.string.keypad_menu_images_on ->
+                if (SiteMode.isDesktop(activity)) {
+                    R.string.keypad_menu_mobile_site
+                } else {
+                    R.string.keypad_menu_desktop_site
+                }
             else -> R.string.keypad_menu_find
         }
         val startRow = entries.indexOfFirst { it.first == lastMenuRow }
@@ -834,6 +851,27 @@ internal class KeypadLayer(
             activity.getString(
                 if (desktop) R.string.keypad_desktop_site_on
                 else R.string.keypad_desktop_site_off
+            )
+        )
+    }
+
+    /**
+     * Menu Images off / Images on: flips the saved choice and applies it
+     * to the main page and every popup at once, with no reload either
+     * way — turning images back on loads the ones the page deferred, so
+     * a draft or half-finished sign-in survives; turning them off stops
+     * new pages fetching images, and ones already on screen stay until
+     * the next page (the toast says so). Safe during a popup for the
+     * same reason, unlike Desktop site.
+     */
+    private fun togglePageImages() {
+        val enabled = PageImages.toggle(activity)
+        activity.webViewOrNull?.settings?.loadsImagesAutomatically = enabled
+        activity.popups.applyPageImages(enabled)
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_images_on
+                else R.string.keypad_images_off
             )
         )
     }

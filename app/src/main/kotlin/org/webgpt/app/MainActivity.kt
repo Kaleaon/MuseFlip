@@ -370,6 +370,9 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             databaseEnabled = true
             blockNetworkImage = false
+            // Remembered Images on/off from the keypad menu (see
+            // PageImages); reapplied here so a renderer rebuild keeps it.
+            loadsImagesAutomatically = PageImages.isEnabled(this@MainActivity)
 
             // Explicit security posture instead of platform defaults, which shift
             // with targetSdk: no local file or content access from the page, Safe

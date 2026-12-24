@@ -86,6 +86,9 @@ internal class PopupManager(private val activity: MainActivity) {
             // Same remembered text size as the main page, so a sign-in
             // popup does not shrink back to the page's own size.
             textZoom = TextSize.current(activity)
+            // Same remembered Images choice as the main page, so a
+            // sign-in popup does not fetch images the user turned off.
+            loadsImagesAutomatically = PageImages.isEnabled(activity)
             allowFileAccess = false
             allowContentAccess = false
         }
@@ -153,6 +156,17 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyUserAgent(userAgent: String) {
         for (popup in views.toList()) {
             popup.settings.userAgentString = userAgent
+        }
+    }
+
+    /**
+     * Applies an Images on/off toggle to every popup already created.
+     * Turning images back on loads the ones a popup page deferred, with
+     * no reload, so a half-finished sign-in keeps what was typed.
+     */
+    fun applyPageImages(enabled: Boolean) {
+        for (popup in views.toList()) {
+            popup.settings.loadsImagesAutomatically = enabled
         }
     }
 

@@ -73,6 +73,31 @@ internal object SiteMode {
 }
 
 /**
+ * Persisted page-images choice from the keypad menu. On is the default;
+ * off stops the WebView fetching page images, which saves data and load
+ * time on a slow connection and keeps long chats to their words. It is
+ * remembered across restarts and read back by the main WebView and every
+ * popup. Turning it back on loads the images the page deferred, with no
+ * reload, so a draft or a half-finished sign-in is never thrown away;
+ * turning it off leaves images already on screen until the next page.
+ * Sign-in checks sometimes need an image, so the menu toast says to turn
+ * images back on if one will not show.
+ */
+internal object PageImages {
+    private const val PREF_KEY = "keypad_page_images"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.getBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.edit().putBoolean(PREF_KEY, enabled).apply()
+        return enabled
+    }
+}
+
+/**
  * Pages the user saved from the keypad menu (bookmarks), newest first.
  * Finding a chat again means walking the site's own list with the D-pad,
  * which is slow on a keypad phone; a saved page is one menu row and one
