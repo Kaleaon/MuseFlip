@@ -204,6 +204,8 @@ internal class KeypadLayer(
             activity.getString(R.string.keypad_menu_settings),
             activity.getString(R.string.keypad_menu_share),
             activity.getString(R.string.keypad_menu_image),
+            activity.getString(R.string.keypad_menu_zoom_in),
+            activity.getString(R.string.keypad_menu_zoom_out),
             activity.getString(R.string.keypad_menu_help),
         )
         MaterialAlertDialogBuilder(activity)
@@ -226,7 +228,11 @@ internal class KeypadLayer(
                     5 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
                     6 -> activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
                     7 -> imageActionsFromMenu()
-                    8 -> showHelp()
+                    // No pinch on a keypad phone: zoom lives in the menu and
+                    // acts on the visible page, popup included.
+                    8 -> zoomPage(inward = true)
+                    9 -> zoomPage(inward = false)
+                    10 -> showHelp()
                 }
             }
             .show()
@@ -243,6 +249,23 @@ internal class KeypadLayer(
             } else {
                 imageActions.showDialog(src)
             }
+        }
+    }
+
+    /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
+    private fun zoomPage(inward: Boolean) {
+        val webView = activeView() ?: return
+        val moved = if (inward) {
+            if (webView.canZoomIn()) webView.zoomIn() else false
+        } else {
+            if (webView.canZoomOut()) webView.zoomOut() else false
+        }
+        if (!moved) {
+            toast(
+                activity.getString(
+                    if (inward) R.string.keypad_zoom_max else R.string.keypad_zoom_min
+                )
+            )
         }
     }
 

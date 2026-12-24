@@ -77,6 +77,12 @@ internal class PopupManager(private val activity: MainActivity) {
             javaScriptCanOpenWindowsAutomatically = true
             userAgentString = mainView.settings.userAgentString
             cacheMode = WebSettings.LOAD_DEFAULT
+            // Same keypad zoom as the main view: menu Zoom in/out drives
+            // zoomIn()/zoomOut(), which need support enabled; no on-screen
+            // zoom controls (nothing to tap them with).
+            builtInZoomControls = true
+            setSupportZoom(true)
+            displayZoomControls = false
             allowFileAccess = false
             allowContentAccess = false
         }
