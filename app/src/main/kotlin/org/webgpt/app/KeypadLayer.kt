@@ -236,9 +236,11 @@ internal class KeypadLayer(
                 return el.isContentEditable === true;
               }
               function composer() {
-                var sels = ['#prompt-textarea',
-                  'div[contenteditable="true"][role="textbox"]',
-                  'div[contenteditable="true"]', 'textarea[placeholder]'];
+                var sels = ['div[contenteditable="true"][role="textbox"]',
+                  '[contenteditable="true"][aria-label*="message" i]',
+                  '[role="textbox"][aria-label*="message" i]',
+                  'div[contenteditable="true"]', 'textarea[placeholder]',
+                  'textarea'];
                 for (var i = 0; i < sels.length; i++) {
                   var el = document.querySelector(sels[i]);
                   if (el && visible(el)) return el;
@@ -344,7 +346,7 @@ internal class KeypadLayer(
                   for (var i = 0; i < els.length; i++) {
                     var label = (els[i].getAttribute('aria-label') || '') + ' ' +
                       (els[i].textContent || '');
-                    if (/new chat/i.test(label) && visible(els[i])) {
+                    if (/new (chat|conversation)|start (a )?new/i.test(label) && visible(els[i])) {
                       els[i].click();
                       return true;
                     }
@@ -368,9 +370,9 @@ internal class KeypadLayer(
                     if (/(end|stop|close|exit|leave)[^.]{0,24}(voice|call|conversation)/.test(label) ||
                         /stop recording/.test(label)) {
                       if (!stop) stop = el;
-                    } else if (/(start|begin|use|open)[^.]{0,24}voice|voice mode|voice chat/.test(label)) {
+                    } else if (/(start|begin|use|open)[^.]{0,24}(voice|call|conversation)|voice (mode|chat|input)|talk to|tap to (talk|speak)/.test(label)) {
                       if (!start) start = el;
-                    } else if (/dictat|microphone|start recording|(^| )mic( |$)/.test(label)) {
+                    } else if (/dictat|microphone|start recording|(^| )mic( |$)|speak/.test(label)) {
                       if (!dictate) dictate = el;
                     }
                   }

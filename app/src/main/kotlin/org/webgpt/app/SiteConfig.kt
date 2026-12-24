@@ -42,16 +42,13 @@ object SiteConfig {
      * Domains that load inside the app (each one plus all of its subdomains).
      * Everything else opens in the system browser.
      *
-     * Bare "auth0.com" is deliberately absent: OpenAI's login runs on
-     * auth.openai.com (covered by openai.com), while *.auth0.com hosts arbitrary
-     * third-party tenants that must not be trusted.
-     *
-     * The Google entries are required for "Continue with Google". After
-     * accounts.google.com, the account picker and consent screens hop through
-     * myaccount.google.com, www.google.com and oauthaccount.googleusercontent.com
-     * before landing back on auth.openai.com. Without them every hop was sent to
-     * the external browser mid-login, and the popup teardown that followed
-     * crashed the app on Android 15.
+     * Muse's exact sign-in chain is not yet verified on device: meta.com and
+     * facebook.com cover Meta/Facebook sign-in hops, and the Google entries
+     * cover a "Continue with Google" chain (accounts.google.com plus the
+     * picker/consent hops through google.com/googleusercontent.com/gstatic.com).
+     * If a hop still bounces to the external browser on the Schok, add that
+     * exact host here from device evidence — do not widen to bare auth
+     * providers (e.g. *.auth0.com hosts arbitrary third-party tenants).
      */
     val ALLOWED_HOSTS: List<String> = listOf(
         "muse.ai",
@@ -96,6 +93,8 @@ object SiteConfig {
      */
     val COMPOSER_SELECTORS: List<String> = listOf(
         "div[contenteditable=\"true\"][role=\"textbox\"]",
+        "[contenteditable=\"true\"][aria-label*=\"message\" i]",
+        "[role=\"textbox\"][aria-label*=\"message\" i]",
         "div[contenteditable=\"true\"]",
         "textarea[placeholder]",
         "textarea",
