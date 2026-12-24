@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- focusable=false + afterDescendants, same as the WebView-manager
+     dialog: a ScrollView is focusable by default, so D-pad Up from the
+     first control (or Down from Apply) used to land focus on the
+     ScrollView itself, where arrows only scroll and Center does
+     nothing — a dead stop on a keypad-only phone. With the container
+     out of the focus chain, focus stays on the end control instead;
+     the ScrollView still scrolls the focused control into view and
+     still touch-scrolls. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:focusable="false"
+    android:descendantFocusability="afterDescendants"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"

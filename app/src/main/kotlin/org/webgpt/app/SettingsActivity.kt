@@ -38,10 +38,12 @@ class SettingsActivity : Activity() {
         val webViewManagerButton = findViewById<Button>(R.id.webview_manager_button)
         webViewManagerButton.setOnClickListener { showWebViewManager() }
         // Keypad-first (Schok, no touch): land D-pad focus on the first
-        // control so Up/Down + Center work immediately, instead of leaving
-        // focus on the ScrollView where arrows only scroll. The explicit
-        // nextFocusUp/Down chain in activity_settings.xml then walks
-        // manager -> switches -> update -> apply in visual order.
+        // control so Up/Down + Center work immediately. The root
+        // ScrollView is focusable=false in activity_settings.xml, so
+        // focus can never escape onto it (where arrows only scroll and
+        // Center does nothing); the explicit nextFocusUp/Down chain
+        // then walks manager -> switches -> update -> apply in visual
+        // order, and stays put at either end.
         webViewManagerButton.post { webViewManagerButton.requestFocus() }
 
         // Persists immediately; takes effect after "Apply & restart".
