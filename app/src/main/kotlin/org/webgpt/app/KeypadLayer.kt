@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.widget.EditText
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
@@ -253,6 +254,9 @@ internal class KeypadLayer(
             // orange highlight is sitting on (link address, image
             // address, draft, or label text).
             R.string.keypad_menu_copy to { copyHighlighted() },
+            // Likewise no long-press paste: drop the clipboard into the
+            // box being typed in, the highlighted box, or the composer.
+            R.string.keypad_menu_paste to { pasteFromClipboard() },
             R.string.keypad_menu_image to { imageActionsFromMenu() },
             R.string.keypad_menu_share to {
                 activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
@@ -283,7 +287,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixteen rows is a long D-pad walk. The first nine are numbered
+        // Seventeen rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before.
         val items = entries.mapIndexed { index, entry ->
@@ -431,6 +435,37 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Paste: the keypad replacement for long-press paste. The text
+     * goes into the box being typed in, else the highlighted box, else
+     * the composer (or a sign-in field) on the visible page, at the
+     * caret, replacing any selection there. An empty clipboard and a
+     * page with no box to paste into both say so instead of failing
+     * silently. JSONObject.quote makes the clipboard text a safe JS
+     * string literal whatever quotes or newlines it carries.
+     */
+    private fun pasteFromClipboard() {
+        val webView = activeView() ?: return
+        val text = activity.clipboardText()
+        if (text.isNullOrEmpty()) {
+            toast(activity.getString(R.string.keypad_clipboard_empty))
+            return
+        }
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.pasteText(" + JSONObject.quote(text) + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "pasted" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(activity.getString(R.string.keypad_pasted))
+                }
+                "readonly" -> toast(activity.getString(R.string.keypad_paste_readonly))
+                else -> toast(activity.getString(R.string.keypad_no_paste_box))
+            }
+        }
+    }
+
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
@@ -523,7 +558,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.highlightedCopy) return;
+              if (window.__flipgpt && window.__flipgpt.pasteText) return;
               var cursor = null;
               function ensureStyle() {
                 if (document.getElementById('flipgpt-key-style')) return;
@@ -935,6 +970,104 @@ internal class KeypadLayer(
                     clean(cur.getAttribute && cur.getAttribute('alt')) ||
                     clean(typeof cur.value === 'string' ? cur.value : '');
                   return label ? 'text:' + label : null;
+                },
+                // Menu Paste (no long-press on a keypad phone): insert at
+                // the caret of the box being typed in, else the
+                // highlighted box, else the composer or first sign-in
+                // field. Typing takes the indicator (realFocus), so the
+                // orange highlight never sits beside the caret. Returns
+                // 'pasted', 'readonly', or 'none' (no box on this page).
+                pasteText: function (text) {
+                  if (!text) return 'none';
+                  var target = null;
+                  var ae = document.activeElement;
+                  if (isEditable(ae) && visible(ae)) target = ae;
+                  if (!target) {
+                    var cur = liveCursor();
+                    if (cur && isEditable(cur)) target = cur;
+                  }
+                  if (!target) target = composer();
+                  if (!target) {
+                    var inputs = document.querySelectorAll('input,textarea');
+                    for (var i = 0; i < inputs.length; i++) {
+                      if (isEditable(inputs[i]) && visible(inputs[i])) {
+                        target = inputs[i];
+                        break;
+                      }
+                    }
+                  }
+                  if (!target) return 'none';
+                  if (target.disabled || target.readOnly) return 'readonly';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  var notify = true;
+                  if (tag === 'input' || tag === 'textarea') {
+                    // A single-line field cannot hold newlines; a real
+                    // paste there flattens them, so do the same.
+                    var insert = tag === 'input' ?
+                      text.replace(/[\r\n]+/g, ' ') : text;
+                    var value = typeof target.value === 'string' ? target.value : '';
+                    var start = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : value.length;
+                    var end = typeof target.selectionEnd === 'number' ?
+                      target.selectionEnd : start;
+                    var next = value.slice(0, start) + insert + value.slice(end);
+                    // React-style controlled fields ignore a plain value
+                    // assignment; the prototype setter is what a real
+                    // keystroke effectively goes through.
+                    try {
+                      var proto = tag === 'textarea' ?
+                        window.HTMLTextAreaElement.prototype :
+                        window.HTMLInputElement.prototype;
+                      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                      if (desc && desc.set) desc.set.call(target, next);
+                      else target.value = next;
+                    } catch (e) { target.value = next; }
+                    try {
+                      target.setSelectionRange(
+                        start + insert.length, start + insert.length);
+                    } catch (e) {}
+                  } else {
+                    // Contenteditable composer: execCommand insertText is
+                    // the paste a keyboard would make (proper events,
+                    // undo intact), so no extra input event after it.
+                    var done = false;
+                    try {
+                      done = !!(document.execCommand &&
+                        document.execCommand('insertText', false, text));
+                    } catch (e) {}
+                    if (done) {
+                      notify = false;
+                    } else {
+                      try {
+                        var sel = window.getSelection ? window.getSelection() : null;
+                        if (sel && sel.rangeCount) {
+                          var range = sel.getRangeAt(0);
+                          range.deleteContents();
+                          var node = document.createTextNode(text);
+                          range.insertNode(node);
+                          range.setStartAfter(node);
+                          range.collapse(true);
+                          sel.removeAllRanges();
+                          sel.addRange(range);
+                          done = true;
+                        }
+                      } catch (e) {}
+                      if (!done) {
+                        target.textContent = (target.textContent || '') + text;
+                      }
+                    }
+                  }
+                  if (notify) {
+                    try {
+                      target.dispatchEvent(new InputEvent('input', {
+                        bubbles: true, inputType: 'insertFromPaste', data: text
+                      }));
+                    } catch (e) {
+                      target.dispatchEvent(new Event('input', {bubbles: true}));
+                    }
+                  }
+                  return 'pasted';
                 }
               };
             })();
