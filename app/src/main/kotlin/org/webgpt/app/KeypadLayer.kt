@@ -55,7 +55,7 @@ internal class KeypadLayer(
      * String-resource id of the menu row picked last, so reopening the
      * menu lands there instead of back at the top. Repeat actions
      * (zoom in twice, undo twice, Bottom then Top) otherwise cost a
-     * full D-pad walk down a twenty-one-row list every time. Stored by
+     * full D-pad walk down a twenty-two-row list every time. Stored by
      * row identity, not index: the Clear-find row comes and goes with
      * find highlights and shifts every row below Find.
      */
@@ -302,12 +302,16 @@ internal class KeypadLayer(
             // Back is the right softkey; without this row there is no way
             // forward again on a keypad phone.
             R.string.keypad_menu_forward to { forwardPage() },
+            // Back/Forward step one page at a time; overshooting a chat
+            // means stepping back through every page between. The history
+            // list jumps straight to the page picked.
+            R.string.keypad_menu_history to { showHistory() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-one rows is a long D-pad walk. The first nine are numbered
+        // Twenty-two rows is a long D-pad walk. The first nine are numbered
         // in the list and pressing that number key picks the row at once;
         // the rest stay D-pad + Center, exactly as before. The menu also
         // reopens on the row picked last (see lastMenuRow), so a repeat
@@ -353,6 +357,86 @@ internal class KeypadLayer(
         } else {
             toast(activity.getString(R.string.keypad_no_forward))
         }
+    }
+
+    /**
+     * Menu Page history for the visible page: every back/forward entry in
+     * order, current page marked and focused, Center jumps straight there
+     * instead of stepping Back/Forward page by page. Chat pages often all
+     * carry the same title, so a repeated title gets its address appended
+     * to tell the rows apart; a page with no title shows its address.
+     */
+    private fun showHistory() {
+        val webView = activeView() ?: return
+        val history = webView.copyBackForwardList()
+        if (history.size <= 1) {
+            toast(activity.getString(R.string.keypad_history_none))
+            return
+        }
+        val current = history.currentIndex.coerceIn(0, history.size - 1)
+        val titles = (0 until history.size).map { index ->
+            history.getItemAtIndex(index)?.title
+                ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        }
+        val urls = (0 until history.size).map { index ->
+            history.getItemAtIndex(index)?.url.orEmpty()
+        }
+        val items = titles.mapIndexed { index, title ->
+            val address = shortAddress(urls[index])
+            val label = when {
+                title.isEmpty() ->
+                    address.ifEmpty { activity.getString(R.string.keypad_history_untitled) }
+                titles.count { it == title } > 1 && address.isNotEmpty() ->
+                    "$title — $address"
+                else -> title
+            }
+            if (index == current) {
+                activity.getString(R.string.keypad_history_current, label)
+            } else {
+                label
+            }
+        }.toTypedArray()
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_history)
+            .setItems(items) { _, which ->
+                val delta = which - current
+                when {
+                    delta == 0 ->
+                        toast(activity.getString(R.string.keypad_history_here))
+                    // The page can navigate itself under the open dialog;
+                    // jumping by a stale offset would land somewhere the
+                    // row never named, so re-check before moving.
+                    webView.parent == null || !historyStillMatches(webView, urls, current) ->
+                        toast(activity.getString(R.string.keypad_history_changed))
+                    else -> {
+                        if (findView === webView) clearFind()
+                        webView.goBackOrForward(delta)
+                    }
+                }
+            }
+            .show()
+        dialog.focusListItem(current)
+    }
+
+    /** True while the visible page's history is still the list shown. */
+    private fun historyStillMatches(
+        webView: WebView,
+        urls: List<String>,
+        current: Int,
+    ): Boolean {
+        val now = webView.copyBackForwardList()
+        if (now.size != urls.size || now.currentIndex != current) return false
+        return urls.indices.all { index ->
+            now.getItemAtIndex(index)?.url.orEmpty() == urls[index]
+        }
+    }
+
+    /** Address short enough for one history row: no scheme, no query. */
+    private fun shortAddress(url: String): String {
+        val bare = url.substringBefore('?').substringBefore('#')
+            .removePrefix("https://").removePrefix("http://")
+            .removePrefix("www.").trimEnd('/')
+        return if (bare.length <= 48) bare else bare.take(47) + "…"
     }
 
     /**
