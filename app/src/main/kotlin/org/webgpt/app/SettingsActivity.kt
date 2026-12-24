@@ -2,22 +2,33 @@ package org.webgpt.app
 
 import android.app.Activity
 import android.content.DialogInterface
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.IdRes
+import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import org.webgpt.app.webview.UpdateChecker
 import org.webgpt.app.webview.WebViewManagerDialog
+import java.io.File
 
 class SettingsActivity : Activity() {
 
     private lateinit var checkUpdateButton: Button
     private lateinit var updateStatus: TextView
+
+    // Set while the user is off in Android's "install unknown apps" screen;
+    // on return we re-ask about installing the already-verified download.
+    private var pendingInstall: File? = null
+    private var awaitingInstallPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.AppTheme)
@@ -50,8 +61,20 @@ class SettingsActivity : Activity() {
         // changes that need a fresh start (the optimize hook) take effect.
         findViewById<Button>(R.id.apply_button).setOnClickListener { restartApp() }
 
-        // Remove any APK left over from the old in-app update flow.
-        UpdateChecker.findDownloadedApk(this)?.delete()
+        // A verified update downloaded earlier stays put until installed or
+        // superseded — never silently deleted on opening Settings.
+        if (UpdateChecker.pendingUpdateApk(this) != null) {
+            updateStatus.setText(R.string.update_pending)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val file = pendingInstall
+        if (awaitingInstallPermission && file != null && canInstallPackages()) {
+            awaitingInstallPermission = false
+            askInstall(file)
+        }
     }
 
     private fun showWebViewManager() {
@@ -75,34 +98,161 @@ class SettingsActivity : Activity() {
         }
     }
 
+    // ---- Self-update: check -> show -> download -> verify -> ask -> install.
+    // Every dialog lands D-pad focus on its main action so Center works
+    // without touch; nothing downloads or installs without a keypress.
+
     private fun checkForUpdates() {
         updateStatus.setText(R.string.update_checking)
         checkUpdateButton.isEnabled = false
-        UpdateChecker.checkForUpdates(appVersion) { updateAvailable, latestVersion, releaseUrl, errorMessage ->
-            runOnUiThread { showUpdateResult(updateAvailable, latestVersion, releaseUrl, errorMessage) }
+        UpdateChecker.checkForUpdates(appVersion) { info, errorMessage ->
+            runOnUiThread { showUpdateResult(info, errorMessage) }
         }
     }
 
-    private fun showUpdateResult(
-        updateAvailable: Boolean,
-        latestVersion: String,
-        releaseUrl: String?,
-        errorMessage: String?
-    ) {
+    private fun showUpdateResult(info: UpdateChecker.ReleaseInfo?, errorMessage: String?) {
         checkUpdateButton.isEnabled = true
         when {
-            errorMessage != null -> updateStatus.text = "Check failed: $errorMessage"
-            !updateAvailable || releaseUrl == null ->
+            errorMessage != null || info == null ->
+                updateStatus.text = getString(
+                    R.string.update_check_failed, errorMessage ?: "unknown error"
+                )
+            !info.updateAvailable ->
                 updateStatus.text = getString(R.string.update_up_to_date) + " (v$appVersion)"
-            else -> {
-                updateStatus.text = getString(R.string.update_available, latestVersion)
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Update available")
-                    .setMessage("Version $latestVersion is available. Open the download page in your browser?")
-                    .setPositiveButton("Open") { _, _ -> openInBrowser(releaseUrl) }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+            info.apkUrl == null -> {
+                // Newer release but no APK asset to self-update with: the
+                // release page is the honest fallback.
+                updateStatus.text = getString(R.string.update_available, info.version)
+                showFocusedDialog(
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.update_available_title)
+                        .setMessage(
+                            getString(R.string.update_no_apk_body, info.version)
+                        )
+                        .setPositiveButton(R.string.update_open_page) { _, _ ->
+                            if (info.pageUrl.isNotEmpty()) openInBrowser(info.pageUrl)
+                        }
+                        .setNegativeButton(R.string.update_later, null)
+                )
             }
+            else -> {
+                updateStatus.text = getString(R.string.update_available, info.version)
+                val sizeText = if (info.apkSize > 0) {
+                    " (${info.apkSize / 1024} KB)"
+                } else {
+                    ""
+                }
+                showFocusedDialog(
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.update_available_title)
+                        .setMessage(
+                            getString(R.string.update_download_body, info.version, sizeText)
+                        )
+                        .setPositiveButton(R.string.download) { _, _ -> downloadUpdate(info) }
+                        .setNeutralButton(R.string.update_open_page) { _, _ ->
+                            if (info.pageUrl.isNotEmpty()) openInBrowser(info.pageUrl)
+                        }
+                        .setNegativeButton(R.string.update_later, null)
+                )
+            }
+        }
+    }
+
+    private fun downloadUpdate(info: UpdateChecker.ReleaseInfo) {
+        checkUpdateButton.isEnabled = false
+        updateStatus.text = getString(R.string.update_downloading, info.version)
+        UpdateChecker.downloadAndVerify(
+            this, info,
+            onStatus = { status -> runOnUiThread { updateStatus.text = status } },
+            onDone = { file, problem ->
+                runOnUiThread {
+                    checkUpdateButton.isEnabled = true
+                    if (file == null) {
+                        updateStatus.text = getString(
+                            R.string.update_verify_failed,
+                            problem ?: "download failed"
+                        )
+                    } else {
+                        updateStatus.text = getString(
+                            R.string.update_ready, info.version
+                        )
+                        askInstall(file)
+                    }
+                }
+            }
+        )
+    }
+
+    private fun askInstall(file: File) {
+        pendingInstall = file
+        showFocusedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.update_ready_title)
+                .setMessage(R.string.update_install_body)
+                .setPositiveButton(R.string.update_install) { _, _ -> installUpdate(file) }
+                .setNegativeButton(R.string.update_later) { _, _ ->
+                    updateStatus.setText(R.string.update_pending)
+                }
+        )
+    }
+
+    private fun installUpdate(file: File) {
+        if (!canInstallPackages()) {
+            // Android 8+ gate: the user must allow MuseFlip to install apps.
+            // Send them to that exact settings screen; onResume re-asks.
+            awaitingInstallPermission = true
+            showFocusedDialog(
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.update_permission_title)
+                    .setMessage(R.string.update_permission_body)
+                    .setPositiveButton(R.string.update_open_settings) { _, _ ->
+                        try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        } catch (e: Exception) {
+                            awaitingInstallPermission = false
+                            Toast.makeText(
+                                this, R.string.update_permission_failed, Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    .setNegativeButton(R.string.update_later) { _, _ ->
+                        awaitingInstallPermission = false
+                        updateStatus.setText(R.string.update_pending)
+                    }
+            )
+            return
+        }
+        pendingInstall = null
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "installer launch failed", e)
+            pendingInstall = file
+            updateStatus.text = getString(
+                R.string.update_install_failed, e.message ?: "no installer"
+            )
+        }
+    }
+
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
+
+    /** Shows [builder]'s dialog with D-pad focus on the positive button. */
+    private fun showFocusedDialog(builder: MaterialAlertDialogBuilder) {
+        val dialog = builder.show()
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.let { button ->
+            button.post { button.requestFocus() }
         }
     }
 

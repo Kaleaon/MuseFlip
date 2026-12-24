@@ -16,6 +16,10 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- Self-update: hand a downloaded, signature-verified update APK to the
+         system installer after the user confirms. Android 8+ still gates
+         this behind the per-app "install unknown apps" user toggle. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Camera is an optional feature (photo attach) — do not hide the app
          from camera-less devices like TV boxes and kiosk tablets. -->

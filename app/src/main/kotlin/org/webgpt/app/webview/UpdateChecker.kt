@@ -2,25 +2,37 @@ package org.webgpt.app.webview
 
 import org.webgpt.app.SiteConfig
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FilenameFilter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 /**
- * Checks GitHub releases for a newer version of the app.
+ * Self-update against GitHub releases (Joe, Dec 24, 2026: check for a newer
+ * build, show it, download it, verify it, ask before installing — D-pad
+ * friendly, standing requirement for all his apps).
  *
- * When an update is available, the caller opens the release page in the user's
- * browser. There is no in-app APK download or install: the browser downloads
- * and the system package installer installs, which is more reliable than doing
- * it in-app (PackageInstaller and FileProvider installs crash on some Huawei
- * and Xiaomi devices).
+ * Flow: [checkForUpdates] reads the latest stable release of
+ * [SiteConfig.RELEASES_REPO]; if it is newer and carries an
+ * `app-release.apk` asset, [downloadAndVerify] downloads that asset into the
+ * app's external files `updates/` dir and verifies it BEFORE any install
+ * prompt: package name must equal the installed app's, versionCode must be
+ * higher, the signing certificate must match the installed app's signer, and
+ * the SHA-256 must match the release asset digest when GitHub provides one.
+ * Only then does the caller ask the user and hand the file to the system
+ * package installer (which re-checks the signature itself).
  *
- * Releases page: https://github.com/MrHuaweiFan/WebGPT/releases
+ * Until a persistent release signing key + release channel exist (Joe's open
+ * calls), there may be no releases at all — the check then honestly reports
+ * "no releases" / up to date instead of inventing an update. Debug-signed CI
+ * artifacts are not releases and are never offered here.
  */
 object UpdateChecker {
 
@@ -28,15 +40,22 @@ object UpdateChecker {
     private const val REPO_API = "https://api.github.com/repos/${SiteConfig.RELEASES_REPO}/releases"
     private const val USER_AGENT = SiteConfig.UPDATER_USER_AGENT
     private const val APK_ASSET = "app-release.apk"
+    private const val UPDATES_DIR = "updates"
+
+    /** One stable GitHub release, as much of it as the update flow needs. */
+    data class ReleaseInfo(
+        val version: String,
+        val pageUrl: String,
+        val apkUrl: String?,
+        val apkName: String?,
+        val apkSize: Long,
+        val apkDigest: String?,
+        val updateAvailable: Boolean
+    )
 
     fun interface Callback {
-        /**
-         * @param updateAvailable true if a newer release exists on GitHub
-         * @param latestVersion normalized version string (e.g. "6.18")
-         * @param releaseUrl URL to open in the browser (direct APK or release page)
-         * @param errorMessage non-null if the check failed
-         */
-        fun onResult(updateAvailable: Boolean, latestVersion: String, releaseUrl: String?, errorMessage: String?)
+        /** [info] null + [errorMessage] non-null when the check itself failed. */
+        fun onResult(info: ReleaseInfo?, errorMessage: String?)
     }
 
     /**
@@ -47,64 +66,259 @@ object UpdateChecker {
     fun checkForUpdates(currentVersion: String, cb: Callback) {
         thread(name = "update-check") {
             val releases = try {
-                JSONArray(download())
+                JSONArray(downloadText(REPO_API))
             } catch (e: Exception) {
                 Log.e(TAG, "checkForUpdates failed", e)
-                cb.onResult(false, currentVersion, null, e.message)
+                cb.onResult(null, e.message ?: "network error")
                 return@thread
             }
             if (releases.length() == 0) {
-                cb.onResult(false, currentVersion, null, "No releases found")
+                cb.onResult(null, "No releases found yet")
                 return@thread
             }
             val latest = (0 until releases.length())
                 .mapNotNull { releases.optJSONObject(it) }
-                .firstOrNull { !it.optBoolean("prerelease", false) }
+                .firstOrNull { !it.optBoolean("prerelease", false) && !it.optBoolean("draft", false) }
             if (latest == null) {
                 // Only pre-releases exist: report "no update" rather than nudging users onto them.
-                cb.onResult(false, currentVersion, null, null)
+                cb.onResult(
+                    ReleaseInfo(currentVersion, "", null, null, 0L, null, false), null
+                )
                 return@thread
             }
             val latestVersion = normalizeVersion(latest.optString("tag_name", ""))
-            cb.onResult(compareVersions(latestVersion, currentVersion) > 0, latestVersion, downloadUrl(latest), null)
+            var apkUrl: String? = null
+            var apkName: String? = null
+            var apkSize = 0L
+            var apkDigest: String? = null
+            val assets = latest.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    if (asset.optString("name", "") != APK_ASSET) continue
+                    apkUrl = asset.optString("browser_download_url", "").ifEmpty { null }
+                    apkName = asset.optString("name", APK_ASSET)
+                    apkSize = asset.optLong("size", 0L)
+                    apkDigest = asset.optString("digest", "").ifEmpty { null }
+                    break
+                }
+            }
+            cb.onResult(
+                ReleaseInfo(
+                    version = latestVersion,
+                    pageUrl = latest.optString("html_url", ""),
+                    apkUrl = apkUrl,
+                    apkName = apkName,
+                    apkSize = apkSize,
+                    apkDigest = apkDigest,
+                    updateAvailable = compareVersions(latestVersion, currentVersion) > 0
+                ), null
+            )
         }
     }
 
-    private fun download(): String {
-        val conn = URL(REPO_API).openConnection() as HttpURLConnection
+    /**
+     * Downloads [info]'s APK (reusing an already-downloaded, still-valid copy
+     * of the same version) and verifies it. [onStatus] and [onDone] run on a
+     * worker thread; [onDone] gets the verified file, or null + a plain
+     * reason. Nothing is installed here — the caller asks the user first.
+     */
+    @JvmStatic
+    fun downloadAndVerify(
+        context: Context,
+        info: ReleaseInfo,
+        onStatus: (String) -> Unit,
+        onDone: (File?, String?) -> Unit
+    ) {
+        thread(name = "update-download") {
+            try {
+                val url = info.apkUrl ?: throw IllegalStateException("release has no APK asset")
+                require(url.startsWith("https://")) { "update URL is not HTTPS" }
+                val dir = updatesDir(context)
+                val safeName = (info.apkName ?: APK_ASSET)
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .ifEmpty { APK_ASSET }
+                val dest = File(dir, safeName)
+
+                // Reuse a pending download of this exact version if it verifies.
+                if (dest.isFile && dest.length() > 0 &&
+                    (info.apkSize <= 0L || dest.length() == info.apkSize)
+                ) {
+                    val problem = verifyApk(context, dest, info)
+                    if (problem == null) {
+                        onStatus("Update already downloaded and verified")
+                        onDone(dest, null)
+                        return@thread
+                    }
+                    Log.w(TAG, "pending update failed verification, re-downloading: $problem")
+                    dest.delete()
+                }
+
+                onStatus("Downloading v${info.version}…")
+                val part = File(dir, "$safeName.part")
+                downloadToFile(url, part)
+                if (info.apkSize > 0L && part.length() != info.apkSize) {
+                    val got = part.length()
+                    part.delete()
+                    throw IllegalStateException(
+                        "download incomplete ($got of ${info.apkSize} bytes)"
+                    )
+                }
+                if (dest.exists()) dest.delete()
+                check(part.renameTo(dest)) { "could not store the downloaded update" }
+
+                onStatus("Verifying download…")
+                val problem = verifyApk(context, dest, info)
+                if (problem != null) {
+                    dest.delete()
+                    onDone(null, problem)
+                    return@thread
+                }
+                onDone(dest, null)
+            } catch (e: Exception) {
+                Log.e(TAG, "downloadAndVerify failed", e)
+                onDone(null, e.message ?: "download failed")
+            }
+        }
+    }
+
+    /**
+     * Returns null when [file] is a safe update for the installed app, else a
+     * plain-language reason it must not be offered for install.
+     */
+    @JvmStatic
+    fun verifyApk(context: Context, file: File, info: ReleaseInfo? = null): String? {
+        // Digest first when GitHub published one ("sha256:<hex>").
+        val digest = info?.apkDigest
+        if (digest != null && digest.startsWith("sha256:", ignoreCase = true)) {
+            val expected = digest.substringAfter(':').trim().lowercase()
+            val actual = sha256Hex(file)
+            if (actual != expected) return "download does not match the release checksum"
+        }
+        val pm = context.packageManager
+        val archive = archiveInfo(pm, file)
+            ?: return "downloaded file is not a readable app package"
+        if (archive.packageName != context.packageName) {
+            return "download is a different app (${archive.packageName})"
+        }
+        if (info != null &&
+            normalizeVersion(archive.versionName) != normalizeVersion(info.version)
+        ) {
+            return "download version ${archive.versionName} is not v${info.version}"
+        }
+        val installed = try {
+            installedInfo(pm, context.packageName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            return "could not read the installed app"
+        }
+        if (versionCodeOf(archive) <= versionCodeOf(installed)) {
+            return "download is not newer than the installed version"
+        }
+        val archiveSigners = signerDigests(archive)
+        val installedSigners = signerDigests(installed)
+        if (archiveSigners.isEmpty() || installedSigners.isEmpty() ||
+            archiveSigners.intersect(installedSigners).isEmpty()
+        ) {
+            return "download is signed with a different key than the installed app"
+        }
+        return null
+    }
+
+    /** A previously downloaded update APK awaiting install, if any. Never deleted here. */
+    @JvmStatic
+    fun pendingUpdateApk(context: Context): File? =
+        updatesDir(context).listFiles { f -> f.isFile && f.name.endsWith(".apk") }
+            ?.maxByOrNull { it.lastModified() }
+
+    private fun updatesDir(context: Context): File {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, UPDATES_DIR).apply { mkdirs() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signatureFlags(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            // Schok is SDK 27: the pre-28 signature path.
+            PackageManager.GET_SIGNATURES
+        }
+
+    private fun archiveInfo(pm: PackageManager, file: File): PackageInfo? {
+        val info = pm.getPackageArchiveInfo(file.absolutePath, signatureFlags()) ?: return null
+        // Old Android versions only populate signatures once the archive path
+        // is set as the source dir.
+        info.applicationInfo?.let {
+            it.sourceDir = file.absolutePath
+            it.publicSourceDir = file.absolutePath
+        }
+        return info
+    }
+
+    private fun installedInfo(pm: PackageManager, packageName: String): PackageInfo =
+        pm.getPackageInfo(packageName, signatureFlags())
+
+    @Suppress("DEPRECATION")
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else info.versionCode.toLong()
+
+    @Suppress("DEPRECATION")
+    private fun signerDigests(info: PackageInfo): Set<String> {
+        val certs: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
+        } else {
+            info.signatures?.map { it.toByteArray() } ?: emptyList()
+        }
+        return certs.map { bytes ->
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun sha256Hex(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                md.update(buffer, 0, read)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun downloadText(url: String): String {
+        val conn = open(url)
         try {
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            conn.setRequestProperty("User-Agent", USER_AGENT)
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
         }
     }
 
-    /** The direct `app-release.apk` link if the release has one, otherwise the release page. */
-    private fun downloadUrl(release: JSONObject): String {
-        val page = release.optString("html_url", "")
-        val assets = release.optJSONArray("assets") ?: return page
-        for (i in 0 until assets.length()) {
-            val asset = assets.optJSONObject(i) ?: continue
-            if (asset.optString("name", "") != APK_ASSET) continue
-            val url = asset.optString("browser_download_url", "")
-            if (url.isNotEmpty()) return url
+    private fun downloadToFile(url: String, dest: File) {
+        val conn = open(url)
+        try {
+            check(conn.responseCode in 200..299) { "download failed (HTTP ${conn.responseCode})" }
+            conn.inputStream.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+        } finally {
+            conn.disconnect()
         }
-        return page
     }
 
-    /**
-     * Finds a leftover APK from the old in-app download flow. SettingsActivity
-     * uses it to clean up stale files; the current flow creates none.
-     */
-    @JvmStatic
-    fun findDownloadedApk(context: Context): File? =
-        context.getExternalFilesDir(null)
-            ?.listFiles(FilenameFilter { _, name -> name.startsWith("v") && name.endsWith(".apk") })
-            ?.firstOrNull()
+    private fun open(url: String): HttpURLConnection {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.setRequestProperty("User-Agent", USER_AGENT)
+        conn.instanceFollowRedirects = true
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 60_000
+        return conn
+    }
 
     /** "v6.18-release" -> "6.18", "v6.18" -> "6.18", "6.18" -> "6.18". */
     @JvmStatic

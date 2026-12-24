@@ -41,6 +41,24 @@
     <string name="update_checking">Checking for updates…</string>
     <string name="update_up_to_date">You\'re on the latest version</string>
     <string name="update_available">Update available: v%1$s</string>
+    <string name="update_check_failed">Check failed: %1$s</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_download_body">Version %1$s%2$s is available. Download it now? It is checked (same app, newer, same signing key) before you are asked to install.</string>
+    <string name="update_no_apk_body">Version %1$s is available, but that release has no APK to install from here. Open the release page?</string>
+    <string name="update_open_page">Open page</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading v%1$s…</string>
+    <string name="update_verify_failed">Update not installed: %1$s</string>
+    <string name="update_ready">Update v%1$s downloaded and verified</string>
+    <string name="update_ready_title">Ready to install</string>
+    <string name="update_install_body">The update was downloaded and verified (same app, newer version, same signing key). Install it now?</string>
+    <string name="update_install">Install</string>
+    <string name="update_pending">A downloaded update is waiting — check for updates to install it</string>
+    <string name="update_permission_title">Allow installs first</string>
+    <string name="update_permission_body">Android needs your OK before MuseFlip can install its own update. Open the setting, allow MuseFlip, then come back — you will be asked again before anything installs.</string>
+    <string name="update_open_settings">Open setting</string>
+    <string name="update_permission_failed">Could not open that setting — allow MuseFlip under Android Settings, Apps, Install unknown apps</string>
+    <string name="update_install_failed">Could not start the installer: %1$s</string>
 
     <!-- D-pad / softkey menu -->
     <string name="keypad_menu_title">MuseFlip Menu</string>
