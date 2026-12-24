@@ -68,6 +68,12 @@
     <string name="share_failed">Share failed — no app on this phone can take that</string>
     <string name="share_failed_detail">Share failed: %1$s</string>
     <string name="share_nothing">Nothing to share here yet</string>
+    <!-- Files shared into MuseFlip: manual fallback is keypad-worded (no tap) -->
+    <string name="share_file_unreadable">Cannot read the shared file</string>
+    <string name="share_file_failed_detail">Failed to process file: %1$s</string>
+    <string name="share_file_wait">Please wait — the file will attach automatically</string>
+    <string name="share_attach_manual">Couldn\'t attach automatically — highlight the + button with the D-pad, press Center, and choose Files</string>
+    <string name="webview_switch_failed_detail">Failed to switch WebView: %1$s</string>
 
     <!-- Downloads / image actions / clipboard: every message is keypad-worded;
          there is no long-press on the Schok, so failures point at the

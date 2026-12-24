@@ -144,7 +144,7 @@ class ShareHandler(private val activity: MainActivity) {
             try {
                 val copy = copyToCache(fileUri, mime)
                 if (copy == null) {
-                    activity.runOnUiThread { activity.longToast("Cannot read the shared file") }
+                    activity.runOnUiThread { activity.longToast(activity.getString(R.string.share_file_unreadable)) }
                     return@thread
                 }
                 val sharedUri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", copy)
@@ -162,7 +162,7 @@ class ShareHandler(private val activity: MainActivity) {
                 activity.runOnUiThread { onSharedFileReady(sharedUri, copy.name, resolvedMime, b64) }
             } catch (e: Exception) {
                 Log.e(TAG, "handleSharedFile failed", e)
-                activity.runOnUiThread { activity.longToast("Failed to process file: ${e.message}") }
+                activity.runOnUiThread { activity.longToast(activity.getString(R.string.share_file_failed_detail, e.message)) }
             }
         }
     }
@@ -175,8 +175,8 @@ class ShareHandler(private val activity: MainActivity) {
             pendingFileB64 = b64
             pendingFileName = name
             pendingFileMime = mime ?: "application/octet-stream"
-            // Tapping "+" now would cancel the automatic injection.
-            activity.longToast("Please wait — the file will attach automatically")
+            // Pressing Center on "+" now would cancel the automatic injection.
+            activity.longToast(activity.getString(R.string.share_file_wait))
         }
         if (activity.initialLoadComplete && activity.webViewOrNull != null) {
             if (b64 != null) waitForComposerReady(25_000, ::runFileDropSequence)
@@ -185,7 +185,7 @@ class ShareHandler(private val activity: MainActivity) {
         }
         activity.webViewOrNull?.postDelayed({
             if (pendingShareFileUri != null && !activity.isFinishing) {
-                activity.longToast("Couldn't attach automatically — tap + and choose Files")
+                activity.longToast(activity.getString(R.string.share_attach_manual))
             }
         }, 25_000)
     }
@@ -378,7 +378,7 @@ class ShareHandler(private val activity: MainActivity) {
             // Attached. Clear the manual-fallback Uri so it cannot hijack a later chooser.
             pendingShareFileUri = null
         } else if (pendingShareFileUri != null) {
-            activity.longToast("Couldn't attach automatically — tap + and choose Files")
+            activity.longToast(activity.getString(R.string.share_attach_manual))
         }
     }
 
