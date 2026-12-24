@@ -371,19 +371,30 @@ internal class KeypadLayer(
             // D-pad Down from the field lands on the dialog's Find button.
             nextFocusDownId = android.R.id.button1
         }
-        MaterialAlertDialogBuilder(activity)
+        // One submit path for the Find button and Enter in the field
+        // (the field declares IME_ACTION_SEARCH, which did nothing
+        // without a listener). Enter with an empty field keeps the
+        // dialog open so the words can still be typed; the button
+        // dismisses either way, as before.
+        var submitted = false
+        fun submitFind(dismiss: () -> Unit) {
+            if (submitted) return
+            val query = input.text.toString().trim()
+            if (query.isEmpty()) {
+                toast(activity.getString(R.string.keypad_find_empty))
+            } else {
+                submitted = true
+                dismiss()
+                startFind(webView, query)
+            }
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_find)
             .setView(input)
-            .setPositiveButton(R.string.keypad_find_search) { _, _ ->
-                val query = input.text.toString().trim()
-                if (query.isEmpty()) {
-                    toast(activity.getString(R.string.keypad_find_empty))
-                } else {
-                    startFind(webView, query)
-                }
-            }
+            .setPositiveButton(R.string.keypad_find_search) { _, _ -> submitFind {} }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+        input.onEnterSubmit { submitFind { dialog.dismiss() } }
         // Typing is the point: focus the field, not the button, and bind
         // the IME to it the same way the composer path does.
         input.requestFocus()

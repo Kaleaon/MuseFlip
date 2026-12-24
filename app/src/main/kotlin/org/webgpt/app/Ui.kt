@@ -7,8 +7,10 @@ import android.content.res.Configuration
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,6 +26,33 @@ internal val Context.isDarkMode: Boolean
 
 internal fun Context.longToast(message: CharSequence) {
     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+}
+
+/**
+ * Enter submits a native single-line dialog field (find-in-page, page
+ * prompt). Declaring an IME action alone does nothing without a listener,
+ * and on a keypad phone the alternative is a D-pad walk down to the
+ * dialog button after every entry. Only the editor action / Enter key
+ * submits; D-pad Center is left alone so an IME can still use it to
+ * confirm a composing candidate.
+ */
+internal fun EditText.onEnterSubmit(action: () -> Unit) {
+    setOnEditorActionListener { _, actionId, event ->
+        val enterKey = event?.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+        if (enterKey || actionId == EditorInfo.IME_ACTION_SEARCH ||
+            actionId == EditorInfo.IME_ACTION_DONE ||
+            actionId == EditorInfo.IME_ACTION_GO ||
+            actionId == EditorInfo.IME_ACTION_SEND
+        ) {
+            action()
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /**
@@ -167,9 +196,19 @@ internal fun showJsPrompt(
         setText(defaultValue ?: "")
         setSelection(text.length)
         setSingleLine(true)
+        imeOptions = EditorInfo.IME_ACTION_DONE
+    }
+    // Enter in the field answers the prompt, same as OK; the guard keeps
+    // a double press from confirming the JS result twice.
+    var answered = false
+    fun confirmOnce() {
+        if (!answered) {
+            answered = true
+            result.confirm(input.text.toString())
+        }
     }
     val builder = MaterialAlertDialogBuilder(activity)
-        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
+        .setPositiveButton(android.R.string.ok) { _, _ -> confirmOnce() }
         .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
         .setOnCancelListener { result.cancel() }
     if (message.isLongDialogMessage()) {
@@ -198,7 +237,11 @@ internal fun showJsPrompt(
         builder.setMessage(message ?: "")
         builder.setView(input)
     }
-    builder.show()
+    val dialog = builder.show()
+    input.onEnterSubmit {
+        confirmOnce()
+        dialog.dismiss()
+    }
     // Typing is the point of a prompt: focus the field, not the button.
     input.post { input.requestFocus() }
     return true
