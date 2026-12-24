@@ -5,6 +5,7 @@ import android.content.Context
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
+import org.webgpt.app.scrollableDialogMessage
 
 /**
  * First-launch welcome dialog.
@@ -32,17 +33,22 @@ object WelcomeDialog {
     @JvmStatic
     fun showIfNeeded(activity: Activity) {
         if (!needsToShow(activity)) return
+        // Taller than a 480x800 screen: D-pad-scrollable body, focus on
+        // the text so Up/Down reads it; Down past the last line lands
+        // on Understood, Center dismisses.
+        val body = scrollableDialogMessage(
+            activity,
+            activity.getString(R.string.welcome_body),
+        )
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.welcome_title)
-            .setMessage(R.string.welcome_body)
+            .setView(body)
             .setCancelable(false)
             .setPositiveButton(R.string.understood) { dialog, _ ->
                 activity.appPrefs.edit().putBoolean(PREF_KEY, true).apply()
                 dialog.dismiss()
             }
             .show()
-            // Keypad: land D-pad focus on Understood so Center dismisses.
-            .getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-            ?.requestFocus()
+        body.post { body.requestFocus() }
     }
 }

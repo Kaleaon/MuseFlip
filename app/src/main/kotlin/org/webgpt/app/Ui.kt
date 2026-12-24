@@ -6,7 +6,11 @@ import android.content.DialogInterface
 import android.content.res.Configuration
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.util.TypedValue
+import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -28,6 +32,39 @@ internal fun Context.longToast(message: CharSequence) {
 internal fun AlertDialog.focusPositiveButton() {
     getButton(DialogInterface.BUTTON_POSITIVE)?.let { button ->
         button.post { button.requestFocus() }
+    }
+}
+
+/**
+ * Long dialog text (keypad help, welcome) as a D-pad-scrollable view.
+ * A plain setMessage body on a 480x800 keypad phone leaves the overflow
+ * unreachable: focus sits on the OK button and there is no touch drag.
+ * Here the scroll view itself takes focus, D-pad Up/Down reads through
+ * the text, and Down past the last line hands focus to the positive
+ * button (android.R.id.button1) so Center still dismisses. The scroll
+ * bar stays visible so it is obvious there is more below.
+ */
+internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): ScrollView {
+    val density = activity.resources.displayMetrics.density
+    val sidePad = (24 * density).toInt()
+    val topPad = (8 * density).toInt()
+    val body = TextView(activity).apply {
+        this.text = text
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding(sidePad, topPad, sidePad, topPad)
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    return ScrollView(activity).apply {
+        addView(body)
+        isFocusable = true
+        isFocusableInTouchMode = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        isVerticalScrollBarEnabled = true
+        isScrollbarFadingEnabled = false
+        nextFocusDownId = android.R.id.button1
     }
 }
 

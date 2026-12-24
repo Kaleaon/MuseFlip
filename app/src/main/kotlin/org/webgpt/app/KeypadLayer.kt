@@ -467,12 +467,19 @@ internal class KeypadLayer(
     }
 
     private fun showHelp() {
+        // The help text is far taller than a 480x800 screen: give it a
+        // D-pad-scrollable body and land focus on the text, not OK, so
+        // Up/Down reads it and Down past the end reaches OK.
+        val body = scrollableDialogMessage(
+            activity,
+            activity.getString(R.string.keypad_help_body),
+        )
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_help_title)
-            .setMessage(R.string.keypad_help_body)
+            .setView(body)
             .setPositiveButton(android.R.string.ok, null)
             .show()
-            .focusPositiveButton()
+        body.post { body.requestFocus() }
     }
 
     private fun toast(message: String) {
