@@ -69,6 +69,27 @@
     <string name="share_failed_detail">Share failed: %1$s</string>
     <string name="share_nothing">Nothing to share here yet</string>
 
+    <!-- Downloads / image actions / clipboard: every message is keypad-worded;
+         there is no long-press on the Schok, so failures point at the
+         highlight + Center route and the left-softkey menu instead -->
+    <string name="download_starting">Downloading…</string>
+    <string name="download_named">Downloading %1$s…</string>
+    <string name="download_colon_named">Downloading: %1$s</string>
+    <string name="download_saved">Saved to Download/%1$s</string>
+    <string name="download_failed_detail">Download failed: %1$s</string>
+    <string name="download_failed_http">Download failed: HTTP %1$d</string>
+    <string name="download_failed_webpage">Download failed: the server returned a web page (link may have expired)</string>
+    <string name="download_cancelled_storage">Download cancelled — storage permission was denied</string>
+    <string name="download_blob_timeout">Download did not complete. Highlight the image with the D-pad and press Center, or use Image actions in the left-softkey menu.</string>
+    <string name="download_blob_failed">Can\'t download directly. Highlight the image with the D-pad and press Center, or use Image actions in the left-softkey menu.</string>
+    <string name="image_loading_share">Loading image to share…</string>
+    <string name="image_downloading">Downloading image…</string>
+    <string name="image_failed_detail">Failed: %1$s</string>
+    <string name="image_failed_page_not_ready">Failed: page not ready</string>
+    <string name="image_failed_http">Failed: HTTP %1$d</string>
+    <string name="image_failed_webpage">Failed: the server returned a web page</string>
+    <string name="clipboard_copied">Text copied — paste it into %1$s</string>
+
     <!-- D-pad / softkey menu -->
     <string name="keypad_menu_title">MuseFlip Menu</string>
     <string name="keypad_menu_composer">Type a message</string>
