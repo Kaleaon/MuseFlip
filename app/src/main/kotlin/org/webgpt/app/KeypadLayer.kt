@@ -26,6 +26,12 @@ import org.json.JSONTokener
  * D-pad and Center keys are handed back to the WebView untouched, so caret
  * movement and Enter keep their normal meaning. The editing check is a JS
  * round-trip, so a handed-back key lands a beat late; acceptable for v1.
+ *
+ * Every action targets the *visible* page: while a popup is on screen
+ * (sign-in chain, share menu) that is the popup WebView, otherwise the main
+ * one. Driving the hidden main page during sign-in would highlight and
+ * click controls the user cannot see, and typing would never reach the
+ * sign-in fields.
  */
 internal class KeypadLayer(
     private val activity: MainActivity,
@@ -63,13 +69,16 @@ internal class KeypadLayer(
         return true
     }
 
+    /** The WebView the user is looking at: top popup if one is up, else main. */
+    private fun activeView() = activity.popups.topPopup() ?: activity.webViewOrNull
+
     /**
      * Runs [action] unless a text field is really focused, in which case the
      * original key event is re-dispatched to the WebView for caret/Enter
      * handling.
      */
     private fun unlessEditing(event: KeyEvent, action: () -> Unit) {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.isEditing();") { value ->
             if (value == "true") {
                 webView.dispatchKeyEvent(event)
@@ -89,7 +98,7 @@ internal class KeypadLayer(
             activity.handleBackKey()
             return
         }
-        val webView = activity.webViewOrNull ?: run {
+        val webView = activeView() ?: run {
             activity.handleBackKey()
             return
         }
@@ -104,7 +113,7 @@ internal class KeypadLayer(
 
     /** Leaves the message box: blur the editable, keep its highlight, drop the IME. */
     private fun doneTyping(announce: Boolean) {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.blurEditing();") { value ->
             hideKeyboard()
             if (announce) {
@@ -119,12 +128,12 @@ internal class KeypadLayer(
     }
 
     private fun eval(call: String) {
-        activity.webViewOrNull?.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt." + call + ";", null)
+        activeView()?.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt." + call + ";", null)
     }
 
     /** Center: click the highlighted element, or focus the composer if none. */
     private fun activate() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.activate();") { value ->
             val result = parseJsString(value)
             when {
@@ -139,7 +148,7 @@ internal class KeypadLayer(
 
     /** Call key: start voice/dictation, or end it if already running. */
     private fun toggleVoice() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.toggleVoice();") { value ->
             when (parseJsString(value)) {
                 "started" -> toast(activity.getString(R.string.keypad_voice_started))
@@ -150,7 +159,7 @@ internal class KeypadLayer(
     }
 
     private fun focusComposer() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.focusComposer();") { value ->
             if (value == "true") {
                 showKeyboard()
@@ -161,7 +170,7 @@ internal class KeypadLayer(
     }
 
     private fun showKeyboard() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.requestFocus()
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         // Rebind the IME to the just-focused editable: on keypad phones the
@@ -174,7 +183,7 @@ internal class KeypadLayer(
     }
 
     private fun hideKeyboard() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(webView.windowToken, 0)
     }
@@ -198,10 +207,18 @@ internal class KeypadLayer(
                     0 -> focusComposer()
                     1 -> doneTyping(announce = true)
                     2 -> toggleVoice()
-                    3 -> eval("newChat()")
-                    4 -> activity.webViewOrNull?.reload()
+                    // New chat navigates the main page; while a popup (sign-in)
+                    // is up that page is hidden, so say so instead of
+                    // navigating behind the user's back. Reload/share act on
+                    // the visible page.
+                    3 -> if (activity.popups.hasOpenPopup()) {
+                        toast(activity.getString(R.string.keypad_finish_popup_first))
+                    } else {
+                        eval("newChat()")
+                    }
+                    4 -> activeView()?.reload()
                     5 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
-                    6 -> activity.shareText(null, activity.webViewOrNull?.url ?: SiteConfig.HOME_URL)
+                    6 -> activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
                     7 -> imageActionsFromMenu()
                     8 -> showHelp()
                 }
@@ -211,7 +228,7 @@ internal class KeypadLayer(
 
     /** Image share/save without long-press: focused/largest visible image. */
     private fun imageActionsFromMenu() {
-        val webView = activity.webViewOrNull ?: return
+        val webView = activeView() ?: return
         webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.currentImageSrc();") { value ->
             val src = parseJsString(value)
             if (src.isNullOrEmpty()) {
@@ -416,6 +433,19 @@ internal class KeypadLayer(
                 },
                 focusComposer: function () {
                   var el = composer();
+                  if (!el) {
+                    // Sign-in pages have no composer: fall back to the first
+                    // visible text-like field (email/password/code) so the
+                    // menu's typing entry and Center-with-no-highlight can
+                    // still get the keypad into the form.
+                    var inputs = document.querySelectorAll('input,textarea');
+                    for (var i = 0; i < inputs.length; i++) {
+                      if (isEditable(inputs[i]) && visible(inputs[i])) {
+                        el = inputs[i];
+                        break;
+                      }
+                    }
+                  }
                   if (!el) return false;
                   mark(el);
                   window.__flipgptKeyFocusUntil = Date.now() + 5000;

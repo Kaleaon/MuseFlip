@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     /**
      * True once the initial page load has completed and the loading overlay has
      * started fading out. After that, SPA navigations (which still fire
-     * onPageStarted/onPageFinished, e.g. ChatGPT's settings tabs) must NOT show
+     * onPageStarted/onPageFinished, e.g. Muse's settings tabs) must NOT show
      * the loading overlay again.
      */
     internal var initialLoadComplete = false
@@ -219,7 +219,7 @@ class MainActivity : Activity() {
      * Restores the WebView's back/forward list after the activity was recreated
      * or the process killed, so the open conversation survives. The page is
      * navigated again explicitly because restoreState alone loads without the
-     * extra headers, which trips ChatGPT's "install the app" banner.
+     * extra headers, which trips Muse's "install the app" banner.
      *
      * @return true if a valid history was restored.
      */
@@ -334,7 +334,7 @@ class MainActivity : Activity() {
             // Explicit security posture instead of platform defaults, which shift
             // with targetSdk: no local file or content access from the page, Safe
             // Browsing on, and no http:// subresources inside the HTTPS page
-            // (chatgpt.com and every auth host are HTTPS-only).
+            // (muse.ai and every auth host are HTTPS-only).
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -363,8 +363,9 @@ class MainActivity : Activity() {
 
         // Stay signed in (Joe, Dec 24, 2026): accept cookies explicitly
         // instead of relying on the platform default, and allow third-party
-        // cookies on the main view too - the auth chain (auth.openai.com,
-        // accounts.google.com) does not always run in a popup, and rejecting
+        // cookies on the main view too - the auth chain (meta.com,
+        // facebook.com, accounts.google.com) does not always run in a popup,
+        // and rejecting
         // its cookies there dropped the session between launches. This is a
         // single-purpose client; session persistence wins over tracker
         // blocking. Cookies flush on page finish, pause, stop and destroy.
@@ -496,7 +497,8 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** RIGHT softkey / Back: close popup, else WebView history, else exit. */
+    /** RIGHT softkey / Back fallback: close popup, else WebView history, else exit.
+     *  (KeypadLayer intercepts first while typing, to leave the message box.) */
     internal fun handleBackKey() {
         when {
             popups.closeTop() -> Unit
@@ -552,7 +554,7 @@ class MainActivity : Activity() {
         const val TAG = SiteConfig.LOG_TAG
         const val SPLASH_FADE_MS = 300L
 
-        // ChatGPT's own surface colors (see SiteConfig for the other site specifics).
+        // Neutral surface colors matching the site's light/dark themes.
         const val DARK_BACKGROUND = 0xFF0D0D0D.toInt()
         const val LIGHT_BACKGROUND = 0xFFFFFFFF.toInt()
     }

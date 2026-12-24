@@ -19,7 +19,7 @@ import android.webkit.WebViewClient
 import java.util.Locale
 
 /**
- * Owns the extra WebViews the site opens with window.open(): the Google / OpenAI
+ * Owns the extra WebViews the site opens with window.open(): the Meta / Google
  * sign-in chain, the share and export menus, and links that turn out to belong
  * in the system browser.
  *
@@ -54,6 +54,12 @@ internal class PopupManager(private val activity: MainActivity) {
         )
         // Pages repaint over this right away. It only removes the white flash in dark mode.
         activity.applyWebViewBackground(popup)
+        // Keypad phones have no touch: the popup must be able to take Android
+        // focus so hardware keys and the IME bind to it once it is on screen
+        // (attachOnce requests the focus). The main WebView is configured the
+        // same way in MainActivity.configureWebView.
+        popup.isFocusable = true
+        popup.isFocusableInTouchMode = true
 
         popup.settings.apply {
             javaScriptEnabled = true
@@ -106,6 +112,14 @@ internal class PopupManager(private val activity: MainActivity) {
 
     /** True if a popup is on screen (same test [closeTop] uses). */
     fun hasOpenPopup(): Boolean = views.any { it.parent != null }
+
+    /**
+     * The popup currently on screen, if any. The keypad layer drives this
+     * view instead of the main one while it is up: sign-in happens in a
+     * popup, and D-pad highlight / Center / typing must land on the visible
+     * page, not the hidden main page behind it.
+     */
+    fun topPopup(): WebView? = views.lastOrNull { it.parent != null }
 
     fun pauseAll() {
         for (popup in views.toList()) {
@@ -229,6 +243,9 @@ internal class PopupManager(private val activity: MainActivity) {
         if (popup !in views) return
         try {
             activity.rootLayout.addView(popup)
+            // Visible page takes the keys: without this, typing during
+            // sign-in goes to the main WebView hidden behind the popup.
+            popup.requestFocus()
         } catch (t: Throwable) {
             Log.e(TAG, "attachOnce failed", t)
         }
@@ -306,6 +323,11 @@ internal class PopupManager(private val activity: MainActivity) {
         try {
             activity.rootLayout.removeView(popup)
             views.remove(popup)
+            // Hand the keys back: to the next popup still on screen, else to
+            // the main WebView, so D-pad/typing never target a detached view.
+            if (!immediate) {
+                (topPopup() ?: activity.webViewOrNull)?.requestFocus()
+            }
             if (immediate) {
                 popup.destroy()
             } else {
