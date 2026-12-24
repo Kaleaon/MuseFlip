@@ -192,6 +192,7 @@ internal class PopupManager(private val activity: MainActivity) {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                activity.markPageLoading(view, true)
                 // onPageStarted is main-frame only and also fires for redirect hops, which
                 // skip shouldOverrideUrlLoading. It is the one reliable place to see the
                 // popup land on a foreign origin and revoke its bridge trust.
@@ -203,6 +204,7 @@ internal class PopupManager(private val activity: MainActivity) {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
+                activity.markPageLoading(view, false)
                 remove(popup)
                 reloadMainAfterLogin(state)
                 return true
@@ -210,6 +212,7 @@ internal class PopupManager(private val activity: MainActivity) {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                activity.markPageLoading(view, false)
                 CookieManager.getInstance().flush()
                 view.evaluateJavascript(PageScripts.pageOverrides(activity), null)
                 if (url == null) return
@@ -349,6 +352,7 @@ internal class PopupManager(private val activity: MainActivity) {
      */
     private fun remove(popup: WebView, immediate: Boolean = false) {
         try {
+            activity.markPageLoading(popup, false)
             activity.rootLayout.removeView(popup)
             views.remove(popup)
             // Hand the keys back: to the next popup still on screen, else to

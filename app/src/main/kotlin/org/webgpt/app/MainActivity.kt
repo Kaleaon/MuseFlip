@@ -26,7 +26,9 @@ import org.webgpt.app.webview.CrashTracker
 import org.webgpt.app.webview.WebViewManagerDialog
 import org.webgpt.app.webview.WebViewUtil
 import org.webgpt.app.webview.WelcomeDialog
+import java.util.Collections
 import java.util.Locale
+import java.util.WeakHashMap
 
 class MainActivity : Activity() {
 
@@ -54,6 +56,44 @@ class MainActivity : Activity() {
      * the loading overlay again.
      */
     internal var initialLoadComplete = false
+
+    /**
+     * WebViews (main or popup) with a main-frame load in flight, fed by
+     * onPageStarted/onPageFinished in WebClients and PopupManager. There
+     * is no browser chrome on a keypad phone, so this set is what lets
+     * the menu offer Stop loading only while a page is actually loading
+     * and lets Back stop a hung load instead of exiting the app.
+     * Weak keys: a destroyed popup drops out on its own.
+     */
+    private val loadingViews: MutableSet<WebView> =
+        Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
+
+    internal fun markPageLoading(view: WebView, loading: Boolean) {
+        if (loading) loadingViews.add(view) else loadingViews.remove(view)
+    }
+
+    internal fun isPageLoading(view: WebView?): Boolean =
+        view != null && view in loadingViews
+
+    /**
+     * Stops [view]'s load if one is in flight. Returns true when a load
+     * was actually stopped, so callers can stay silent otherwise.
+     */
+    internal fun stopPageLoading(view: WebView?): Boolean {
+        if (!isPageLoading(view)) return false
+        markPageLoading(view!!, false)
+        view.stopLoading()
+        // Stopping the very first load must not leave the loading
+        // overlay spinning over a page that will never finish: dismiss
+        // it the same way a finished load would. Reload still works;
+        // it just loads in plain sight instead of behind the overlay.
+        if (view === webViewOrNull && !initialLoadComplete &&
+            ::loadingScreen.isInitialized
+        ) {
+            loadingScreen.hideNow()
+        }
+        return true
+    }
 
     internal val share = ShareHandler(this)
 
@@ -510,6 +550,13 @@ class MainActivity : Activity() {
     internal fun handleBackKey() {
         when {
             popups.closeTop() -> Unit
+            // A hung load is what Back means in every browser: stop it
+            // first, so the first press on a stuck page never exits the
+            // app or walks history out from under the load. The next
+            // press goes back (or exits) as usual.
+            stopPageLoading(webViewOrNull) ->
+                Toast.makeText(this, R.string.keypad_loading_stopped, Toast.LENGTH_SHORT)
+                    .show()
             webViewOrNull?.canGoBack() == true -> webView.goBack()
             else -> finish()
         }

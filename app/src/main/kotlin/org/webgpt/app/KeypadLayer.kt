@@ -299,6 +299,21 @@ internal class KeypadLayer(
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
             R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
             R.string.keypad_menu_reload to { activeView()?.reload() },
+        )
+        // Stop loading only exists while the visible page is actually
+        // loading, beside Reload like a browser's stop button. A hung
+        // sign-in hop or chat load otherwise has no way out but Back,
+        // which walks history (or exits) instead of stopping the load.
+        if (activity.isPageLoading(activeView())) {
+            entries += R.string.keypad_menu_stop_loading to {
+                if (activity.stopPageLoading(activeView())) {
+                    toast(activity.getString(R.string.keypad_loading_stopped))
+                } else {
+                    toast(activity.getString(R.string.keypad_not_loading))
+                }
+            }
+        }
+        entries += listOf<Pair<Int, () -> Unit>>(
             // No address bar to type muse.ai into: if a link or a sign-in
             // hop strands the main page somewhere else, this row is the
             // way back. It navigates the main page, so during a popup it
@@ -325,13 +340,15 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-five rows (twenty-six with Clear find) is a long D-pad walk. The first nine are numbered
-        // in the list and pressing that number key picks the row at once;
-        // the rest stay D-pad + Center, exactly as before. The menu also
-        // reopens on the row picked last (see lastMenuRow), so a repeat
-        // action is Center, not another walk. If that row is gone — the
-        // Clear-find row after its highlights were cleared — land on
-        // Find in page, the row it hung off, instead of the top.
+        // Twenty-five rows (twenty-six with Clear find or Stop loading)
+        // is a long D-pad walk. The first nine are numbered in the list
+        // and pressing that number key picks the row at once; the rest
+        // stay D-pad + Center, exactly as before. The menu also reopens
+        // on the row picked last (see lastMenuRow), so a repeat action
+        // is Center, not another walk. If that row is gone — Clear find
+        // after its highlights were cleared, Stop loading after the
+        // load ended — land on the row it hung off (Find in page /
+        // Reload page) instead of the top.
         val items = entries.mapIndexed { index, entry ->
             val label = activity.getString(entry.first)
             if (index < 9) "${index + 1}. $label" else label
@@ -356,9 +373,14 @@ internal class KeypadLayer(
                 false
             }
         }
+        val fallbackRow = if (lastMenuRow == R.string.keypad_menu_stop_loading) {
+            R.string.keypad_menu_reload
+        } else {
+            R.string.keypad_menu_find
+        }
         val startRow = entries.indexOfFirst { it.first == lastMenuRow }
             .takeIf { it >= 0 }
-            ?: entries.indexOfFirst { it.first == R.string.keypad_menu_find }
+            ?: entries.indexOfFirst { it.first == fallbackRow }
                 .coerceAtLeast(0)
         dialog.focusListItem(startRow)
     }

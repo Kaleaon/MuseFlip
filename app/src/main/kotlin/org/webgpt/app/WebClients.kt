@@ -134,7 +134,10 @@ internal class WebClients(private val activity: MainActivity) {
             failingUrl: String?,
         ) {
             // The legacy callback fires for the main frame only.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) showOfflineDialog()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                activity.markPageLoading(view, false)
+                showOfflineDialog()
+            }
         }
 
         override fun onReceivedError(
@@ -144,11 +147,13 @@ internal class WebClients(private val activity: MainActivity) {
         ) {
             // Main frame only, so a failed subresource of the SPA does not raise the dialog.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request.isForMainFrame) {
+                activity.markPageLoading(view, false)
                 showOfflineDialog()
             }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
+            activity.markPageLoading(view, false)
             val isMain = view === activity.webViewOrNull
             val reason = if (detail?.didCrash() == true) "CRASH" else "OOM_KILL"
             Log.e(TAG, "WebView renderer gone; recreating WebView (main=$isMain, reason=$reason)")
@@ -170,6 +175,7 @@ internal class WebClients(private val activity: MainActivity) {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            activity.markPageLoading(view, true)
             rememberSiteUrl(url)
             // Only the initial load shows the overlay. SPA navigations fire
             // onPageStarted too and must not bring it back.
@@ -197,6 +203,7 @@ internal class WebClients(private val activity: MainActivity) {
 
         override fun onPageFinished(view: WebView, url: String?) {
             super.onPageFinished(view, url)
+            activity.markPageLoading(view, false)
             recoveryReloadPending = false
             // A finished load marks this launch as non-crashing.
             CrashTracker.reset()
