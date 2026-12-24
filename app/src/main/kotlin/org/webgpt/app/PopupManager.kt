@@ -83,6 +83,9 @@ internal class PopupManager(private val activity: MainActivity) {
             builtInZoomControls = true
             setSupportZoom(true)
             displayZoomControls = false
+            // Same remembered text size as the main page, so a sign-in
+            // popup does not shrink back to the page's own size.
+            textZoom = TextSize.current(activity)
             allowFileAccess = false
             allowContentAccess = false
         }
@@ -134,6 +137,13 @@ internal class PopupManager(private val activity: MainActivity) {
      * page, not the hidden main page behind it.
      */
     fun topPopup(): WebView? = views.lastOrNull { it.parent != null }
+
+    /** Applies a new menu text size to every popup already open. */
+    fun applyTextZoom(percent: Int) {
+        for (popup in views.toList()) {
+            popup.settings.textZoom = percent
+        }
+    }
 
     fun pauseAll() {
         for (popup in views.toList()) {

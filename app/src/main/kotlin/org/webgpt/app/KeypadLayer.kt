@@ -298,6 +298,10 @@ internal class KeypadLayer(
             // on the visible page, popup included.
             R.string.keypad_menu_zoom_in to { zoomPage(inward = true) },
             R.string.keypad_menu_zoom_out to { zoomPage(inward = false) },
+            // Zoom scales the layout off the small screen; text size
+            // reflows the words instead and is remembered (see TextSize).
+            R.string.keypad_menu_text_larger to { adjustTextSize(larger = true) },
+            R.string.keypad_menu_text_smaller to { adjustTextSize(larger = false) },
             R.string.keypad_menu_reload to { activeView()?.reload() },
         )
         // Stop loading only exists while the visible page is actually
@@ -340,7 +344,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Twenty-five rows (twenty-six with Clear find or Stop loading)
+        // Twenty-seven rows (twenty-eight with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -748,6 +752,27 @@ internal class KeypadLayer(
     }
 
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
+    /**
+     * Menu Larger/Smaller text: steps the remembered text size and
+     * applies it to the main page and every open popup at once, saying
+     * the new size (or that it is already at that end). Unlike page
+     * zoom it survives restarts, so reading size is set once.
+     */
+    private fun adjustTextSize(larger: Boolean) {
+        val percent = TextSize.step(activity, larger)
+        if (percent == null) {
+            toast(
+                activity.getString(
+                    if (larger) R.string.keypad_text_max else R.string.keypad_text_min
+                )
+            )
+            return
+        }
+        activity.webViewOrNull?.settings?.textZoom = percent
+        activity.popups.applyTextZoom(percent)
+        toast(activity.getString(R.string.keypad_text_size, percent))
+    }
+
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
         val moved = if (inward) {

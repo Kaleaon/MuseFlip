@@ -394,6 +394,9 @@ class MainActivity : Activity() {
             builtInZoomControls = true
             setSupportZoom(true)
             displayZoomControls = false
+            // Remembered text size from the keypad menu (see TextSize);
+            // reapplied here so a renderer rebuild keeps it too.
+            textZoom = TextSize.current(this@MainActivity)
         }
 
         webView.isFocusable = true
