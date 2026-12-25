@@ -91,6 +91,24 @@ internal class KeypadLayer(
         ) {
             return false
         }
+        // Alt+Left/Right/Home are the browser history/home chords on a
+        // Bluetooth keyboard. Only plain Alt is borrowed: with Ctrl,
+        // Meta or Shift also held the chord belongs to the system,
+        // the page or text selection, so hand it back instead of
+        // stepping the highlight or scrolling. The function keys
+        // below likewise stay unborrowed under Alt/Meta.
+        val altChord = event.isAltPressed && !event.isCtrlPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
+        if (event.isAltPressed && !altChord &&
+            (code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_MOVE_HOME)
+        ) {
+            return false
+        }
+        if (code in FUNCTION_KEYS && (event.isAltPressed || event.isMetaPressed)) {
+            return false
+        }
         if (code !in HANDLED_KEYS) return false
         // Consume the matching key-up so the WebView never sees half a press
         // (and Back does not also fire onBackPressed on release).
@@ -108,8 +126,23 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_DPAD_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
             KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
-            KeyEvent.KEYCODE_DPAD_LEFT -> unlessEditing(event) { eval("stepFocus(-1)") }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> unlessEditing(event) { eval("stepFocus(1)") }
+            // Plain Left/Right step the highlight (caret while typing);
+            // Alt+Left/Right are history Back/Forward on the visible
+            // page, explicit chords like Ctrl+R, so they act while
+            // typing too. Alt+Left never exits the app — at the start
+            // of history it says so (see backPage).
+            KeyEvent.KEYCODE_DPAD_LEFT ->
+                if (altChord) {
+                    if (event.repeatCount == 0) backPage()
+                } else {
+                    unlessEditing(event) { eval("stepFocus(-1)") }
+                }
+            KeyEvent.KEYCODE_DPAD_RIGHT ->
+                if (altChord) {
+                    if (event.repeatCount == 0) forwardPage()
+                } else {
+                    unlessEditing(event) { eval("stepFocus(1)") }
+                }
             // Keyboard mirror keys, for keypad phones and Bluetooth
             // keyboards that have them (the Schok keypad does not):
             // Tab steps the highlight like D-pad Right, Shift+Tab back
@@ -125,8 +158,14 @@ internal class KeypadLayer(
                 }
             KeyEvent.KEYCODE_PAGE_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
             KeyEvent.KEYCODE_PAGE_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            // Home alone jumps to the top of the page; Alt+Home is the
+            // browser home chord and runs the menu Home row, guards
+            // included (popup refusal, already-home said out loud).
             KeyEvent.KEYCODE_MOVE_HOME ->
-                if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = false) }
+                if (event.repeatCount == 0) {
+                    if (altChord) goHome()
+                    else unlessEditing(event) { scrollToEdge(bottom = false) }
+                }
             KeyEvent.KEYCODE_MOVE_END ->
                 if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = true) }
             // Dedicated keys on phones that have them (the Schok keypad
@@ -139,6 +178,28 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_CAMERA -> {
                 if (event.repeatCount == 0) attachFile()
+            }
+            // Function keys on a Bluetooth keyboard, browser meanings:
+            // F3 steps the find highlights (Shift+F3 back; repeats
+            // count, so holding it cycles matches) and opens Find
+            // when no highlights are up on the visible page, F5
+            // reloads the visible page like Ctrl+R, and F6 jumps to
+            // the message box — the one pane that matters here,
+            // where a browser would cycle its panes.
+            KeyEvent.KEYCODE_F3 -> {
+                val target = findView
+                if (target != null && target.parent != null && target === activeView()) {
+                    target.findNext(!event.isShiftPressed)
+                } else if (event.repeatCount == 0) {
+                    if (target != null) clearFind()
+                    findInPage()
+                }
+            }
+            KeyEvent.KEYCODE_F5 -> {
+                if (event.repeatCount == 0) activeView()?.reload()
+            }
+            KeyEvent.KEYCODE_F6 -> {
+                if (event.repeatCount == 0) focusComposer()
             }
             // Browser Ctrl shortcuts, same reasoning: find, address,
             // reload, new chat. Reload acts on the visible page like
@@ -1070,6 +1131,21 @@ internal class KeypadLayer(
         }
         dialog.pickListRowByKey(entries.size) { which -> entries[which].second() }
         dialog.focusListItem(startRow)
+    }
+
+    /**
+     * Alt+Left: history Back on the visible page. A popup with no
+     * history of its own closes, like the right softkey; the main
+     * page at the start of its history says so instead of exiting —
+     * leaving the app stays the right softkey's job alone.
+     */
+    private fun backPage() {
+        val webView = activeView() ?: return
+        when {
+            webView.canGoBack() -> webView.goBack()
+            activity.popups.hasOpenPopup() -> activity.handleBackKey()
+            else -> toast(activity.getString(R.string.keypad_no_back))
+        }
     }
 
     /** Menu Forward for the visible page; says so when there is nowhere ahead. */
@@ -2343,6 +2419,9 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_ESCAPE,
             KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_F3,
+            KeyEvent.KEYCODE_F5,
+            KeyEvent.KEYCODE_F6,
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
@@ -2363,6 +2442,13 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_X,
             KeyEvent.KEYCODE_Z,
             KeyEvent.KEYCODE_Y,
+        )
+
+        /** Function keys borrowed bare or with Ctrl/Shift, never Alt/Meta. */
+        val FUNCTION_KEYS = setOf(
+            KeyEvent.KEYCODE_F3,
+            KeyEvent.KEYCODE_F5,
+            KeyEvent.KEYCODE_F6,
         )
 
         /** Keys borrowed only with Ctrl held (see handle). */
