@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.os.Message
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.util.TypedValue
@@ -587,6 +588,41 @@ internal fun showJsBeforeUnload(activity: Activity, message: String?, result: Js
     val dialog = builder.show().cancelOnRightSoftkey()
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusNegativeButton()
     return true
+}
+
+/**
+ * Going Back or Forward to a page that was reached by submitting a
+ * form. Neither view client answered it before, so the default
+ * silently dropped the resubmission and the history step landed on
+ * a page that never loaded. Resend repeats the submission (which
+ * can repeat whatever it did — sending, signing in, paying), so
+ * focus starts on the safe button and Back / the right softkey
+ * answer the same way. Exactly one of the two messages is sent.
+ */
+internal fun showFormResubmission(
+    activity: Activity,
+    dontResend: Message,
+    resend: Message,
+) {
+    var answered = false
+    fun answer(message: Message) {
+        if (!answered) {
+            answered = true
+            message.sendToTarget()
+        }
+    }
+    if (activity.isFinishing || activity.isDestroyed) {
+        answer(dontResend)
+        return
+    }
+    val builder = MaterialAlertDialogBuilder(activity)
+        .setTitle(R.string.form_resubmit_title)
+        .setMessage(R.string.form_resubmit_message)
+        .setPositiveButton(R.string.form_resubmit_resend) { _, _ -> answer(resend) }
+        .setNegativeButton(R.string.form_resubmit_dont) { _, _ -> answer(dontResend) }
+        .setOnCancelListener { answer(dontResend) }
+    val dialog = builder.show().cancelOnRightSoftkey()
+    dialog.focusNegativeButton()
 }
 
 internal fun showJsPrompt(

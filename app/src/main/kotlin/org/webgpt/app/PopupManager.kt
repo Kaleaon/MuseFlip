@@ -448,6 +448,18 @@ internal class PopupManager(private val activity: MainActivity) {
                 }
             }
 
+            override fun onFormResubmission(view: WebView, dontResend: Message, resend: Message) {
+                // Same question as the main page: a sign-in form
+                // resubmitted by a history step can repeat the
+                // sign-in, so the safe answer holds focus. A popup
+                // already torn down answers no without a dialog.
+                if (popup in views) {
+                    showFormResubmission(activity, dontResend, resend)
+                } else {
+                    dontResend.sendToTarget()
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 activity.markPageLoading(view, false)

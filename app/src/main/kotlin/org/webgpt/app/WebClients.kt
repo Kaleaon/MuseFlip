@@ -396,6 +396,13 @@ internal class WebClients(private val activity: MainActivity) {
             }, OVERLAY_SHOW_DELAY_MS)
         }
 
+        override fun onFormResubmission(view: WebView, dontResend: Message, resend: Message) {
+            // Back/Forward landed on a page reached by submitting a
+            // form. Ask, starting on the safe answer, instead of the
+            // default silent drop that leaves the page unloaded.
+            showFormResubmission(activity, dontResend, resend)
+        }
+
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
             super.doUpdateVisitedHistory(view, url, isReload)
             // The chat URL changes by history.pushState, which fires this and not onPageStarted.
