@@ -113,7 +113,8 @@ class WebViewManagerDialog @JvmOverloads constructor(
     override fun show(): AlertDialog {
         val dialog = super.show()
         // One key listener for both keypad jobs (a second setOnKeyListener
-        // would replace the first): right softkey is Back, like every
+        // would replace the first): right softkey and Escape are Back,
+        // like every
         // other dialog — but only while this manager is cancelable, the
         // forced-picker gate (MainActivity) must stay up until a provider
         // is picked — and 1/2 jump straight to the Installed/Downloader
@@ -124,7 +125,7 @@ class WebViewManagerDialog @JvmOverloads constructor(
             if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
             } else when (keyCode) {
-                KeyEvent.KEYCODE_SOFT_RIGHT ->
+                KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_ESCAPE ->
                     if (managerCancelable) {
                         dialog.cancel()
                         true

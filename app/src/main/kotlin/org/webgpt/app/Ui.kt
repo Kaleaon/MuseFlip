@@ -77,6 +77,10 @@ internal fun AlertDialog.focusPositiveButton() {
  * right softkey cancels it, running exactly the cancel path
  * hardware Back runs (group menus still return, JS results
  * still answer cancelled, rename still returns to its list).
+ * Escape cancels the same way: it mirrors the right softkey on
+ * the page (keyboard mirror keys), and a dialog is a separate
+ * window that never sees that layer, so without this the same
+ * key did nothing one screen later.
  *
  * Cancelable dialogs only. cancel() dismisses even a
  * non-cancelable dialog, so the welcome and offline dialogs and
@@ -90,7 +94,8 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
     setOnKeyListener { _, keyCode, event ->
         if (event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0 &&
-            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT
+            (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
+                keyCode == KeyEvent.KEYCODE_ESCAPE)
         ) {
             cancel()
             true
@@ -111,7 +116,8 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
  * action meant reading to the end, Down to the buttons, then
  * Left/Right to the right one. Pressing the number clicks that
  * button, running exactly its own listener and dismissal. The
- * right softkey still cancels, as cancelOnRightSoftkey did; one
+ * right softkey and Escape still cancel, as
+ * cancelOnRightSoftkey did; one
  * combined listener, since a second setOnKeyListener would
  * replace the first.
  *
@@ -126,8 +132,8 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
  * and offline dialogs: cancel() dismisses even a non-cancelable
  * dialog, which would slip past the welcome without marking it
  * shown and strand the offline dialog reference. There the
- * numbers work and the right softkey does nothing, exactly as
- * Back already behaves on those two.
+ * numbers work and the right softkey and Escape do nothing,
+ * exactly as Back already behaves on those two.
  */
 internal fun AlertDialog.buttonsByNumber(
     vararg buttons: Int,
@@ -138,7 +144,8 @@ internal fun AlertDialog.buttonsByNumber(
         when {
             event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
                 false
-            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT && rightSoftkeyCancels -> {
+            (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
+                keyCode == KeyEvent.KEYCODE_ESCAPE) && rightSoftkeyCancels -> {
                 cancel()
                 true
             }
@@ -327,6 +334,9 @@ internal fun numberedListItems(labels: List<String>): Array<String> =
  * Back on this phone and a dialog that only answers the hardware
  * Back key strands that habit. [pick] is the same action the list's
  * own click runs; the dialog dismisses first, like a click does.
+ * Escape cancels too, mirroring the right softkey as it does on
+ * the page — in a group that runs the same return-to-menu cancel
+ * path, not a straight exit.
  */
 internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
     setOnKeyListener { _, keyCode, event ->
@@ -334,7 +344,8 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
         when {
             event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
-                keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
+                    keyCode == KeyEvent.KEYCODE_ESCAPE) -> {
                 cancel()
                 true
             }

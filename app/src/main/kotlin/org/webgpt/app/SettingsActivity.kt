@@ -93,10 +93,14 @@ class SettingsActivity : Activity() {
      * exit: finish, exactly as Back does. Dialogs opened from here
      * still get the key first (their own window), so this only fires
      * on the bare Settings screen. The matching key-up is consumed too,
-     * so no half press leaks to the chat underneath.
+     * so no half press leaks to the chat underneath. Escape gets the
+     * same exit, mirroring the right softkey as it does on the page
+     * and in dialogs.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT) {
+        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
+            event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 finish()
             }

@@ -78,15 +78,16 @@ internal class ImageActions(private val activity: MainActivity) {
         // replace the first): 1 shares and 2 saves, matching the
         // numbers in the row labels and the number keys Settings
         // and the WebView manager answer, so neither action needs
-        // a D-pad walk from the other; right softkey still cancels,
-        // exactly as cancelOnRightSoftkey did here.
+        // a D-pad walk from the other; right softkey and Escape
+        // still cancel, exactly as cancelOnRightSoftkey did here.
         dialog.setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
             } else when (keyCode) {
                 KeyEvent.KEYCODE_1 -> { share(); true }
                 KeyEvent.KEYCODE_2 -> { download(); true }
-                KeyEvent.KEYCODE_SOFT_RIGHT -> { dialog.cancel(); true }
+                KeyEvent.KEYCODE_SOFT_RIGHT,
+                KeyEvent.KEYCODE_ESCAPE -> { dialog.cancel(); true }
                 else -> false
             }
         }
