@@ -10,7 +10,7 @@ import kotlin.concurrent.thread
  */
 internal object CacheCleaner {
 
-    /** The cache folder for files shared into the app, created on demand. */
+    /** The cache folder for files shared into or out of the app, created on demand. */
     fun sharedFilesDir(context: Context): File =
         File(context.cacheDir, CacheFiles.SHARED_DIR).also { it.mkdirs() }
 

@@ -4,8 +4,9 @@ package org.webgpt.app
  * The rules for which cache files the app deletes. Plain Kotlin, so the rule can be
  * checked without Android.
  *
- * Files shared into the app live in their own folder ([SHARED_DIR]) under the cache
- * directory, because they keep the sharing app's display name and so match no prefix.
+ * Files shared into the app, and files shared out of it, live in their own folder
+ * ([SHARED_DIR]) under the cache directory, because they keep the other app's or
+ * the page's display name and so match no prefix.
  * Everything in that folder is swept once it is old enough. In the cache root only
  * the one-shot files the app names itself ([PREFIXES]) are swept.
  */

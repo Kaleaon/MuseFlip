@@ -35,9 +35,37 @@ internal fun Activity.shareText(text: String?, url: String?) {
     }
 }
 
+/** Serialises reserving a share-out file name; shares can race on threads. */
+private val shareFileLock = Any()
+
 /**
- * Decodes [dataUrl] into the cache directory and shares the file through
- * FileProvider. The decoding runs on a background thread.
+ * Reserves a fresh file for [name] in [dir], numbering clashes
+ * ("report (1).pdf") instead of overwriting. The earlier share may
+ * still be open in the app that received it, and replacing its bytes
+ * under it would hand that app the wrong file. createNewFile makes
+ * the reservation atomic, so two shares at once cannot pick one name.
+ */
+private fun reserveShareFile(dir: File, name: String): File =
+    synchronized(shareFileLock) {
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        var candidate = File(dir, name)
+        var clash = 1
+        while (!candidate.createNewFile()) {
+            candidate = File(dir, "$stem ($clash)$extension")
+            clash++
+        }
+        candidate
+    }
+
+/**
+ * Decodes [dataUrl] into the swept shared-files cache folder and
+ * shares the file through FileProvider. It used to land in the cache
+ * root under whatever name the page sent, where the sweep only
+ * removes the app's own prefixed files — so every shared file stayed
+ * forever, and sharing the same name twice overwrote the first copy.
+ * The decoding runs on a background thread.
  */
 internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: String?, mime: String?) {
     Log.i(TAG, "shareFile reached: $fileName")
@@ -57,10 +85,21 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
             val extension = FileNames.extensionForMime(realMime)
             var name = FileNames.sanitizeShared(fileName?.takeIf { it.isNotEmpty() } ?: "shared_file")
             if (extension != null && !name.lowercase(Locale.ROOT).endsWith(".$extension")) {
-                name += ".$extension"
+                // Sanitise again: appending the extension to a name
+                // already at the length cap would push it past what a
+                // folder entry holds.
+                name = FileNames.sanitizeShared("$name.$extension")
             }
             val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-            val file = File(cacheDir, name).apply { writeBytes(bytes) }
+            val file = reserveShareFile(CacheCleaner.sharedFilesDir(this), name)
+            try {
+                file.writeBytes(bytes)
+            } catch (t: Throwable) {
+                // A half-written copy is never shared; do not leave
+                // it behind for the sweep to find days later.
+                file.delete()
+                throw t
+            }
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             runOnUiThread {
                 try {
