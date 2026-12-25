@@ -15,10 +15,12 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import java.util.Locale
 
 /**
@@ -131,6 +133,11 @@ internal class PopupManager(private val activity: MainActivity) {
         val state = PopupState()
         popup.webViewClient = popupWebViewClient(popup, bridge, state)
         popup.webChromeClient = popupChromeClient(popup, state)
+        // Same download handling as the main page: without a listener
+        // a download started in a popup (an export or attachment the
+        // site opened with window.open) was silently dropped, even
+        // though the popup already carries the blob/share bridge.
+        activity.downloads.attachTo(popup)
 
         views.add(popup)
         transport.webView = popup
@@ -264,6 +271,38 @@ internal class PopupManager(private val activity: MainActivity) {
                 return true
             }
 
+            @Deprecated("Legacy callback for API < 23")
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onReceivedError(
+                view: WebView,
+                errorCode: Int,
+                description: String?,
+                failingUrl: String?,
+            ) {
+                // The legacy callback fires for the main frame only.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                    onMainFrameLoadFailed(popup)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                // Main frame only, so a failed subresource of the
+                // sign-in page does not raise the toast. The main
+                // page gets the offline dialog for this; a popup
+                // previously got nothing at all - a blank page that
+                // still counted as loading, with no way to tell a
+                // dead connection from a slow sign-in.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    request.isForMainFrame
+                ) {
+                    onMainFrameLoadFailed(popup)
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 activity.markPageLoading(view, false)
@@ -316,7 +355,35 @@ internal class PopupManager(private val activity: MainActivity) {
                 filePathCallback: ValueCallback<Array<Uri>>,
                 fileChooserParams: FileChooserParams?,
             ): Boolean = activity.fileChooser.open(webView, filePathCallback)
+
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message,
+            ): Boolean {
+                // A popup can open its own window (a sign-in hop
+                // handing off to another provider). Without this the
+                // default chrome client refuses and that hop silently
+                // goes nowhere; route it through the same popup
+                // creation, navigation policy included, as the main
+                // page does.
+                return create(resultMsg)
+            }
         }
+
+    /**
+     * A popup main-frame load failed (dead connection, DNS, timeout).
+     * Clear its loading mark so Stop loading / Back behave, and say
+     * what happened instead of leaving a blank page. The popup stays
+     * up: Back closes it, and a redirect hop that later succeeds can
+     * still finish the sign-in. A popup already torn down stays quiet.
+     */
+    private fun onMainFrameLoadFailed(popup: WebView) {
+        activity.markPageLoading(popup, false)
+        if (popup !in views) return
+        Toast.makeText(activity, R.string.popup_load_failed, Toast.LENGTH_LONG).show()
+    }
 
     /**
      * Attaches a deferred popup the first time it will render in-app content.

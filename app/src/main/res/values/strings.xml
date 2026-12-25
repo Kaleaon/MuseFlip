@@ -333,6 +333,7 @@
     <string name="offline_message">Couldn\'t load %1$s. Check your internet connection, then press 1 to retry or 2 to close the app. Center on Retry works too, and D-pad Left/Right moves between the buttons.</string>
     <string name="offline_retry">1. Retry</string>
     <string name="offline_close_app">2. Close app</string>
+    <string name="popup_load_failed">That page could not load — check your connection, then go back and try again</string>
     <string name="share_relay_failed">Couldn\'t open the share in %1$s</string>
 
     <!-- Layout text (Settings / WebView picker / image sheet / loading):
