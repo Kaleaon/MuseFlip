@@ -145,7 +145,7 @@ internal class WebClients(private val activity: MainActivity) {
             webView: WebView,
             filePathCallback: ValueCallback<Array<Uri>>,
             fileChooserParams: FileChooserParams,
-        ): Boolean = activity.fileChooser.open(webView, filePathCallback)
+        ): Boolean = activity.fileChooser.open(webView, filePathCallback, fileChooserParams)
 
         override fun onCreateWindow(
             view: WebView,
