@@ -207,10 +207,12 @@ class SettingsActivity : Activity() {
                         .setMessage(
                             getString(R.string.update_no_apk_body, info.version)
                         )
-                        .setPositiveButton(R.string.update_open_page) { _, _ ->
+                        .setPositiveButton(R.string.update_open_page_first) { _, _ ->
                             if (info.pageUrl.isNotEmpty()) openInBrowser(info.pageUrl)
                         }
-                        .setNegativeButton(R.string.update_later, null)
+                        .setNegativeButton(R.string.update_later_second, null),
+                    DialogInterface.BUTTON_POSITIVE,
+                    DialogInterface.BUTTON_NEGATIVE,
                 )
             }
             else -> {
@@ -226,11 +228,16 @@ class SettingsActivity : Activity() {
                         .setMessage(
                             getString(R.string.update_download_body, info.version, sizeText)
                         )
-                        .setPositiveButton(R.string.download) { _, _ -> downloadUpdate(info) }
-                        .setNeutralButton(R.string.update_open_page) { _, _ ->
+                        .setPositiveButton(R.string.update_download_first) { _, _ ->
+                            downloadUpdate(info)
+                        }
+                        .setNeutralButton(R.string.update_open_page_second) { _, _ ->
                             if (info.pageUrl.isNotEmpty()) openInBrowser(info.pageUrl)
                         }
-                        .setNegativeButton(R.string.update_later, null)
+                        .setNegativeButton(R.string.update_later_third, null),
+                    DialogInterface.BUTTON_POSITIVE,
+                    DialogInterface.BUTTON_NEUTRAL,
+                    DialogInterface.BUTTON_NEGATIVE,
                 )
             }
         }
@@ -267,10 +274,14 @@ class SettingsActivity : Activity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.update_ready_title)
                 .setMessage(R.string.update_install_body)
-                .setPositiveButton(R.string.update_install) { _, _ -> installUpdate(file) }
-                .setNegativeButton(R.string.update_later) { _, _ ->
-                    updateStatus.setText(R.string.update_pending)
+                .setPositiveButton(R.string.update_install_first) { _, _ ->
+                    installUpdate(file)
                 }
+                .setNegativeButton(R.string.update_later_second) { _, _ ->
+                    updateStatus.setText(R.string.update_pending)
+                },
+            DialogInterface.BUTTON_POSITIVE,
+            DialogInterface.BUTTON_NEGATIVE,
         )
     }
 
@@ -283,7 +294,7 @@ class SettingsActivity : Activity() {
                 MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.update_permission_title)
                     .setMessage(R.string.update_permission_body)
-                    .setPositiveButton(R.string.update_open_settings) { _, _ ->
+                    .setPositiveButton(R.string.update_open_settings_first) { _, _ ->
                         try {
                             startActivity(
                                 Intent(
@@ -298,10 +309,12 @@ class SettingsActivity : Activity() {
                             ).show()
                         }
                     }
-                    .setNegativeButton(R.string.update_later) { _, _ ->
+                    .setNegativeButton(R.string.update_later_second) { _, _ ->
                         awaitingInstallPermission = false
                         updateStatus.setText(R.string.update_pending)
-                    }
+                    },
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
             )
             return
         }
@@ -326,12 +339,23 @@ class SettingsActivity : Activity() {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             packageManager.canRequestPackageInstalls()
 
-    /** Shows [builder]'s dialog with D-pad focus on the positive button. */
-    private fun showFocusedDialog(builder: MaterialAlertDialogBuilder) {
-        // Shared Ui.kt helpers, so update prompts land focus and answer
-        // the right softkey exactly like every other native dialog
-        // instead of drifting as a second copy.
-        builder.show().cancelOnRightSoftkey().focusPositiveButton()
+    /**
+     * Shows [builder]'s dialog with D-pad focus on the positive button.
+     * [buttons] are its button ids in number order, matching the numbers
+     * in their labels: these prompts have no text field, so the number
+     * keys pick a button at once instead of a Left/Right walk from the
+     * focused main action — 1 is always that main action (download,
+     * install, open) and Later is always the last number, the same
+     * habit the page-address and link dialogs teach. Nothing here is
+     * destructive and focus already starts on the main action, so a
+     * number press decides nothing Center would not. The right
+     * softkey still cancels, inside buttonsByNumber's one listener.
+     */
+    private fun showFocusedDialog(
+        builder: MaterialAlertDialogBuilder,
+        vararg buttons: Int,
+    ) {
+        builder.show().buttonsByNumber(*buttons).focusPositiveButton()
     }
 
     private val appVersion: String
