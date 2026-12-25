@@ -3,6 +3,7 @@ package org.webgpt.app
 import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.util.Log
@@ -12,6 +13,7 @@ import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -153,6 +155,36 @@ internal class WebClients(private val activity: MainActivity) {
             }
         }
 
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // Never proceed past a bad certificate: this page may be
+            // about to take a sign-in. The default handler cancels
+            // silently and leaves a blank page that still counts as
+            // loading, with nothing to tell a wrong phone clock (the
+            // usual cause on a keypad phone) from a hostile network.
+            handler.cancel()
+            val host = try {
+                Uri.parse(error.url).host
+            } catch (_: Exception) {
+                null
+            }
+            val pageHost = try {
+                Uri.parse(view.url).host
+            } catch (_: Exception) {
+                null
+            }
+            // This callback also fires for subresources: a bad
+            // certificate on some embedded file is cancelled above
+            // and stays quiet, so it cannot block the whole chat.
+            // Only the page itself (or a first load with no page
+            // yet) raises the dialog and clears the loading mark.
+            if (pageHost != null && host != null && host != pageHost) return
+            activity.markPageLoading(view, false)
+            showLoadFailureDialog(
+                R.string.ssl_title,
+                activity.getString(R.string.ssl_message, host ?: SiteConfig.HOME_HOST),
+            )
+        }
+
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
             activity.markPageLoading(view, false)
             val isMain = view === activity.webViewOrNull
@@ -232,7 +264,18 @@ internal class WebClients(private val activity: MainActivity) {
     }
 
     /** Offline dialog with retry, shown for main-frame load failures. */
-    private fun showOfflineDialog() {
+    private fun showOfflineDialog() = showLoadFailureDialog(
+        R.string.offline_title,
+        activity.getString(R.string.offline_message, SiteConfig.HOME_HOST),
+    )
+
+    /**
+     * Non-cancelable load-failure dialog (offline / certificate):
+     * 1 retries the home page, 2 closes the app, Retry holds D-pad
+     * focus. Shared so the certificate dialog cannot drift from the
+     * offline one the help text describes.
+     */
+    private fun showLoadFailureDialog(titleRes: Int, message: String) {
         activity.runOnUiThread {
             if (activity.isFinishing || activity.isDestroyed || offlineDialog != null) return@runOnUiThread
             val loadingScreen = activity.loadingScreen
@@ -240,8 +283,8 @@ internal class WebClients(private val activity: MainActivity) {
             // The overlay is hidden, so its infinite animators would only tick under the dialog.
             loadingScreen.stopLogoAnimation()
             offlineDialog = MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.offline_title)
-                .setMessage(activity.getString(R.string.offline_message, SiteConfig.HOME_HOST))
+                .setTitle(titleRes)
+                .setMessage(message)
                 .setCancelable(false)
                 .setPositiveButton(R.string.offline_retry) { _, _ ->
                     offlineDialog = null

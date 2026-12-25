@@ -3,6 +3,7 @@ package org.webgpt.app
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.util.Log
@@ -13,6 +14,7 @@ import android.webkit.JsResult
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -300,6 +302,36 @@ internal class PopupManager(private val activity: MainActivity) {
                     request.isForMainFrame
                 ) {
                     onMainFrameLoadFailed(popup)
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                // Same rule as the main page: never proceed past a
+                // bad certificate on a page that may take a sign-in.
+                // The default cancels silently, leaving a blank
+                // popup still counting as loading; say what happened
+                // instead. The popup stays up, so Back closes it and
+                // another sign-in option can be tried. A popup
+                // already torn down stays quiet.
+                handler.cancel()
+                // Subresources fire this too: cancel quietly so a
+                // bad embedded file cannot claim the sign-in page
+                // itself failed. Only the popup page (or a first
+                // load with no page yet) toasts and clears loading.
+                val host = try {
+                    Uri.parse(error.url).host
+                } catch (_: Exception) {
+                    null
+                }
+                val pageHost = try {
+                    Uri.parse(popup.url).host
+                } catch (_: Exception) {
+                    null
+                }
+                if (pageHost != null && host != null && host != pageHost) return
+                activity.markPageLoading(popup, false)
+                if (popup in views) {
+                    Toast.makeText(activity, R.string.popup_ssl_failed, Toast.LENGTH_LONG).show()
                 }
             }
 
