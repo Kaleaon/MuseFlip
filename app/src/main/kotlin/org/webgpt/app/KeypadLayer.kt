@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
+import android.print.PrintManager
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -81,7 +82,7 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/L/R/T/D/H/J and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/L/R/T/D/H/J/P and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -219,7 +220,8 @@ internal class KeypadLayer(
             // The rest of the browser chords, each the menu row
             // without the menu and with its guards: Ctrl+D saves the
             // page (or removes it, like the row), Ctrl+H lists page
-            // history, Ctrl+J opens downloads. Ctrl+plus/minus zoom
+            // history, Ctrl+J opens downloads, Ctrl+P prints the
+            // page or saves it as a PDF. Ctrl+plus/minus zoom
             // the visible page like the menu rows — repeats count, so
             // holding the chord keeps zooming — and Ctrl+0 puts the
             // remembered text size back to normal, the one size this
@@ -232,6 +234,9 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_J -> {
                 if (event.repeatCount == 0) openDownloads()
+            }
+            KeyEvent.KEYCODE_P -> {
+                if (event.repeatCount == 0) printPage()
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -890,6 +895,10 @@ internal class KeypadLayer(
             // names the file and then it is gone. This row opens the
             // phone's downloads list; fail-soft if it has none.
             R.string.keypad_menu_downloads to { openDownloads() },
+            // Print / save as PDF: the way to keep a whole chat as a
+            // file, or put it on paper, from a phone with no share
+            // sheet worth the name. Main page only (see printPage).
+            R.string.keypad_menu_print to { printPage() },
             // Desktop site: the row names the form a press switches to,
             // like Save/Remove above. The escape hatch when the mobile
             // page hides a control or a sign-in hop misbehaves; the
@@ -934,13 +943,13 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty-two rows, plus up to three that only appear while
+        // Fifty-three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
         // sits in six groups, so the main menu is fifteen rows and no
-        // group is longer than fourteen. Picking a leaf row remembers
+        // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
         // three times, not another walk. If that row is gone — Clear
@@ -1024,6 +1033,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_browser,
                 R.string.keypad_menu_link,
                 R.string.keypad_menu_downloads,
+                R.string.keypad_menu_print,
             ),
             group(
                 R.string.keypad_menu_group_app,
@@ -2054,6 +2064,44 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Print / save as PDF (Ctrl+P on a Bluetooth keyboard): hand
+     * the main page to Android's print framework, whose preview can
+     * send it to a printer or save it as a PDF file — the way to keep
+     * a whole chat as a file from this phone. Main page only, like
+     * Save this page: a popup is a sign-in hop or share sheet, never
+     * the page worth keeping, and printing one could put sign-in
+     * details on paper. A stripped keypad phone may have no print
+     * service at all, so this fails soft with a toast instead of
+     * crashing (Joe, Dec 24, 2026).
+     */
+    private fun printPage() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull ?: return
+        val jobName = webView.title
+            ?.replace(Regex("\\s+"), " ")?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: activity.getString(R.string.app_name)
+        try {
+            val printManager =
+                activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            if (printManager == null) {
+                toast(activity.getString(R.string.keypad_print_none))
+                return
+            }
+            printManager.print(
+                jobName,
+                webView.createPrintDocumentAdapter(jobName),
+                null,
+            )
+        } catch (t: Throwable) {
+            toast(activity.getString(R.string.keypad_print_none))
+        }
+    }
+
+    /**
      * Menu Link actions: the long-press link menu a keypad phone cannot
      * do. Center opens the highlighted link here; this row is for the
      * other things a browser offers on a link — share it, hand it to
@@ -2429,6 +2477,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
@@ -2460,6 +2509,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
