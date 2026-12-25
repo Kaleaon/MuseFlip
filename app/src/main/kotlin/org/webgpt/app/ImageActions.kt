@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -60,18 +61,35 @@ internal class ImageActions(private val activity: MainActivity) {
             .setView(view)
             .create()
 
-        view.findViewById<View>(R.id.action_share)?.setOnClickListener {
+        fun share() {
             dialog.dismiss()
             toast(activity.getString(R.string.image_loading_share))
             shareImage(imageUrl)
         }
-        view.findViewById<View>(R.id.action_download)?.setOnClickListener {
+        fun download() {
             dialog.dismiss()
             toast(activity.getString(R.string.image_downloading))
             downloadImage(imageUrl)
         }
+        view.findViewById<View>(R.id.action_share)?.setOnClickListener { share() }
+        view.findViewById<View>(R.id.action_download)?.setOnClickListener { download() }
         dialog.show()
-        dialog.cancelOnRightSoftkey()
+        // One combined key listener (a second setOnKeyListener would
+        // replace the first): 1 shares and 2 saves, matching the
+        // numbers in the row labels and the number keys Settings
+        // and the WebView manager answer, so neither action needs
+        // a D-pad walk from the other; right softkey still cancels,
+        // exactly as cancelOnRightSoftkey did here.
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+                false
+            } else when (keyCode) {
+                KeyEvent.KEYCODE_1 -> { share(); true }
+                KeyEvent.KEYCODE_2 -> { download(); true }
+                KeyEvent.KEYCODE_SOFT_RIGHT -> { dialog.cancel(); true }
+                else -> false
+            }
+        }
         // Keypad: land focus on the first action so Center works at once.
         view.findViewById<View>(R.id.action_share)?.requestFocus()
     }
