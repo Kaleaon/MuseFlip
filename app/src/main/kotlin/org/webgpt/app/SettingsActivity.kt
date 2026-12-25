@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -80,6 +81,27 @@ class SettingsActivity : Activity() {
             awaitingInstallPermission = false
             askInstall(file)
         }
+    }
+
+    /**
+     * RIGHT softkey is Back everywhere else in the app — the page, the
+     * menu lists, and (via Ui.cancelOnRightSoftkey) the dialogs this
+     * screen opens — but the Settings screen itself ignored it, so the
+     * key the rest of the app teaches as Back did nothing here and only
+     * the hardware Back key returned to the chat. Give it the same
+     * exit: finish, exactly as Back does. Dialogs opened from here
+     * still get the key first (their own window), so this only fires
+     * on the bare Settings screen. The matching key-up is consumed too,
+     * so no half press leaks to the chat underneath.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                finish()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun showWebViewManager() {
