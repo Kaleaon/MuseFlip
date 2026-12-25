@@ -59,11 +59,12 @@ internal class KeypadLayer(
 
     /**
      * String-resource id of the menu row picked last, so reopening the
-     * menu lands there instead of back at the top. Repeat actions
-     * (zoom in twice, undo twice, Bottom then Top) otherwise cost a
-     * full D-pad walk down a twenty-five-row list every time. Stored by
-     * row identity, not index: the Clear-find row comes and goes with
-     * find highlights and shifts every row below Find.
+     * menu lands on its group (and the group on the row) instead of
+     * back at the top. Repeat actions (zoom in twice, undo twice,
+     * Bottom then Top) otherwise cost a full D-pad walk every time.
+     * Stored by row identity, not index: conditional rows (Clear find,
+     * Stop loading, Reset text size) come and go, and toggle rows flip
+     * their label, so an index would land on the wrong row.
      */
     private var lastMenuRow: Int = R.string.keypad_menu_composer
 
@@ -753,72 +754,221 @@ internal class KeypadLayer(
             R.string.keypad_menu_help to { showHelp() },
         )
         // Fifty-two rows, plus up to three that only appear while
-        // they apply (Clear find, Reset text size, Stop loading), is a
-        // long D-pad walk. The first nine are numbered in the list
-        // and pressing that number key picks the row at once; the rest
-        // stay D-pad + Center, exactly as before. The menu also reopens
-        // on the row picked last (see lastMenuRow), so a repeat action
-        // is Center, not another walk. If that row is gone — Clear find
-        // after its highlights were cleared, Stop loading after the
-        // load ended, Reset text size after it did its job — land on
-        // the row it hung off (Find in page / Reload page / Larger
-        // text) instead of the top.
+        // they apply (Clear find, Reset text size, Stop loading), was
+        // one long D-pad walk even with wrap and paging. The first
+        // nine everyday rows stay exactly where they were, numbered,
+        // so number-key habits keep working; everything after them
+        // sits in six groups, so the main menu is fifteen rows and no
+        // group is longer than fourteen. Picking a leaf row remembers
+        // it (see lastMenuRow): the menu reopens on its group and the
+        // group reopens on the row, so a repeat action is Center
+        // three times, not another walk. If that row is gone — Clear
+        // find after its highlights were cleared, Stop loading after
+        // the load ended, Reset text size after it did its job — the
+        // group lands on the row it hung off instead of the top, and
+        // a flipped toggle (Save/Remove, Desktop/Mobile, Images,
+        // screen) lands on its other flavour, which is the same row
+        // wearing its new name. See menuRowCandidates.
+        val leaves = entries.map { entry ->
+            entry.first to {
+                lastMenuRow = entry.first
+                entry.second()
+            }
+        }
+        val everyday = leaves.take(9)
+        val rest = leaves.drop(9)
+        fun group(
+            title: Int,
+            vararg labels: Int,
+        ): Pair<Int, List<Pair<Int, () -> Unit>>> =
+            title to rest.filter { it.first in labels }
+        val groups = mutableListOf(
+            group(
+                R.string.keypad_menu_group_reply,
+                R.string.keypad_menu_attach,
+                R.string.keypad_menu_stop_response,
+                R.string.keypad_menu_regenerate,
+                R.string.keypad_menu_edit_last,
+                R.string.keypad_menu_copy_reply,
+                R.string.keypad_menu_read_reply,
+                R.string.keypad_menu_like_reply,
+                R.string.keypad_menu_dislike_reply,
+                R.string.keypad_menu_share_reply,
+                R.string.keypad_menu_more_reply,
+                R.string.keypad_menu_continue_reply,
+            ),
+            group(
+                R.string.keypad_menu_group_reading,
+                R.string.keypad_menu_prev_message,
+                R.string.keypad_menu_next_message,
+                R.string.keypad_menu_find,
+                R.string.keypad_menu_find_clear,
+                R.string.keypad_menu_bottom,
+                R.string.keypad_menu_top,
+            ),
+            group(
+                R.string.keypad_menu_group_editing,
+                R.string.keypad_menu_select_all,
+                R.string.keypad_menu_cut,
+                R.string.keypad_menu_undo,
+                R.string.keypad_menu_redo,
+            ),
+            group(
+                R.string.keypad_menu_group_view,
+                R.string.keypad_menu_zoom_in,
+                R.string.keypad_menu_zoom_out,
+                R.string.keypad_menu_text_larger,
+                R.string.keypad_menu_text_smaller,
+                R.string.keypad_menu_text_reset,
+                R.string.keypad_menu_desktop_site,
+                R.string.keypad_menu_mobile_site,
+                R.string.keypad_menu_images_off,
+                R.string.keypad_menu_images_on,
+                R.string.keypad_menu_screen_on,
+                R.string.keypad_menu_screen_off,
+            ),
+            group(
+                R.string.keypad_menu_group_page,
+                R.string.keypad_menu_reload,
+                R.string.keypad_menu_stop_loading,
+                R.string.keypad_menu_home,
+                R.string.keypad_menu_forward,
+                R.string.keypad_menu_history,
+                R.string.keypad_menu_clear_history,
+                R.string.keypad_menu_save_page,
+                R.string.keypad_menu_remove_saved,
+                R.string.keypad_menu_saved_pages,
+                R.string.keypad_menu_go_address,
+                R.string.keypad_menu_address,
+                R.string.keypad_menu_browser,
+                R.string.keypad_menu_link,
+                R.string.keypad_menu_downloads,
+            ),
+            group(
+                R.string.keypad_menu_group_app,
+                R.string.keypad_menu_clear_cache,
+                R.string.keypad_menu_sign_out,
+                R.string.keypad_menu_settings,
+                R.string.keypad_menu_help,
+            ),
+        )
+        // A row added later without a group must not become
+        // unreachable: anything ungrouped lands in the last group.
+        val grouped = groups.flatMap { it.second }.map { it.first }.toSet()
+        val ungrouped = rest.filter { it.first !in grouped }
+        if (ungrouped.isNotEmpty()) {
+            val last = groups.last()
+            groups[groups.lastIndex] = last.first to (last.second + ungrouped)
+        }
+        val top = everyday + groups.map { (title, rows) ->
+            title to {
+                showMenuList(title, rows, startRowIn(rows)) { showMenu() }
+            }
+        }
+        val candidates = menuRowCandidates()
+        val everydayRow = candidates
+            .map { candidate -> everyday.indexOfFirst { it.first == candidate } }
+            .firstOrNull { it >= 0 }
+        val groupRow = candidates
+            .map { candidate ->
+                groups.indexOfFirst { group ->
+                    group.second.any { it.first == candidate }
+                }
+            }
+            .firstOrNull { it >= 0 }
+        val startRow = everydayRow
+            ?: groupRow?.let { everyday.size + it }
+            ?: 0
+        showMenuList(R.string.keypad_menu_title, top, startRow)
+    }
+
+    /**
+     * Where the menu should land for the row picked last: the row
+     * itself first, then the row to settle for when it is not there —
+     * the other flavour of a flipped toggle, or the row a vanished
+     * conditional row hung off.
+     */
+    private fun menuRowCandidates(): List<Int> =
+        listOf(lastMenuRow) + when (lastMenuRow) {
+            R.string.keypad_menu_find_clear ->
+                listOf(R.string.keypad_menu_find)
+            R.string.keypad_menu_stop_loading ->
+                listOf(R.string.keypad_menu_reload)
+            R.string.keypad_menu_text_reset ->
+                listOf(R.string.keypad_menu_text_larger)
+            R.string.keypad_menu_save_page -> listOf(
+                R.string.keypad_menu_remove_saved,
+                R.string.keypad_menu_saved_pages,
+            )
+            R.string.keypad_menu_remove_saved -> listOf(
+                R.string.keypad_menu_save_page,
+                R.string.keypad_menu_saved_pages,
+            )
+            R.string.keypad_menu_desktop_site ->
+                listOf(R.string.keypad_menu_mobile_site)
+            R.string.keypad_menu_mobile_site ->
+                listOf(R.string.keypad_menu_desktop_site)
+            R.string.keypad_menu_images_off ->
+                listOf(R.string.keypad_menu_images_on)
+            R.string.keypad_menu_images_on ->
+                listOf(R.string.keypad_menu_images_off)
+            R.string.keypad_menu_screen_on ->
+                listOf(R.string.keypad_menu_screen_off)
+            R.string.keypad_menu_screen_off ->
+                listOf(R.string.keypad_menu_screen_on)
+            else -> emptyList()
+        }
+
+    /** Row a group opens on: the last-picked row if it lives here. */
+    private fun startRowIn(rows: List<Pair<Int, () -> Unit>>): Int =
+        menuRowCandidates()
+            .map { candidate -> rows.indexOfFirst { it.first == candidate } }
+            .firstOrNull { it >= 0 }
+            ?: 0
+
+    /**
+     * One menu list, main or group: first nine rows numbered, that
+     * number key picks at once, D-pad wraps and pages (focusListItem),
+     * and Back — right softkey included, since RIGHT is Back on this
+     * phone — cancels. A group's cancel returns to the main menu
+     * instead of dropping the user back on the page mid-errand.
+     */
+    private fun showMenuList(
+        title: Int,
+        entries: List<Pair<Int, () -> Unit>>,
+        startRow: Int,
+        onBack: (() -> Unit)? = null,
+    ) {
         val items = entries.mapIndexed { index, entry ->
             val label = activity.getString(entry.first)
             if (index < 9) "${index + 1}. $label" else label
         }.toTypedArray()
         val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.keypad_menu_title)
-            .setItems(items) { _, which ->
-                lastMenuRow = entries[which].first
-                entries[which].second()
-            }
+            .setTitle(title)
+            .setItems(items) { _, which -> entries[which].second() }
             .show()
+        if (onBack != null) {
+            dialog.setOnCancelListener { onBack?.invoke() }
+        }
         dialog.setOnKeyListener { _, keyCode, event ->
             val index = keyCode - KeyEvent.KEYCODE_1
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                event.repeatCount == 0 && index in 0..8 && index < entries.size
-            ) {
-                lastMenuRow = entries[index].first
-                dialog.dismiss()
-                entries[index].second()
-                true
-            } else {
-                false
+            when {
+                event.action == KeyEvent.ACTION_DOWN &&
+                    event.repeatCount == 0 &&
+                    keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                    dialog.cancel()
+                    true
+                }
+                event.action == KeyEvent.ACTION_DOWN &&
+                    event.repeatCount == 0 && index in 0..8 &&
+                    index < entries.size -> {
+                    dialog.dismiss()
+                    entries[index].second()
+                    true
+                }
+                else -> false
             }
         }
-        val fallbackRow = when (lastMenuRow) {
-            R.string.keypad_menu_stop_loading -> R.string.keypad_menu_reload
-            // Reset text size vanishes once it has run (size is normal
-            // again); land on Larger text, the row it hung off.
-            R.string.keypad_menu_text_reset -> R.string.keypad_menu_text_larger
-            // The save row flips between Save and Remove with the page;
-            // if the picked flavour is gone, land on the saved list.
-            R.string.keypad_menu_save_page,
-            R.string.keypad_menu_remove_saved -> R.string.keypad_menu_saved_pages
-            // Desktop/Mobile flips the same way; land on Downloads,
-            // the row it hangs off, if the picked flavour is gone.
-            R.string.keypad_menu_desktop_site,
-            R.string.keypad_menu_mobile_site -> R.string.keypad_menu_downloads
-            // Images on/off flips the same way; land on whichever of
-            // Desktop/Mobile site is showing, the row it hangs off.
-            R.string.keypad_menu_images_off,
-            R.string.keypad_menu_images_on ->
-                if (SiteMode.isDesktop(activity)) {
-                    R.string.keypad_menu_mobile_site
-                } else {
-                    R.string.keypad_menu_desktop_site
-                }
-            // Keep screen on/off flips the same way; land on Clear
-            // page cache, the row it hangs off.
-            R.string.keypad_menu_screen_on,
-            R.string.keypad_menu_screen_off -> R.string.keypad_menu_clear_cache
-            else -> R.string.keypad_menu_find
-        }
-        val startRow = entries.indexOfFirst { it.first == lastMenuRow }
-            .takeIf { it >= 0 }
-            ?: entries.indexOfFirst { it.first == fallbackRow }
-                .coerceAtLeast(0)
         dialog.focusListItem(startRow)
     }
 

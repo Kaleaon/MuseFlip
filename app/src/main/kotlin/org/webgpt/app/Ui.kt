@@ -121,9 +121,10 @@ internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
  *
  * The list also wraps: D-pad Up on the first row lands on the last, and
  * (unless [wrapDown] is false) Down on the last row lands back on the
- * first. The main menu is thirty-eight rows, so Settings/Help at the
- * bottom were a thirty-eight-press walk from the top and a dead end
- * once reached; wrapping makes either end one press from the other.
+ * first. The menu lists run to fifteen rows at the top level and
+ * fourteen in a group, so the bottom rows were a long walk from the
+ * top and a dead end once reached; wrapping makes either end one
+ * press from the other.
  * Callers whose dialog has buttons under the list pass wrapDown = false,
  * so Down past the last row still reaches those buttons instead of
  * wrapping away from them; Up still wraps, since nothing sits above
