@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -98,6 +99,56 @@ class SettingsActivity : Activity() {
         if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 finish()
+            }
+            return true
+        }
+        // The menu lists taught number keys as direct picks, but this
+        // screen — five controls, no text field for digits to type
+        // into — left 1-5 dead, so reaching Apply meant walking the
+        // whole chain from the top. Here the numbers jump focus to a
+        // control in visual order instead of activating it: landing
+        // on Apply & restart by accident must not restart anything,
+        // Center is still the press that works the control. Dialogs
+        // opened from here have their own window and never see this.
+        if (event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_5) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val ids = intArrayOf(
+                    R.id.webview_manager_button,
+                    R.id.webview_optimize_switch,
+                    R.id.loading_progress_switch,
+                    R.id.check_update_button,
+                    R.id.apply_button,
+                )
+                // A disabled control (Check for updates mid-check)
+                // refuses focus and focus simply stays where it was.
+                findViewById<View>(ids[event.keyCode - KeyEvent.KEYCODE_1])
+                    ?.requestFocus()
+            }
+            return true
+        }
+        // A focused switch answers Left/Right directionally — Left
+        // off, Right on — the way the page highlight steps, instead
+        // of leaving the direction to whatever the widget does with
+        // a sideways press. Setting the state it already has is a
+        // no-op, so leaning on the key cannot flip it back.
+        val focused = currentFocus
+        if (focused is MaterialSwitch &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                focused.isChecked = event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+            }
+            return true
+        }
+        // Call is the voice toggle on the chat screen; here there is
+        // no voice to toggle, so answer with where voice lives
+        // instead of letting the press fall through unhandled.
+        if (event.keyCode == KeyEvent.KEYCODE_CALL) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                Toast.makeText(
+                    this, R.string.settings_voice_on_chat, Toast.LENGTH_LONG
+                ).show()
             }
             return true
         }
