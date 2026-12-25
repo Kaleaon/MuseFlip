@@ -9,17 +9,20 @@ import android.os.Message
 import android.util.Log
 import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -93,6 +96,38 @@ internal class WebClients(private val activity: MainActivity) {
             defaultValue: String,
             result: JsPromptResult,
         ) = showJsPrompt(activity, message, defaultValue, result)
+
+        override fun onJsBeforeUnload(
+            view: WebView,
+            url: String,
+            message: String,
+            result: JsResult,
+        ) = showJsBeforeUnload(activity, message, result)
+
+        override fun onGeolocationPermissionsShowPrompt(
+            origin: String?,
+            callback: GeolocationPermissions.Callback?,
+        ) {
+            // MuseFlip holds no location permission and does not
+            // share where the phone is. Answer no, remember the no
+            // for this origin so the page cannot ask on every
+            // load, and say so once instead of leaving a control
+            // that silently does nothing.
+            callback?.invoke(origin, false, true)
+            val host = try {
+                Uri.parse(origin).host
+            } catch (_: Exception) {
+                null
+            }
+            Toast.makeText(
+                activity,
+                activity.getString(
+                    R.string.location_unsupported,
+                    host ?: SiteConfig.HOME_HOST,
+                ),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
 
         override fun onShowFileChooser(
             webView: WebView,
@@ -249,6 +284,56 @@ internal class WebClients(private val activity: MainActivity) {
             Toast.makeText(
                 activity,
                 activity.getString(R.string.client_cert_unsupported, request.host),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse,
+        ) {
+            // A main-frame 4xx/5xx still renders whatever the
+            // server sent, which may be a bare error page with no
+            // keypad way forward and nothing saying the load
+            // failed. Name the host and code; the page stays on
+            // screen, since it may explain itself. Subresources
+            // stay quiet, like the certificate rule.
+            if (!request.isForMainFrame || errorResponse.statusCode < 400) return
+            val host = try {
+                request.url.host
+            } catch (_: Exception) {
+                null
+            }
+            Toast.makeText(
+                activity,
+                activity.getString(
+                    R.string.http_error_message,
+                    host ?: SiteConfig.HOME_HOST,
+                    errorResponse.statusCode,
+                ),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+
+        override fun onSafeBrowsingHit(
+            view: WebView,
+            request: WebResourceRequest,
+            threatType: Int,
+            callback: SafeBrowsingResponse,
+        ) {
+            // Safe Browsing is on (configureWebView), but with no
+            // handler the hit had no explained way back on a
+            // keypad. Always back to safety, never proceed, and
+            // say why the page vanished. A subresource hit is
+            // turned back quietly so it cannot claim the chat
+            // itself was blocked.
+            callback.backToSafety(true)
+            if (!request.isForMainFrame) return
+            activity.markPageLoading(view, false)
+            Toast.makeText(
+                activity,
+                R.string.safe_browsing_blocked,
                 Toast.LENGTH_LONG,
             ).show()
         }

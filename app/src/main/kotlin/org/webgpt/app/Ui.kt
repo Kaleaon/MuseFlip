@@ -120,6 +120,13 @@ internal fun AlertDialog.focusPositiveButton() {
     }
 }
 
+/** Same, for the safe button of a question whose positive button leaves or deletes. */
+internal fun AlertDialog.focusNegativeButton() {
+    getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
+        button.post { button.requestFocus() }
+    }
+}
+
 /**
  * RIGHT softkey is Back on this phone, but a dialog window only
  * answers the hardware Back key by itself: pressing the right
@@ -547,6 +554,38 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
     val dialog = builder.show().cancelOnRightSoftkey()
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
+    return true
+}
+
+/**
+ * A page's before-unload question ("something here is not saved").
+ * Neither chrome client answered it before, so the page's own
+ * warning never reached the keypad: leaving could drop a draft
+ * with no word, or the navigation could die silently. Confirm
+ * leaves, cancel stays, and focus starts on Stay here — the safe
+ * button — so a stray Center cannot throw the draft away. Back
+ * and the right softkey stay too, through the cancel path.
+ */
+internal fun showJsBeforeUnload(activity: Activity, message: String?, result: JsResult): Boolean {
+    if (activity.isFinishing || activity.isDestroyed) {
+        result.cancel()
+        return true
+    }
+    val text = message?.takeIf { it.isNotBlank() }
+        ?: activity.getString(R.string.before_unload_message)
+    val scroll = if (text.isLongDialogMessage()) {
+        scrollableDialogMessage(activity, text)
+    } else {
+        null
+    }
+    val builder = MaterialAlertDialogBuilder(activity)
+        .setTitle(R.string.before_unload_title)
+        .setPositiveButton(R.string.before_unload_leave) { _, _ -> result.confirm() }
+        .setNegativeButton(R.string.before_unload_stay) { _, _ -> result.cancel() }
+        .setOnCancelListener { result.cancel() }
+    if (scroll != null) builder.setView(scroll) else builder.setMessage(text)
+    val dialog = builder.show().cancelOnRightSoftkey()
+    if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusNegativeButton()
     return true
 }
 

@@ -10,17 +10,20 @@ import android.util.Log
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -395,6 +398,55 @@ internal class PopupManager(private val activity: MainActivity) {
                 }
             }
 
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse,
+            ) {
+                // Same rule as the main page: a main-frame error
+                // status names its host and code, the page stays
+                // up for Back, subresources stay quiet, and a
+                // torn-down popup says nothing.
+                if (!request.isForMainFrame || errorResponse.statusCode < 400) return
+                if (popup !in views) return
+                val host = try {
+                    request.url.host
+                } catch (_: Exception) {
+                    null
+                }
+                Toast.makeText(
+                    activity,
+                    activity.getString(
+                        R.string.http_error_message,
+                        host ?: SiteConfig.HOME_HOST,
+                        errorResponse.statusCode,
+                    ),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+
+            override fun onSafeBrowsingHit(
+                view: WebView,
+                request: WebResourceRequest,
+                threatType: Int,
+                callback: SafeBrowsingResponse,
+            ) {
+                // Same rule as the main page: back to safety,
+                // never proceed, and say why. The popup stays up
+                // so Back closes it and another sign-in option
+                // can be tried.
+                callback.backToSafety(true)
+                if (!request.isForMainFrame) return
+                activity.markPageLoading(popup, false)
+                if (popup in views) {
+                    Toast.makeText(
+                        activity,
+                        R.string.safe_browsing_blocked,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 activity.markPageLoading(view, false)
@@ -441,6 +493,37 @@ internal class PopupManager(private val activity: MainActivity) {
                 defaultValue: String,
                 result: JsPromptResult,
             ) = showJsPrompt(activity, message, defaultValue, result)
+
+            override fun onJsBeforeUnload(
+                view: WebView,
+                url: String,
+                message: String,
+                result: JsResult,
+            ) = showJsBeforeUnload(activity, message, result)
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?,
+            ) {
+                // Same rule as the main page: no location is
+                // shared, the no is remembered for the origin,
+                // and it is said once instead of silently.
+                callback?.invoke(origin, false, true)
+                if (popup !in views) return
+                val host = try {
+                    Uri.parse(origin).host
+                } catch (_: Exception) {
+                    null
+                }
+                Toast.makeText(
+                    activity,
+                    activity.getString(
+                        R.string.location_unsupported,
+                        host ?: SiteConfig.HOME_HOST,
+                    ),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
 
             override fun onShowFileChooser(
                 webView: WebView,
