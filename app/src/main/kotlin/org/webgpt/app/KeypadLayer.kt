@@ -452,6 +452,28 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Continue last reply: click the page's own continue control
+     * when a reply was cut off, so finishing it does not mean stepping
+     * the highlight back through the chat onto that button. The helper
+     * only clicks a control positively named as continuing the reply
+     * (a bare Continue counts only near the message box, where the
+     * cut-off reply sits); continue sign-in, checkout, reading and
+     * download controls must never fire from here. With no such
+     * control, the reply was not cut off and the menu says so instead
+     * of guessing.
+     */
+    private fun continueLastReply() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.continueLastReply();") { value ->
+            when (parseJsString(value)) {
+                "continuing" -> toast(activity.getString(R.string.keypad_continue_reply_started))
+                "disabled" -> toast(activity.getString(R.string.keypad_continue_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_continue_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -545,6 +567,10 @@ internal class KeypadLayer(
             // More actions keeps Share company: the overflow menu
             // behind the same row of small buttons back up the chat.
             R.string.keypad_menu_more_reply to { moreLastReply() },
+            // Continue last reply keeps More actions company: a reply
+            // cut off mid-thought puts its continue button back up
+            // the chat with the rest of that row.
+            R.string.keypad_menu_continue_reply to { continueLastReply() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -694,7 +720,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Forty-three rows, plus up to three that only appear while
+        // Fifty rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -2002,7 +2028,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.moreLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.continueLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3024,6 +3050,73 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'opening';
+                },
+                // Menu Continue last reply: click the page's own
+                // continue control for a reply that was cut off,
+                // without stepping the highlight back onto it. Only
+                // a control positively named as continuing the
+                // reply counts; a bare Continue counts only near
+                // the message box, where the cut-off reply sits.
+                // Continue sign-in, checkout, reading, watching and
+                // download controls never fire. Several replies can
+                // each carry a button: the one nearest the box
+                // (the latest reply) wins, and with no box the
+                // last one on the page does.
+                continueLastReply: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^(continue|resume) (to|with|as|sign|log|reading|watching|listening|playing|shopping|checkout|payment|download|upload|install|setup|tour|onboarding|conversation|chat)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^(continue|resume) ((the )?(response|reply|answer|message)|generating|writing)$/.test(label)) score = 40;
+                    else if (/^(continue|resume) ((the )?(response|reply|answer|message)|generating|writing)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^(continue|resume)( |$)/.test(label)) &&
+                        /(continue|resume)[-_]?(generating|response|reply|answer|message|writing)/.test(testid) &&
+                        !/(sign|log|checkout|payment|download|upload|reading|watching|listening|playing)/.test(testid)) score = 25;
+                    else if (/^(continue|resume)$/.test(label) && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'continuing';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
