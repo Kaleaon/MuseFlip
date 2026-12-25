@@ -81,10 +81,11 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/L/R/T are browser shortcuts and Ctrl+A/C/V/X/Z/Y the
-        // editing ones on a Bluetooth keyboard; the plain letters must
-        // still type, and Ctrl+Alt/Meta combos belong to the system or
-        // the page, not to this layer.
+        // Ctrl+F/L/R/T/D/H/J and Ctrl+plus/minus/0 are browser
+        // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
+        // Bluetooth keyboard; the plain keys must still type, and
+        // Ctrl+Alt/Meta combos belong to the system or the page, not
+        // to this layer.
         if (code in CTRL_SHORTCUT_KEYS &&
             (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
         ) {
@@ -153,6 +154,32 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_T -> {
                 if (event.repeatCount == 0) newChat()
+            }
+            // The rest of the browser chords, each the menu row
+            // without the menu and with its guards: Ctrl+D saves the
+            // page (or removes it, like the row), Ctrl+H lists page
+            // history, Ctrl+J opens downloads. Ctrl+plus/minus zoom
+            // the visible page like the menu rows — repeats count, so
+            // holding the chord keeps zooming — and Ctrl+0 puts the
+            // remembered text size back to normal, the one size this
+            // app keeps across restarts.
+            KeyEvent.KEYCODE_D -> {
+                if (event.repeatCount == 0) toggleSavedPage()
+            }
+            KeyEvent.KEYCODE_H -> {
+                if (event.repeatCount == 0) showHistory()
+            }
+            KeyEvent.KEYCODE_J -> {
+                if (event.repeatCount == 0) openDownloads()
+            }
+            KeyEvent.KEYCODE_EQUALS,
+            KeyEvent.KEYCODE_PLUS,
+            KeyEvent.KEYCODE_NUMPAD_ADD -> zoomPage(inward = true)
+            KeyEvent.KEYCODE_MINUS,
+            KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> zoomPage(inward = false)
+            KeyEvent.KEYCODE_0,
+            KeyEvent.KEYCODE_NUMPAD_0 -> {
+                if (event.repeatCount == 0) resetTextSize()
             }
             // Editing Ctrl shortcuts, the menu rows without the menu:
             // select all, copy, paste, cut, undo and redo (Ctrl+Y and
@@ -2320,6 +2347,16 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_D,
+            KeyEvent.KEYCODE_H,
+            KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_EQUALS,
+            KeyEvent.KEYCODE_PLUS,
+            KeyEvent.KEYCODE_NUMPAD_ADD,
+            KeyEvent.KEYCODE_MINUS,
+            KeyEvent.KEYCODE_NUMPAD_SUBTRACT,
+            KeyEvent.KEYCODE_0,
+            KeyEvent.KEYCODE_NUMPAD_0,
             KeyEvent.KEYCODE_A,
             KeyEvent.KEYCODE_C,
             KeyEvent.KEYCODE_V,
@@ -2328,12 +2365,22 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_Y,
         )
 
-        /** Letters borrowed only with Ctrl held (see handle). */
+        /** Keys borrowed only with Ctrl held (see handle). */
         val CTRL_SHORTCUT_KEYS = setOf(
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_D,
+            KeyEvent.KEYCODE_H,
+            KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_EQUALS,
+            KeyEvent.KEYCODE_PLUS,
+            KeyEvent.KEYCODE_NUMPAD_ADD,
+            KeyEvent.KEYCODE_MINUS,
+            KeyEvent.KEYCODE_NUMPAD_SUBTRACT,
+            KeyEvent.KEYCODE_0,
+            KeyEvent.KEYCODE_NUMPAD_0,
             KeyEvent.KEYCODE_A,
             KeyEvent.KEYCODE_C,
             KeyEvent.KEYCODE_V,
