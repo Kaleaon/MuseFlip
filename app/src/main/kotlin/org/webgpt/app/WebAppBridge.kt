@@ -121,10 +121,22 @@ internal class WebAppBridge(
         // and BlobTransfers locks internally and caps count, size and idle time. A 100 MB export
         // would otherwise post hundreds of tasks to the UI thread. Only the finished payload
         // crosses to the UI thread, where the host gate runs once, before anything is saved.
-        val payload = activity.downloads.blobTransfers.append(name, index, total, data) ?: return
-        val dataUrl = "data:${safeMime(mime)};base64,$payload"
-        val fileName = name.orEmpty()
-        activity.runOnUiThread { if (hostAllowed()) activity.downloads.handleBlobDownload(fileName, dataUrl) }
+        // A rejected transfer crosses too, so the user hears the download did not
+        // finish instead of waiting for a file that is never coming; the gate
+        // keeps a foreign page from raising that message.
+        when (val result = activity.downloads.blobTransfers.append(name, index, total, data)) {
+            is BlobTransfers.Result.Complete -> {
+                val dataUrl = "data:${safeMime(mime)};base64,${result.payload}"
+                val fileName = name.orEmpty()
+                activity.runOnUiThread {
+                    if (hostAllowed()) activity.downloads.handleBlobDownload(fileName, dataUrl)
+                }
+            }
+            BlobTransfers.Result.Rejected -> activity.runOnUiThread {
+                if (hostAllowed()) activity.downloads.handleBlobTransferRejected()
+            }
+            BlobTransfers.Result.Pending -> Unit
+        }
     }
 
     /** Result of the file-drop injection: clears the manual fallback or prompts the user. */

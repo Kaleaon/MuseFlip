@@ -11,13 +11,27 @@ import android.util.Log
  * of concurrent transfers, the size of one chunk, the total size of a transfer,
  * and an idle timeout that drops abandoned transfers.
  *
- * Chunks must arrive in order, starting at 0. The real sender is a synchronous
- * loop in the injected JavaScript, so anything else is a replay or a splice and
- * ends the transfer.
+ * Chunks must arrive in order, starting at 0, and every chunk must agree on
+ * how many pieces the transfer has: a count that changes mid-transfer would
+ * otherwise finish early and save a short file as if it were whole. The real
+ * sender is a synchronous loop in the injected JavaScript, so anything else
+ * is a replay or a splice and ends the transfer.
  */
 internal class BlobTransfers {
 
-    private class Transfer(var lastAtMs: Long) {
+    /** How one chunk landed. [Rejected] is reported to the user once. */
+    sealed interface Result {
+        /** Accepted, or a trailing piece of a transfer already given up on. */
+        object Pending : Result
+
+        /** The transfer is over and nothing was saved; say so, once. */
+        object Rejected : Result
+
+        /** The last piece arrived; [payload] is the whole base64 file. */
+        data class Complete(val payload: String) : Result
+    }
+
+    private class Transfer(var lastAtMs: Long, val expectedTotal: Int) {
         val buffer = StringBuilder()
         var received = 0
     }
@@ -26,10 +40,13 @@ internal class BlobTransfers {
     private val transfers = HashMap<String, Transfer>()
 
     /**
-     * Adds one chunk.
+     * Adds one chunk, without throwing on bad input.
      *
-     * @return the complete base64 payload once the last chunk has arrived, otherwise null.
-     *   Invalid or rejected chunks also return null and are dropped without throwing.
+     * [Result.Rejected] comes back exactly once per failed transfer: when a
+     * transfer already under way is dropped, or when its first chunk is
+     * refused. The sender's loop keeps sending the remaining pieces after a
+     * rejection, and those trailing pieces (no transfer, not chunk 0) answer
+     * [Result.Pending] so the user is told once, not once per piece.
      */
     fun append(
         name: String?,
@@ -37,43 +54,60 @@ internal class BlobTransfers {
         total: Int,
         data: String?,
         nowMs: Long = SystemClock.elapsedRealtime(),
-    ): String? {
-        if (name.isNullOrEmpty() || name.length > MAX_NAME_CHARS) return null
-        if (total < 1 || index < 0 || index >= total) return null
-        if (data == null || data.length > MAX_CHUNK_CHARS) return null
+    ): Result {
+        if (name.isNullOrEmpty() || name.length > MAX_NAME_CHARS) {
+            return if (index == 0) reject("bad name") else Result.Pending
+        }
 
         synchronized(lock) {
             transfers.values.removeAll { nowMs - it.lastAtMs > TRANSFER_IDLE_MS }
+            val existing = transfers[name]
 
-            var transfer = transfers[name]
-            if (transfer == null) {
-                if (index != 0) return null
-                if (transfers.size >= MAX_TRANSFERS) return reject("too many concurrent transfers")
-                transfer = Transfer(nowMs)
-                transfers[name] = transfer
-            } else if (index != transfer.received) {
-                transfers.remove(name)
-                return reject("out-of-order chunk")
+            val chunk = data
+            if (chunk == null || chunk.length > MAX_CHUNK_CHARS) {
+                if (existing != null) transfers.remove(name)
+                return if (existing != null || index == 0) {
+                    reject("bad chunk")
+                } else {
+                    Result.Pending
+                }
             }
 
-            if (transfer.buffer.length + data.length > MAX_B64_CHARS) {
+            val transfer: Transfer
+            if (existing == null) {
+                if (index != 0) return Result.Pending
+                if (total < 1) return reject("bad chunk count")
+                if (transfers.size >= MAX_TRANSFERS) {
+                    return reject("too many concurrent transfers")
+                }
+                transfer = Transfer(nowMs, total)
+                transfers[name] = transfer
+            } else {
+                if (total != existing.expectedTotal || index != existing.received) {
+                    transfers.remove(name)
+                    return reject("chunk does not fit the transfer")
+                }
+                transfer = existing
+            }
+
+            if (transfer.buffer.length + chunk.length > MAX_B64_CHARS) {
                 transfers.remove(name)
                 return reject("size cap reached")
             }
 
-            transfer.buffer.append(data)
+            transfer.buffer.append(chunk)
             transfer.received = index + 1
             transfer.lastAtMs = nowMs
-            if (index != total - 1) return null
+            if (index != transfer.expectedTotal - 1) return Result.Pending
 
             transfers.remove(name)
-            return transfer.buffer.toString()
+            return Result.Complete(transfer.buffer.toString())
         }
     }
 
-    private fun reject(reason: String): String? {
+    private fun reject(reason: String): Result {
         if (BuildConfig.EXPERIMENTAL) Log.d(TAG, "blob transfer dropped: $reason")
-        return null
+        return Result.Rejected
     }
 
     private companion object {

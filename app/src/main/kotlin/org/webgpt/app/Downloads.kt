@@ -179,6 +179,15 @@ internal class Downloads(private val activity: MainActivity) {
     }
 
     /**
+     * A file arriving in pieces was dropped whole — a piece did not fit, the
+     * size cap was reached, or too many were already under way — so nothing
+     * was saved. Said once per failed transfer, never per piece.
+     */
+    fun handleBlobTransferRejected() {
+        toast(activity.getString(R.string.download_blob_rejected), long = true)
+    }
+
+    /**
      * Saves a payload that arrived as a data URL ("data:mime;base64,...") with a
      * suggested [name]. The extension is corrected from the payload's real MIME
      * type, since exports such as PDF, Word and Markdown often come without one.
