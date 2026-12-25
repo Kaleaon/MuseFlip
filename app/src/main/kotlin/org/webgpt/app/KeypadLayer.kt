@@ -333,6 +333,27 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Copy last reply: click the page's own copy control for the
+     * latest reply, so carrying it elsewhere does not mean stepping
+     * the highlight back through the chat onto a small copy button —
+     * and Copy highlighted only ever takes a label, never the reply
+     * text. The helper only clicks a control positively named as
+     * copying the reply (a bare Copy counts only near the message
+     * box, where the latest reply sits); copy-code, copy-link and
+     * copy-email controls must never fire from here.
+     */
+    private fun copyLastReply() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.copyLastReply();") { value ->
+            when (parseJsString(value)) {
+                "copied" -> toast(activity.getString(R.string.keypad_copy_reply_done))
+                "disabled" -> toast(activity.getString(R.string.keypad_copy_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_copy_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -407,6 +428,10 @@ internal class KeypadLayer(
             // message just sent is the other small button back up the
             // chat, and it is just as far past the text.
             R.string.keypad_menu_edit_last to { editLastMessage() },
+            // Copy last reply keeps Edit company: taking the reply
+            // somewhere else is the other small button back up the
+            // chat, and Copy highlighted cannot reach the text.
+            R.string.keypad_menu_copy_reply to { copyLastReply() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1864,7 +1889,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.editLastMessage) return;
+              if (window.__flipgpt && window.__flipgpt.copyLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2519,6 +2544,71 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'editing';
+                },
+                // Menu Copy last reply: copy the latest reply without
+                // stepping the highlight back onto its copy button.
+                // Only a control positively named as copying the reply
+                // counts; a bare Copy (or Copy to clipboard) counts
+                // only near the message box, where the latest reply
+                // sits. Copy-code/link/url/email/token controls never
+                // fire. Several replies can each carry a button: the
+                // one nearest the box (the latest reply) wins, and
+                // with no box the last one on the page does.
+                copyLastReply: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^copy (code|link|url|address|email|password|token|key|image|photo|id)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^copy (the )?(response|reply|answer|message)$/.test(label)) score = 40;
+                    else if (/^copy (the )?(response|reply|answer|message)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^copy( |$)/.test(label)) &&
+                        /(^|[-_])copy[-_]?(response|reply|answer|message)($|[-_])|(response|reply|answer|message)[-_]copy/.test(testid) &&
+                        !/copy[-_]?(code|link|url|address|email|password|token|key|image|photo)/.test(testid)) score = 25;
+                    else if ((label === 'copy' || label === 'copy to clipboard') && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'copied';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
