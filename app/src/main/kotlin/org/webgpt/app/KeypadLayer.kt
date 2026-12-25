@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.print.PrintManager
 import android.text.InputType
@@ -72,6 +73,17 @@ internal class KeypadLayer(
     /** @return true if the key was consumed. */
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
+        // Side volume keys scroll the page (a flip phone's easiest
+        // long-read keys, and D-pad Up/Down are busy stepping the
+        // highlight's neighbours in some layouts) — but only while
+        // nothing is sounding. The moment voice or read-aloud plays,
+        // they are volume keys again, handed back untouched; dialogs
+        // and Settings are separate windows and never reach here.
+        if ((code == KeyEvent.KEYCODE_VOLUME_UP ||
+                code == KeyEvent.KEYCODE_VOLUME_DOWN) && audioPlaying()
+        ) {
+            return false
+        }
         if (code == KeyEvent.KEYCODE_POUND || code == KeyEvent.KEYCODE_STAR) {
             // Only borrow #/* while find highlights are up on the page the
             // user is looking at. A popup opening over the searched page,
@@ -127,6 +139,13 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_DPAD_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
             KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            // Volume keys scroll like D-pad Up/Down while nothing is
+            // playing (see the guard in handle); repeats count, so
+            // holding one keeps scrolling, and they scroll while
+            // typing too — reading back over a long chat mid-draft
+            // should not mean leaving the message box first.
+            KeyEvent.KEYCODE_VOLUME_UP -> eval("scrollPage(-1)")
+            KeyEvent.KEYCODE_VOLUME_DOWN -> eval("scrollPage(1)")
             // Plain Left/Right step the highlight (caret while typing);
             // Alt+Left/Right are history Back/Forward on the visible
             // page, explicit chords like Ctrl+R, so they act while
@@ -292,6 +311,21 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) unlessEditing(event) { findView?.findNext(false) }
         }
         return true
+    }
+
+    /**
+     * True while sound is actually playing (read-aloud, media) or a
+     * voice session holds the audio mode, so the volume keys stay
+     * volume keys then. Any failure answers true: losing scroll is
+     * a nuisance, losing volume control mid-voice is worse.
+     */
+    private fun audioPlaying(): Boolean = try {
+        val audio = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audio == null || audio.isMusicActive ||
+            audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
+            audio.mode == AudioManager.MODE_IN_CALL
+    } catch (t: Throwable) {
+        true
     }
 
     /** The WebView the user is looking at: top popup if one is up, else main. */
@@ -2452,6 +2486,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_CALL,
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_CENTER,
