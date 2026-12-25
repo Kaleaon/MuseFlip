@@ -2028,7 +2028,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.continueLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.longChatStepping) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2084,8 +2084,8 @@ internal class KeypadLayer(
                   '[role="switch"],[role="checkbox"],[role="radio"],' +
                   '[role="menuitem"],[role="tab"],[role="link"],[tabindex]';
                 var all = document.querySelectorAll(sel);
-                var out = [];
-                for (var i = 0; i < all.length && out.length < 300; i++) {
+                var cands = [];
+                for (var i = 0; i < all.length; i++) {
                   var el = all[i];
                   if (el.disabled) continue;
                   if ((el.type || '').toLowerCase() === 'hidden') continue;
@@ -2094,17 +2094,6 @@ internal class KeypadLayer(
                   if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') continue;
                   if (el.closest && el.closest('[aria-hidden="true"]')) continue;
                   if (!visible(el)) continue;
-                  // One stop per control: skip elements nested inside an
-                  // already-kept one (a span in a button, the input inside
-                  // its label). Images stay even inside links, so Center
-                  // can still offer share/save on them.
-                  var nested = false;
-                  if ((el.tagName || '').toLowerCase() !== 'img') {
-                    for (var k = 0; k < out.length; k++) {
-                      if (out[k].contains && out[k].contains(el)) { nested = true; break; }
-                    }
-                  }
-                  if (nested) continue;
                   // Images are highlightable so Center can open share/save,
                   // but skip icons/avatars too small to be the point.
                   if ((el.tagName || '').toLowerCase() === 'img') {
@@ -2112,7 +2101,32 @@ internal class KeypadLayer(
                     if (ir.width < 48 || ir.height < 48) continue;
                     if (!el.currentSrc && !el.src) continue;
                   }
-                  out.push(el);
+                  cands.push(el);
+                }
+                // Cap the walk at 300 stops so a huge page stays
+                // steppable, but keep BOTH ends: a long chat puts the
+                // composer and the latest reply controls last in the
+                // page, and a first-300 cap made exactly those
+                // unreachable by D-pad. The head keeps the page's own
+                // navigation; the tail, where the conversation now is,
+                // gets the larger share.
+                if (cands.length > 300) {
+                  cands = cands.slice(0, 75).concat(cands.slice(-225));
+                }
+                var out = [];
+                for (var j = 0; j < cands.length; j++) {
+                  var cand = cands[j];
+                  // One stop per control: skip elements nested inside an
+                  // already-kept one (a span in a button, the input inside
+                  // its label). Images stay even inside links, so Center
+                  // can still offer share/save on them.
+                  var nested = false;
+                  if ((cand.tagName || '').toLowerCase() !== 'img') {
+                    for (var k = 0; k < out.length; k++) {
+                      if (out[k].contains && out[k].contains(cand)) { nested = true; break; }
+                    }
+                  }
+                  if (!nested) out.push(cand);
                 }
                 return out;
               }
@@ -2224,6 +2238,7 @@ internal class KeypadLayer(
                 return cands;
               }
               window.__flipgpt = {
+                longChatStepping: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
