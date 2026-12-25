@@ -225,6 +225,30 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Send message: click the page's own send control for the draft
+     * in the message box. The helper refuses an empty draft, a disabled
+     * send control, and any button it cannot positively name as send —
+     * a wrong guess here could fire some other action with the draft.
+     */
+    private fun sendMessage() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.sendMessage();") { value ->
+            when (parseJsString(value)) {
+                "sent" -> {
+                    // The reply is what comes next; drop the keyboard so
+                    // it is not covering the chat while it arrives.
+                    hideKeyboard()
+                    toast(activity.getString(R.string.keypad_send_sending))
+                }
+                "empty" -> toast(activity.getString(R.string.keypad_send_empty))
+                "disabled" -> toast(activity.getString(R.string.keypad_send_disabled))
+                "nobtn" -> toast(activity.getString(R.string.keypad_send_none))
+                else -> toast(activity.getString(R.string.keypad_no_composer))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -253,6 +277,11 @@ internal class KeypadLayer(
         // are rare, close the list instead of splitting the page actions.
         val entries = mutableListOf<Pair<Int, () -> Unit>>(
             R.string.keypad_menu_composer to { focusComposer() },
+            // Sending otherwise means leaving the box and stepping the
+            // highlight onto the page's own send button, wherever it
+            // sits. Row 2 sends the draft directly; it takes Find in
+            // page's old numbered slot, Find being the occasional one.
+            R.string.keypad_menu_send to { sendMessage() },
             R.string.keypad_menu_voice to { toggleVoice() },
             // New chat navigates the main page; while a popup (sign-in) is
             // up that page is hidden, so say so instead of navigating
@@ -288,8 +317,8 @@ internal class KeypadLayer(
         entries += listOf<Pair<Int, () -> Unit>>(
             // Select-all is the third long-press staple (with Copy and
             // Paste above), but it is occasional, so it sits just past
-            // the numbered nine instead of pushing Find out of them.
-            // Cut keeps it company there for the same reason.
+            // Find in page, itself just past the numbered nine since
+            // Send message took a numbered slot. Cut keeps it company.
             R.string.keypad_menu_select_all to { selectAllText() },
             R.string.keypad_menu_cut to { cutText() },
             // No Ctrl+Z on a keypad either: undo/redo the last edit in
@@ -426,7 +455,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-eight rows, plus up to three that only appear while
+        // Thirty-nine rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1734,7 +1763,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.highlightedLink) return;
+              if (window.__flipgpt && window.__flipgpt.sendMessage) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2066,6 +2095,74 @@ internal class KeypadLayer(
                   if (!el) return false;
                   realFocus(el);
                   return true;
+                },
+                // Menu Send message: send the draft without stepping the
+                // highlight onto the page's send button. Only a control
+                // positively named as send counts — "send feedback" or
+                // "send code" elsewhere on the page must never fire with
+                // the draft — and an empty box sends nothing. A matched
+                // but disabled control (attachment still uploading, say)
+                // is reported, not clicked around.
+                sendMessage: function () {
+                  var box = composer();
+                  if (!box) return 'none';
+                  var btag = (box.tagName || '').toLowerCase();
+                  var draft = (btag === 'textarea' || btag === 'input')
+                    ? (box.value || '')
+                    : (box.innerText || box.textContent || '');
+                  if (!draft.replace(/[\u200b\ufeff]/g, '').trim()) return 'empty';
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var br = box.getBoundingClientRect();
+                  var bcx = (br.left || 0) + br.width / 2;
+                  var bcy = (br.top || 0) + br.height / 2;
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var score = 0;
+                    if (label === 'send message') score = 40;
+                    else if (/^send message( |$)/.test(label)) score = 35;
+                    else if (label === 'send') score = 30;
+                    else if (/^send now( |$)/.test(label)) score = 20;
+                    else if ((!label || /^send( |$)/.test(label)) &&
+                        /(^|[-_])send($|[-_])|send[-_]?(button|message)/
+                          .test(testid)) score = 25;
+                    else if ((el.type || '').toLowerCase() === 'submit' &&
+                        el.form && box.closest &&
+                        box.closest('form') === el.form) score = 15;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = dx * dx + dy * dy;
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'sent';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
