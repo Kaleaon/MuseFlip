@@ -81,9 +81,10 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/L/R/T are browser shortcuts on a Bluetooth keyboard;
-        // the plain letters must still type, and Ctrl+Alt/Meta combos
-        // belong to the system or the page, not to this layer.
+        // Ctrl+F/L/R/T are browser shortcuts and Ctrl+A/C/V/X/Z/Y the
+        // editing ones on a Bluetooth keyboard; the plain letters must
+        // still type, and Ctrl+Alt/Meta combos belong to the system or
+        // the page, not to this layer.
         if (code in CTRL_SHORTCUT_KEYS &&
             (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
         ) {
@@ -152,6 +153,33 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_T -> {
                 if (event.repeatCount == 0) newChat()
+            }
+            // Editing Ctrl shortcuts, the menu rows without the menu:
+            // select all, copy, paste, cut, undo and redo (Ctrl+Y and
+            // Ctrl+Shift+Z both redo, as keyboards differ). They run
+            // the same functions as the menu, so the guards travel
+            // with them — cut and undo still act only on the box being
+            // typed in or highlighted, and a password is never cut.
+            // The Schok keypad has no Ctrl key; this is for Bluetooth
+            // keyboards, where the WebView alone does not reliably
+            // answer these chords.
+            KeyEvent.KEYCODE_A -> {
+                if (event.repeatCount == 0) selectAllText()
+            }
+            KeyEvent.KEYCODE_C -> {
+                if (event.repeatCount == 0) copyHighlighted()
+            }
+            KeyEvent.KEYCODE_V -> {
+                if (event.repeatCount == 0) pasteFromClipboard()
+            }
+            KeyEvent.KEYCODE_X -> {
+                if (event.repeatCount == 0) cutText()
+            }
+            KeyEvent.KEYCODE_Z -> {
+                if (event.repeatCount == 0) editHistory(redo = event.isShiftPressed)
+            }
+            KeyEvent.KEYCODE_Y -> {
+                if (event.repeatCount == 0) editHistory(redo = true)
             }
             // Escape mirrors the right softkey exactly: close a popup,
             // leave the message box while typing, else go back.
@@ -2292,6 +2320,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_A,
+            KeyEvent.KEYCODE_C,
+            KeyEvent.KEYCODE_V,
+            KeyEvent.KEYCODE_X,
+            KeyEvent.KEYCODE_Z,
+            KeyEvent.KEYCODE_Y,
         )
 
         /** Letters borrowed only with Ctrl held (see handle). */
@@ -2300,6 +2334,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_A,
+            KeyEvent.KEYCODE_C,
+            KeyEvent.KEYCODE_V,
+            KeyEvent.KEYCODE_X,
+            KeyEvent.KEYCODE_Z,
+            KeyEvent.KEYCODE_Y,
         )
 
         /**
