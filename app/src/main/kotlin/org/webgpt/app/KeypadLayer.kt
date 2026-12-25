@@ -2060,7 +2060,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpMessage) return;
+              if (window.__flipgpt && window.__flipgpt.revealHighlight) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2078,7 +2078,16 @@ internal class KeypadLayer(
                      focus (typing) removes keypad mode, so the composer's
                      own ring/caret is then the only indicator. */
                   'html.flipgpt-keypad-mode *:focus{outline:none !important;' +
-                  'box-shadow:none !important;}';
+                  'box-shadow:none !important;}' +
+                  /* Hover-only controls (a reply action bar at opacity 0
+                     until the mouse arrives) would take the orange
+                     outline invisibly: opacity hides the outline too,
+                     and on an ancestor it hides the whole subtree.
+                     The highlighted element and its ancestors are forced
+                     opaque while highlighted, so the one indicator is
+                     actually seen; the classes come off when it moves. */
+                  '.flipgpt-key-focus,.flipgpt-key-reveal{' +
+                  'opacity:1 !important;}';
                 (document.head || document.documentElement).appendChild(s);
               }
               function visible(el) {
@@ -2086,7 +2095,15 @@ internal class KeypadLayer(
                 var r = el.getBoundingClientRect();
                 if (r.width < 4 || r.height < 4) return false;
                 var st = window.getComputedStyle(el);
-                return st.display !== 'none' && st.visibility !== 'hidden';
+                // pointer-events:none marks a closed overlay's controls
+                // (and other non-interactive decoration): stepping onto
+                // one highlights something Center cannot really press.
+                // Opacity is NOT excluded here: hover-only bars sit at
+                // opacity 0 and are exactly what the keypad must reach;
+                // mark() forces them opaque while highlighted instead.
+                return st.display !== 'none' &&
+                  st.visibility !== 'hidden' &&
+                  st.pointerEvents !== 'none';
               }
               function isEditable(el) {
                 if (!el) return false;
@@ -2162,6 +2179,12 @@ internal class KeypadLayer(
                 }
                 return out;
               }
+              function clearReveal() {
+                var old = document.querySelectorAll('.flipgpt-key-reveal');
+                for (var i = 0; i < old.length; i++) {
+                  old[i].classList.remove('flipgpt-key-reveal');
+                }
+              }
               function mark(el) {
                 ensureStyle();
                 // Orange owns the indicator: drop any real DOM focus (the
@@ -2179,9 +2202,19 @@ internal class KeypadLayer(
                   if (old[i] !== el) old[i].classList.remove('flipgpt-key-focus');
                 }
                 cursor = el;
+                clearReveal();
                 if (el) {
                   document.documentElement.classList.add('flipgpt-keypad-mode');
                   el.classList.add('flipgpt-key-focus');
+                  // Reveal hover-only ancestors (see ensureStyle): an
+                  // opacity-0 action bar would otherwise swallow the
+                  // highlight whole. Stops below body/html.
+                  var anc = el.parentElement;
+                  while (anc && anc !== document.body &&
+                      anc !== document.documentElement) {
+                    anc.classList.add('flipgpt-key-reveal');
+                    anc = anc.parentElement;
+                  }
                   try { el.scrollIntoView({block: 'center', inline: 'nearest'}); } catch (e) {}
                 } else {
                   document.documentElement.classList.remove('flipgpt-keypad-mode');
@@ -2195,6 +2228,7 @@ internal class KeypadLayer(
                 for (var i = 0; i < old.length; i++) {
                   old[i].classList.remove('flipgpt-key-focus');
                 }
+                clearReveal();
                 cursor = null;
                 document.documentElement.classList.remove('flipgpt-keypad-mode');
               }
@@ -2270,7 +2304,7 @@ internal class KeypadLayer(
                 return cands;
               }
               window.__flipgpt = {
-                jumpMessage: true,
+                revealHighlight: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
