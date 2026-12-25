@@ -312,6 +312,27 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Edit last message: click the page's own edit control for the
+     * most recent message sent, so fixing a typo does not mean stepping
+     * the highlight back through the chat onto a small pencil button.
+     * The helper only clicks a control positively named as editing the
+     * message (a bare Edit counts only near the message box, where the
+     * latest sent message sits); edit-profile, edit-settings and
+     * edit-name controls must never fire from here. What opens next is
+     * the page's own edit box, driven with the D-pad either way.
+     */
+    private fun editLastMessage() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.editLastMessage();") { value ->
+            when (parseJsString(value)) {
+                "editing" -> toast(activity.getString(R.string.keypad_edit_opening))
+                "disabled" -> toast(activity.getString(R.string.keypad_edit_disabled))
+                else -> toast(activity.getString(R.string.keypad_edit_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -382,6 +403,10 @@ internal class KeypadLayer(
             // reply, redoing it instead of halting it, and its button
             // is just as small and just as far past the text.
             R.string.keypad_menu_regenerate to { regenerateResponse() },
+            // Edit last message keeps Regenerate company: fixing the
+            // message just sent is the other small button back up the
+            // chat, and it is just as far past the text.
+            R.string.keypad_menu_edit_last to { editLastMessage() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -531,7 +556,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Forty-two rows, plus up to three that only appear while
+        // Forty-three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1839,7 +1864,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.regenerateResponse) return;
+              if (window.__flipgpt && window.__flipgpt.editLastMessage) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2430,6 +2455,70 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'started';
+                },
+                // Menu Edit last message: open the latest sent message
+                // for editing without stepping the highlight back onto
+                // its edit button. Only a control positively named as
+                // editing the message counts; a bare Edit counts only
+                // near the message box, where the latest sent message
+                // sits. Edit-profile/settings/name/photo controls never
+                // fire. Several messages can each carry a button: the
+                // one nearest the box (the latest message) wins, and
+                // with no box the last one on the page does.
+                editLastMessage: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^edit (profile|settings|name|title|photo|image|password|account|details|preferences|in)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^edit (your )?(message|prompt)$/.test(label)) score = 40;
+                    else if (/^edit (your )?(message|prompt)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^edit( |$)/.test(label)) &&
+                        /(^|[-_])edit[-_]?(message|prompt)($|[-_])|(message|prompt)[-_]edit/.test(testid)) score = 25;
+                    else if (label === 'edit' && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'editing';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
