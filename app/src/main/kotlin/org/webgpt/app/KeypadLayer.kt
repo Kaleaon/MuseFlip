@@ -354,6 +354,29 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Read last reply aloud: click the page's own read-aloud
+     * control for the latest reply, so hearing it on a small screen
+     * does not mean stepping the highlight back through the chat onto
+     * a small speaker button. The helper only clicks a control
+     * positively named as reading the reply aloud (a bare Listen
+     * counts only near the message box, where the latest reply sits);
+     * voice-input, read-more, listen-to-music and play-video controls
+     * must never fire from here. If that control has turned into
+     * Stop/Pause reading, clicking it stops the reading instead.
+     */
+    private fun readLastReply() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.readLastReply();") { value ->
+            when (parseJsString(value)) {
+                "reading" -> toast(activity.getString(R.string.keypad_read_reply_started))
+                "stopped" -> toast(activity.getString(R.string.keypad_read_reply_stopped))
+                "disabled" -> toast(activity.getString(R.string.keypad_read_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_read_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -432,6 +455,10 @@ internal class KeypadLayer(
             // somewhere else is the other small button back up the
             // chat, and Copy highlighted cannot reach the text.
             R.string.keypad_menu_copy_reply to { copyLastReply() },
+            // Read last reply aloud keeps Copy company: hearing the
+            // reply is the other small button back up the chat, and
+            // on this screen listening can beat reading.
+            R.string.keypad_menu_read_reply to { readLastReply() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1889,7 +1916,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.copyLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.readLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2609,6 +2636,77 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'copied';
+                },
+                // Menu Read last reply aloud: hear the latest reply
+                // without stepping the highlight back onto its speaker
+                // button. Only a control positively named as reading
+                // the reply aloud counts; a bare Listen counts only
+                // near the message box, where the latest reply sits.
+                // Voice-input, read-more, listen-to-music and
+                // play-video controls never fire. A Stop/Pause reading
+                // control is that same button toggled, so it stops
+                // the reading. Several replies can each carry a
+                // button: the one nearest the box (the latest reply)
+                // wins, and with no box the last one on the page does.
+                readLastReply: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var bestStop = false;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^(read (more|notification|notifications|email)|listen to (music|podcast|radio)|play (video|music|game|song)|voice|dictate|dictation|start voice|use voice)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    var stop = false;
+                    if (/^(stop|pause) (reading|read aloud|listening)$/.test(label)) { score = 40; stop = true; }
+                    else if (/^(read aloud|read (the )?(response|reply|answer|message)( aloud)?|listen to (the )?(response|reply|answer|message)|play (the )?(response|reply|answer|message)( audio)?|text to speech)$/.test(label)) score = 40;
+                    else if (/^(read aloud|read (the )?(response|reply|answer|message)( aloud)?|listen to (the )?(response|reply|answer|message)|play (the )?(response|reply|answer|message)( audio)?)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^(read|listen|play)( |$)/.test(label)) &&
+                        /(^|[-_])(read[-_]?aloud|listen|tts)($|[-_])|(read|listen|play)[-_]?(response|reply|answer|message)|text[-_]?to[-_]?speech/.test(testid) &&
+                        !/(voice|dictat|music|podcast|video|notification)/.test(testid)) score = 25;
+                    else if (label === 'listen' && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                      bestStop = stop;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return bestStop ? 'stopped' : 'reading';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
