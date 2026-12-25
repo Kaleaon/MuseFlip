@@ -1628,9 +1628,14 @@ internal class KeypadLayer(
                     )
                 )
             }
-            .setNegativeButton(android.R.string.ok, null)
+            .setNegativeButton(R.string.keypad_address_ok, null)
             .show()
-            .cancelOnRightSoftkey()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            .buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            )
         body.post { body.requestFocus() }
     }
 
@@ -1904,7 +1909,7 @@ internal class KeypadLayer(
             .setPositiveButton(R.string.keypad_link_share) { _, _ ->
                 activity.shareText(label.takeIf { it.isNotEmpty() }, url)
             }
-            .setNeutralButton(R.string.keypad_menu_browser) { _, _ ->
+            .setNeutralButton(R.string.keypad_link_browser) { _, _ ->
                 activity.openInBrowser(url)
             }
             .setNegativeButton(R.string.keypad_link_copy) { _, _ ->
@@ -1916,7 +1921,14 @@ internal class KeypadLayer(
                 )
             }
             .show()
-            .cancelOnRightSoftkey()
+            // 1 shares, 2 opens in the browser and 3 copies,
+            // matching the numbers in the button labels; right
+            // softkey still cancels, doing none of them.
+            .buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEUTRAL,
+                DialogInterface.BUTTON_NEGATIVE,
+            )
         body.post { body.requestFocus() }
     }
 

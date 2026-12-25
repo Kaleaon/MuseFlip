@@ -102,6 +102,50 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
 }
 
 /**
+ * Number keys for a dialog whose only controls are its buttons:
+ * [buttons] are DialogInterface button ids in number order, so the
+ * first answers 1, the second 2, and so on, matching the numbers
+ * in their labels — the same habit the menu lists, Settings, the
+ * WebView manager and the image dialog already teach. Focus starts
+ * on the scrollable body in these dialogs, so without this every
+ * action meant reading to the end, Down to the buttons, then
+ * Left/Right to the right one. Pressing the number clicks that
+ * button, running exactly its own listener and dismissal. The
+ * right softkey still cancels, as cancelOnRightSoftkey did; one
+ * combined listener, since a second setOnKeyListener would
+ * replace the first.
+ *
+ * Only for dialogs with no text field — there the number keys
+ * must type — and never for a destructive question (clear,
+ * sign out): those start focus on the safe button on purpose,
+ * and a one-press number would walk straight past that.
+ */
+internal fun AlertDialog.buttonsByNumber(vararg buttons: Int): AlertDialog {
+    setOnKeyListener { _, keyCode, event ->
+        val index = keyCode - KeyEvent.KEYCODE_1
+        when {
+            event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
+                false
+            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                cancel()
+                true
+            }
+            index in buttons.indices -> {
+                val button = getButton(buttons[index])
+                if (button != null && button.isEnabled) {
+                    button.performClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
+    }
+    return this
+}
+
+/**
  * Long dialog text (keypad help, welcome) as a D-pad-scrollable view.
  * A plain setMessage body on a 480x800 keypad phone leaves the overflow
  * unreachable: focus sits on the OK button and there is no touch drag.
