@@ -270,6 +270,27 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Stop response: click the page's own stop control while a
+     * reply is being written, so halting it does not mean stepping the
+     * highlight through the streaming text onto a small square button.
+     * The helper only clicks a control positively named as stopping
+     * the reply (a bare Stop counts only right beside the message
+     * box); stop-recording, stop-voice and stop-loading controls must
+     * never fire from here. With no such control, nothing is being
+     * written and the menu says so instead of guessing.
+     */
+    private fun stopResponse() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.stopResponse();") { value ->
+            when (parseJsString(value)) {
+                "stopped" -> toast(activity.getString(R.string.keypad_stop_stopping))
+                "disabled" -> toast(activity.getString(R.string.keypad_stop_disabled))
+                else -> toast(activity.getString(R.string.keypad_stop_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -331,6 +352,11 @@ internal class KeypadLayer(
             // the page's attach button is a small icon the highlight
             // otherwise has to hunt for before a file can be added.
             R.string.keypad_menu_attach to { attachFile() },
+            // Stop response keeps Attach company just past the numbered
+            // nine: while a reply streams in, its stop button is a small
+            // square somewhere past the text, and stepping the highlight
+            // onto it mid-stream is the slowest way to say enough.
+            R.string.keypad_menu_stop_response to { stopResponse() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -480,7 +506,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Forty rows, plus up to three that only appear while
+        // Forty-one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1788,7 +1814,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.attachFile) return;
+              if (window.__flipgpt && window.__flipgpt.stopResponse) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2251,6 +2277,69 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'opened';
+                },
+                // Menu Stop response: halt a reply being written without
+                // stepping the highlight onto its stop button. Only a
+                // control positively named as stopping the reply counts;
+                // a bare Stop counts only right beside the message box,
+                // where that is what it means, and stop-recording,
+                // stop-voice and stop-loading controls never fire. No
+                // composer is required: the stop control can outlive the
+                // box on some layouts, and a strong label stands alone.
+                stopResponse: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^stop (recording|voice|call|loading|listening|sharing|dictation|screen)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : 0;
+                    var score = 0;
+                    if (/^stop (generating|generation|response|reply|answering)$/.test(label)) score = 40;
+                    else if (/^stop (generating|generation|response|reply|answering)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^stop( |$)/.test(label)) &&
+                        /(^|[-_])stop($|[-_])|stop[-_]?(generating|generation|response|reply|button)/.test(testid) &&
+                        !/stop[-_]?(recording|voice|call|loading|listening)/.test(testid)) score = 25;
+                    else if (label === 'stop' && box && dist < 260 * 260) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'stopped';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
