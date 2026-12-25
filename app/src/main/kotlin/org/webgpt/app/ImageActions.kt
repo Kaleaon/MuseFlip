@@ -71,8 +71,10 @@ internal class ImageActions(private val activity: MainActivity) {
             toast(activity.getString(R.string.image_downloading))
             downloadImage(imageUrl)
         }
-        view.findViewById<View>(R.id.action_share)?.setOnClickListener { share() }
-        view.findViewById<View>(R.id.action_download)?.setOnClickListener { download() }
+        val shareButton = view.findViewById<View>(R.id.action_share)
+        val downloadButton = view.findViewById<View>(R.id.action_download)
+        shareButton?.setOnClickListener { share() }
+        downloadButton?.setOnClickListener { download() }
         dialog.show()
         // One combined key listener (a second setOnKeyListener would
         // replace the first): 1 shares and 2 saves, matching the
@@ -80,8 +82,16 @@ internal class ImageActions(private val activity: MainActivity) {
         // and the WebView manager answer, so neither action needs
         // a D-pad walk from the other; right softkey and Escape
         // still cancel, exactly as cancelOnRightSoftkey did here.
+        // The side volume keys walk Share/Save like D-pad Up/Down
+        // (volumeFocusStep, repeats counting, the layout's explicit
+        // nextFocus chain honoured) — this dialog's own listener was
+        // the last native window where they still adjusted a volume
+        // nothing was using. Sounding voice/read-aloud keeps them
+        // volume keys, inside volumeFocusStep, as everywhere else.
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+            if (volumeFocusStep(dialog.currentFocus, shareButton, keyCode, event)) {
+                true
+            } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
             } else when (keyCode) {
                 KeyEvent.KEYCODE_1 -> { share(); true }
@@ -92,7 +102,7 @@ internal class ImageActions(private val activity: MainActivity) {
             }
         }
         // Keypad: land focus on the first action so Center works at once.
-        view.findViewById<View>(R.id.action_share)?.requestFocus()
+        shareButton?.requestFocus()
     }
 
     // ---- share ----------------------------------------------------------------------------

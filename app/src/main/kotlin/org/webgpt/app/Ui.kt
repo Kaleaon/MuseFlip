@@ -48,7 +48,8 @@ internal fun Context.audioPlaying(): Boolean = try {
 
 /**
  * Side volume keys as D-pad Up/Down for the native windows the page
- * layer never sees — Settings, the WebView manager, button dialogs.
+ * layer never sees — Settings, the WebView manager, button and
+ * image dialogs.
  * They already scroll the page, walk list rows and read long dialog
  * text; in these windows they still adjusted a volume nothing was
  * using, one screen after the habit was taught. Here they move
