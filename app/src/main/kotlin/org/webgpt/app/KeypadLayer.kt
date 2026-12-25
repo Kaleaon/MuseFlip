@@ -430,6 +430,28 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu More actions for last reply: open the page's own overflow
+     * menu for the latest reply, so whatever lives behind its small
+     * three-dot button does not mean stepping the highlight back
+     * through the chat onto it. The helper only clicks a control
+     * positively named as the reply's actions/options (a bare More
+     * actions/options counts only near the message box, where the
+     * latest reply sits); chat, conversation, profile and account
+     * overflow menus, and Show more / Read more expanders, must
+     * never fire from here.
+     */
+    private fun moreLastReply() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.moreLastReply();") { value ->
+            when (parseJsString(value)) {
+                "opening" -> toast(activity.getString(R.string.keypad_more_reply_opening))
+                "disabled" -> toast(activity.getString(R.string.keypad_more_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_more_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -520,6 +542,9 @@ internal class KeypadLayer(
             // the reply elsewhere is the last of that row of small
             // buttons back up the chat.
             R.string.keypad_menu_share_reply to { shareLastReply() },
+            // More actions keeps Share company: the overflow menu
+            // behind the same row of small buttons back up the chat.
+            R.string.keypad_menu_more_reply to { moreLastReply() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1977,7 +2002,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.shareLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.moreLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2930,6 +2955,75 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'sharing';
+                },
+                // Menu More actions for last reply: open the page's
+                // own overflow menu for the latest reply without
+                // stepping the highlight back onto its three-dot
+                // button. Only a control positively named as the
+                // reply's actions/options/menu counts; a bare More
+                // actions/options (or bare More) counts only near
+                // the message box, where the latest reply sits.
+                // Chat/conversation/profile/account overflow menus
+                // and Show more / Read more expanders never fire.
+                // Several replies can each carry a button: the one
+                // nearest the box (the latest reply) wins, and with
+                // no box the last one on the page does.
+                moreLastReply: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^(show|see|read|load|view) more( |$)/.test(label)) continue;
+                    if (/^(more (actions|options) for (the )?(chat|conversation|profile|account|page|post|comment|photo|image|video|file|document)|((chat|conversation|profile|account|page|post|comment) (actions|options|menu)))( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^(more (actions|options) for (the )?(response|reply|answer|message)|(response|reply|answer|message) (actions|options|menu))$/.test(label)) score = 40;
+                    else if (/^(more (actions|options) for (the )?(response|reply|answer|message)|(response|reply|answer|message) (actions|options|menu))( |$)/.test(label)) score = 35;
+                    else if ((!label || /^more( (actions|options))?( |$)/.test(label)) &&
+                        /(response|reply|answer|message)[-_]?(more|actions|options|menu|overflow)|(more|overflow)[-_]?(actions|options)?[-_]?(response|reply|answer|message)/.test(testid) &&
+                        !/(chat|conversation|profile|account|page|post|comment)/.test(testid)) score = 25;
+                    else if (/^more( (actions|options))?$/.test(label) && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'opening';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
