@@ -121,12 +121,23 @@ internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
  *
  * The list also wraps: D-pad Up on the first row lands on the last, and
  * (unless [wrapDown] is false) Down on the last row lands back on the
- * first. The main menu is thirty rows, so Settings/Help at the bottom
- * were a thirty-press walk from the top and a dead end once reached;
- * wrapping makes either end one press from the other. Callers whose
- * dialog has buttons under the list pass wrapDown = false, so Down past
- * the last row still reaches those buttons instead of wrapping away
- * from them; Up still wraps, since nothing sits above the list.
+ * first. The main menu is thirty-eight rows, so Settings/Help at the
+ * bottom were a thirty-eight-press walk from the top and a dead end
+ * once reached; wrapping makes either end one press from the other.
+ * Callers whose dialog has buttons under the list pass wrapDown = false,
+ * so Down past the last row still reaches those buttons instead of
+ * wrapping away from them; Up still wraps, since nothing sits above
+ * the list.
+ *
+ * Wrapping only helps the ends, though: a middle row was still a
+ * one-by-one walk from either end, and Left/Right did nothing in a
+ * list. So Right jumps a screenful of rows down and Left a screenful
+ * back up (a screenful is however many rows are actually visible, so
+ * it tracks the phone and the row height), clamping at the far end
+ * instead of overshooting it. At the end itself they follow the wrap
+ * rules above: Left on the first row wraps to the last, and Right on
+ * the last row wraps to the first unless wrapDown is false, where it
+ * is left unhandled so focus can still find the buttons below.
  */
 internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
     val list = listView ?: return
@@ -136,6 +147,11 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
         } else {
             val count = list.adapter?.count ?: 0
             val selected = list.selectedItemPosition
+            // Rows on screen right now; before first layout both
+            // positions are -1, so fall back to a small screenful
+            // rather than paging by zero and going nowhere.
+            val page = (list.lastVisiblePosition - list.firstVisiblePosition + 1)
+                .takeIf { it > 0 } ?: 8
             when {
                 count <= 1 || selected !in 0 until count -> false
                 keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 -> {
@@ -145,6 +161,25 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
                 wrapDown && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
                     selected == count - 1 -> {
                     list.setSelection(0)
+                    true
+                }
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> when {
+                    selected < count - 1 -> {
+                        list.setSelection(minOf(selected + page, count - 1))
+                        true
+                    }
+                    wrapDown -> {
+                        list.setSelection(0)
+                        true
+                    }
+                    // Buttons sit under this list; leave the press
+                    // unhandled so focus can still reach them.
+                    else -> false
+                }
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    list.setSelection(
+                        if (selected == 0) count - 1 else maxOf(selected - page, 0)
+                    )
                     true
                 }
                 else -> false
