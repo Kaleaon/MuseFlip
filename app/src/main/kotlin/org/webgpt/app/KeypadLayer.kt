@@ -291,6 +291,27 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Regenerate response: click the page's own regenerate/retry
+     * control for the latest reply, so redoing a bad or failed answer
+     * does not mean stepping the highlight back through it onto a small
+     * circular-arrow button. The helper only clicks a control
+     * positively named as regenerating the reply (a bare Retry/Try
+     * again counts only right beside the message box, where a failed
+     * reply puts it); regenerate-password/token and retry-sign-in,
+     * upload or loading controls must never fire from here.
+     */
+    private fun regenerateResponse() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.regenerateResponse();") { value ->
+            when (parseJsString(value)) {
+                "started" -> toast(activity.getString(R.string.keypad_regen_started))
+                "disabled" -> toast(activity.getString(R.string.keypad_regen_disabled))
+                else -> toast(activity.getString(R.string.keypad_regen_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -357,6 +378,10 @@ internal class KeypadLayer(
             // square somewhere past the text, and stepping the highlight
             // onto it mid-stream is the slowest way to say enough.
             R.string.keypad_menu_stop_response to { stopResponse() },
+            // Regenerate keeps Stop company: the other end of the same
+            // reply, redoing it instead of halting it, and its button
+            // is just as small and just as far past the text.
+            R.string.keypad_menu_regenerate to { regenerateResponse() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -506,7 +531,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Forty-one rows, plus up to three that only appear while
+        // Forty-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1814,7 +1839,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.stopResponse) return;
+              if (window.__flipgpt && window.__flipgpt.regenerateResponse) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2340,6 +2365,71 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'stopped';
+                },
+                // Menu Regenerate response: redo the latest reply without
+                // stepping the highlight back onto its regenerate button.
+                // Only a control positively named as regenerating the
+                // reply counts; a bare Retry/Try again counts only right
+                // beside the message box, where a failed reply puts it.
+                // Regenerate-password/token/key and retry-sign-in/upload
+                // controls never fire. Several replies can each carry a
+                // button: the one nearest the box (the latest reply)
+                // wins, and with no box the last one on the page does.
+                regenerateResponse: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^(regenerate|retry) (password|token|key|code|secret|image|photo|sign|login|upload|download|loading|connection|payment)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^regenerate( (response|reply|answer|generation))?$/.test(label)) score = 40;
+                    else if (/^(regenerate|retry) (response|reply|answer|generation)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^(regenerate|retry|try again)( |$)/.test(label)) &&
+                        /(^|[-_])(regenerate|retry)($|[-_])|(regenerate|retry)[-_]?(response|reply|answer|generation|button)/.test(testid) &&
+                        !/(regenerate|retry)[-_]?(password|token|key|code|secret|image|sign|login|upload|download|loading)/.test(testid)) score = 25;
+                    else if ((label === 'retry' || label === 'try again') && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'started';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
