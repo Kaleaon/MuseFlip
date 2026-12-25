@@ -474,6 +474,33 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next message: jump between messages in a long
+     * chat instead of D-pad scrolling through every line. The helper
+     * only jumps to blocks the page itself marks as messages
+     * (article / message role / message test id), never to a guessed
+     * div; with none marked, or none earlier/later loaded, the menu
+     * says so and scrolling stays the way through.
+     */
+    private fun jumpMessage(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpMessage(" + dir + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "jumped" -> Unit // the jump and orange outline show it
+                "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_message_edge
+                        else R.string.keypad_prev_message_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_message_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -571,6 +598,11 @@ internal class KeypadLayer(
             // cut off mid-thought puts its continue button back up
             // the chat with the rest of that row.
             R.string.keypad_menu_continue_reply to { continueLastReply() },
+            // Previous/Next message keep Continue company: reading back
+            // through a long chat is message by message, not line by
+            // line, and D-pad scrolling alone is dozens of presses.
+            R.string.keypad_menu_prev_message to { jumpMessage(next = false) },
+            R.string.keypad_menu_next_message to { jumpMessage(next = true) },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -720,7 +752,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty rows, plus up to three that only appear while
+        // Fifty-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -2028,7 +2060,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.longChatStepping) return;
+              if (window.__flipgpt && window.__flipgpt.jumpMessage) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2238,7 +2270,7 @@ internal class KeypadLayer(
                 return cands;
               }
               window.__flipgpt = {
-                longChatStepping: true,
+                jumpMessage: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -2280,13 +2312,105 @@ internal class KeypadLayer(
                   }
                   return false;
                 },
+                // Menu Previous/Next message: jump to the start of the
+                // next message below the top of the screen, or the
+                // previous one above it, so a long chat reads message
+                // by message. Only blocks the page marks as messages
+                // count (article, article role, message author role or
+                // message test id); a guessed div could land anywhere,
+                // so unmarked pages report 'none' and the user scrolls.
+                // Nested marks keep the outermost block, and a block
+                // holding the message box is the whole chat, not a
+                // message. 'edge' means messages exist but none is
+                // loaded in that direction. The orange outline lands on
+                // the message (single indicator; mark blurs real
+                // focus), scrolled to its start, not its middle.
+                jumpMessage: function (dir) {
+                  var sel = 'article,[role="article"],' +
+                    '[data-message-author-role],[data-testid*="message" i]';
+                  var all = document.querySelectorAll(sel);
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.getBoundingClientRect().height < 24) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var msgs = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) msgs.push(found[j]);
+                  }
+                  if (!msgs.length) return 'none';
+                  msgs.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = null;
+                  if (dir > 0) {
+                    for (var m = 0; m < msgs.length; m++) {
+                      if (msgs[m].getBoundingClientRect().top > 24) {
+                        target = msgs[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = msgs.length - 1; n >= 0; n--) {
+                      if (msgs[n].getBoundingClientRect().top < -24) {
+                        target = msgs[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  try {
+                    target.scrollIntoView({block: 'start', inline: 'nearest'});
+                  } catch (e) {}
+                  return 'jumped';
+                },
                 stepFocus: function (dir) {
                   var list = focusables();
                   if (!list.length) return false;
                   var cur = liveCursor();
                   var idx = cur ? list.indexOf(cur) : -1;
                   if (idx < 0) {
-                    mark(dir > 0 ? list[0] : list[list.length - 1]);
+                    // The highlight can sit on a message block after a
+                    // Previous/Next jump, which is not itself a
+                    // focusable: step to the first control past it (or
+                    // the last before it) instead of restarting the
+                    // walk at either end of the page.
+                    var start = -1;
+                    if (cur) {
+                      var ct = cur.getBoundingClientRect().top;
+                      if (dir > 0) {
+                        // The message's own controls first, then the
+                        // first control past its start.
+                        for (var i = 0; i < list.length; i++) {
+                          if ((cur.contains && cur.contains(list[i])) ||
+                              list[i].getBoundingClientRect().top > ct + 4) {
+                            start = i; break;
+                          }
+                        }
+                      } else {
+                        for (var j = list.length - 1; j >= 0; j--) {
+                          if (list[j].getBoundingClientRect().top < ct - 4) {
+                            start = j; break;
+                          }
+                        }
+                      }
+                    }
+                    mark(start >= 0 ? list[start] :
+                      (dir > 0 ? list[0] : list[list.length - 1]));
                   } else {
                     mark(list[(idx + dir + list.length) % list.length]);
                   }
