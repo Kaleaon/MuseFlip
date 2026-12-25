@@ -255,14 +255,31 @@ internal class ImageActions(private val activity: MainActivity) {
         fetchImage("image-download", url) { connection, mime ->
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val fileName = "${SiteConfig.IMAGE_FILE_PREFIX}${System.currentTimeMillis()}.$extension"
-            var legacyFile: File? = null
-            connection.inputStream.use { input ->
-                val target = folder.open(fileName, mime)
-                legacyFile = target.legacyFile
-                target.stream.use { input.copyTo(it) }
+            // Same rule as file downloads: a stream that ends short of
+            // the declared length, or a write that dies partway, removes
+            // the partial image instead of saving a broken one.
+            val expected = connection.getHeaderField("Content-Length")
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            var target: DownloadFolder.Target? = null
+            try {
+                val opened = folder.open(fileName, mime)
+                target = opened
+                val total = connection.inputStream.use { input ->
+                    opened.stream.use { input.copyTo(it) }
+                }
+                if (expected != null && total != expected) {
+                    Log.e(TAG, "Image truncated: $total of $expected bytes ($fileName)")
+                    folder.discard(opened)
+                    target = null
+                    toast(activity.getString(R.string.download_incomplete), long = true)
+                    return@fetchImage
+                }
+                folder.scanLegacy(opened.legacyFile, mime)
+                toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
+            } catch (e: Exception) {
+                target?.let(folder::discard)
+                throw e
             }
-            folder.scanLegacy(legacyFile, mime)
-            toast(activity.getString(R.string.download_saved, fileName), long = true)
         }
     }
 

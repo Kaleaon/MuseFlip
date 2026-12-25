@@ -13,7 +13,6 @@ import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -217,13 +216,18 @@ internal class Downloads(private val activity: MainActivity) {
 
     private fun saveBase64(base64: String, fileName: String, mime: String) {
         thread(name = "blob-save") {
+            var target: DownloadFolder.Target? = null
             try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
-                val target = folder.open(fileName, knownMime(mime))
-                target.stream.use { it.write(bytes) }
-                folder.scanLegacy(target.legacyFile, mime)
-                toast(activity.getString(R.string.download_saved, fileName), long = true)
+                val opened = folder.open(fileName, knownMime(mime))
+                target = opened
+                opened.stream.use { it.write(bytes) }
+                folder.scanLegacy(opened.legacyFile, mime)
+                toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
             } catch (e: Exception) {
+                // A write that died partway (full storage, say) leaves a
+                // broken file that looks like the export; remove it.
+                target?.let(folder::discard)
                 Log.e(TAG, "saving blob failed", e)
                 toast(activity.getString(R.string.download_failed_detail, e.message), long = true)
             }
@@ -277,6 +281,7 @@ internal class Downloads(private val activity: MainActivity) {
     /** Fetches [download] with the WebView's cookies and saves it. Runs on a worker thread. */
     private fun downloadBlocking(download: PendingDownload, cookies: String?, fileName: String) {
         var connection: HttpURLConnection? = null
+        var target: DownloadFolder.Target? = null
         try {
             connection = openConnection(download, cookies)
             val code = connection.responseCode
@@ -308,16 +313,31 @@ internal class Downloads(private val activity: MainActivity) {
             }
 
             val displayName = withMimeExtension(name, mime)
-            var legacyFile: File? = null
+            // The declared length, read from the header so large files
+            // and old Android versions both work. A connection that
+            // drops mid-file can end the stream cleanly, and without
+            // this check the short file would be reported as saved.
+            val expected = connection.getHeaderField("Content-Length")
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            val opened = folder.open(displayName, knownMime(mime))
+            target = opened
             val total = connection.inputStream.use { input ->
-                val target = folder.open(displayName, knownMime(mime))
-                legacyFile = target.legacyFile
-                target.stream.use { input.copyTo(it) }
+                opened.stream.use { input.copyTo(it) }
             }
-            Log.i(TAG, "Downloaded $total bytes ($displayName)")
-            folder.scanLegacy(legacyFile, mime)
-            toast(activity.getString(R.string.download_saved, displayName), long = true)
+            if (expected != null && total != expected) {
+                Log.e(TAG, "Download truncated: $total of $expected bytes ($displayName)")
+                folder.discard(opened)
+                target = null
+                toast(activity.getString(R.string.download_incomplete), long = true)
+                return
+            }
+            Log.i(TAG, "Downloaded $total bytes (${opened.displayName})")
+            folder.scanLegacy(opened.legacyFile, mime)
+            toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
         } catch (e: Exception) {
+            // Whatever partial file was written is not the download;
+            // remove it instead of leaving a broken namesake behind.
+            target?.let(folder::discard)
             Log.e(TAG, "Download failed", e)
             toast(activity.getString(R.string.download_failed_detail, e.message), long = true)
         } finally {
