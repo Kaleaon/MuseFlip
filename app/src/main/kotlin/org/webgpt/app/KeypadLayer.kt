@@ -81,6 +81,14 @@ internal class KeypadLayer(
                 return false
             }
         }
+        // Ctrl+F/L/R/T are browser shortcuts on a Bluetooth keyboard;
+        // the plain letters must still type, and Ctrl+Alt/Meta combos
+        // belong to the system or the page, not to this layer.
+        if (code in CTRL_SHORTCUT_KEYS &&
+            (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
+        ) {
+            return false
+        }
         if (code !in HANDLED_KEYS) return false
         // Consume the matching key-up so the WebView never sees half a press
         // (and Back does not also fire onBackPressed on release).
@@ -119,6 +127,32 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = false) }
             KeyEvent.KEYCODE_MOVE_END ->
                 if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = true) }
+            // Dedicated keys on phones that have them (the Schok keypad
+            // has neither): Search is Find in page, Camera is Attach
+            // file — the menu rows, without opening the menu first.
+            // Both work while typing too; the dialog they open is the
+            // point of the press.
+            KeyEvent.KEYCODE_SEARCH -> {
+                if (event.repeatCount == 0) findInPage()
+            }
+            KeyEvent.KEYCODE_CAMERA -> {
+                if (event.repeatCount == 0) attachFile()
+            }
+            // Browser Ctrl shortcuts, same reasoning: find, address,
+            // reload, new chat. Reload acts on the visible page like
+            // its menu row; new chat keeps the menu row's popup guard.
+            KeyEvent.KEYCODE_F -> {
+                if (event.repeatCount == 0) findInPage()
+            }
+            KeyEvent.KEYCODE_L -> {
+                if (event.repeatCount == 0) goToAddress()
+            }
+            KeyEvent.KEYCODE_R -> {
+                if (event.repeatCount == 0) activeView()?.reload()
+            }
+            KeyEvent.KEYCODE_T -> {
+                if (event.repeatCount == 0) newChat()
+            }
             // Escape mirrors the right softkey exactly: close a popup,
             // leave the message box while typing, else go back.
             KeyEvent.KEYCODE_ESCAPE -> {
@@ -235,6 +269,19 @@ internal class KeypadLayer(
                 "stopped" -> toast(activity.getString(R.string.keypad_voice_stopped))
                 else -> toast(activity.getString(R.string.keypad_voice_none))
             }
+        }
+    }
+
+    /**
+     * New chat navigates the main page; while a popup (sign-in) is up
+     * that page is hidden, so say so instead of navigating behind the
+     * user's back. Shared by the menu row and Ctrl+T.
+     */
+    private fun newChat() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+        } else {
+            eval("newChat()")
         }
     }
 
@@ -564,13 +611,7 @@ internal class KeypadLayer(
             // up that page is hidden, so say so instead of navigating
             // behind the user's back. The page actions below act on the
             // visible page instead.
-            R.string.keypad_menu_new_chat to {
-                if (activity.popups.hasOpenPopup()) {
-                    toast(activity.getString(R.string.keypad_finish_popup_first))
-                } else {
-                    eval("newChat()")
-                }
-            },
+            R.string.keypad_menu_new_chat to { newChat() },
             R.string.keypad_menu_done_typing to { doneTyping(announce = true) },
             // No long-press copy on a keypad phone: copy whatever the
             // orange highlight is sitting on (link address, image
@@ -2245,6 +2286,20 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_MOVE_HOME,
             KeyEvent.KEYCODE_MOVE_END,
             KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_SEARCH,
+            KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_L,
+            KeyEvent.KEYCODE_R,
+            KeyEvent.KEYCODE_T,
+        )
+
+        /** Letters borrowed only with Ctrl held (see handle). */
+        val CTRL_SHORTCUT_KEYS = setOf(
+            KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_L,
+            KeyEvent.KEYCODE_R,
+            KeyEvent.KEYCODE_T,
         )
 
         /**
