@@ -8,10 +8,12 @@ import android.os.Build
 import android.os.Message
 import android.util.Log
 import android.view.ViewGroup
+import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -332,6 +334,64 @@ internal class PopupManager(private val activity: MainActivity) {
                 activity.markPageLoading(popup, false)
                 if (popup in views) {
                     Toast.makeText(activity, R.string.popup_ssl_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onTooManyRedirects(view: WebView, cancelMsg: Message, continueMsg: Message) {
+                // Same rule as the main page: a redirect loop in a
+                // sign-in popup cancels, never continues, and says
+                // so instead of a blank popup still counting as
+                // loading. The popup stays up for Back.
+                cancelMsg.sendToTarget()
+                activity.markPageLoading(popup, false)
+                if (popup in views) {
+                    Toast.makeText(activity, R.string.popup_redirect_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView,
+                handler: HttpAuthHandler,
+                host: String,
+                realm: String,
+            ) {
+                // Same rule as the main page: MuseFlip does not
+                // answer HTTP basic-auth prompts, so cancel and
+                // explain rather than strand the sign-in on a bare
+                // 401. Another host's subresource stays quiet.
+                handler.cancel()
+                val pageHost = try {
+                    Uri.parse(popup.url).host
+                } catch (_: Exception) {
+                    null
+                }
+                if (pageHost != null && host != pageHost) return
+                if (popup in views) {
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.http_auth_unsupported, host),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+
+            override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+                // No client certificate to present (see the main
+                // page): cancel and explain, popup stays up so
+                // another sign-in option can be tried.
+                request.cancel()
+                val pageHost = try {
+                    Uri.parse(popup.url).host
+                } catch (_: Exception) {
+                    null
+                }
+                if (pageHost != null && request.host != pageHost) return
+                if (popup in views) {
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.client_cert_unsupported, request.host),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
 

@@ -7,8 +7,10 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.util.Log
+import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -20,6 +22,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.webview.CrashTracker
@@ -183,6 +186,71 @@ internal class WebClients(private val activity: MainActivity) {
                 R.string.ssl_title,
                 activity.getString(R.string.ssl_message, host ?: SiteConfig.HOME_HOST),
             )
+        }
+
+        override fun onTooManyRedirects(view: WebView, cancelMsg: Message, continueMsg: Message) {
+            // A redirect loop (a sign-in hop bouncing between hosts
+            // is the usual cause) otherwise cancels silently and
+            // leaves a blank page still counting as loading. Never
+            // continue: the loop would just burn data. Retry goes
+            // home, which breaks out of the loop.
+            cancelMsg.sendToTarget()
+            activity.markPageLoading(view, false)
+            val host = try {
+                Uri.parse(view.url).host
+            } catch (_: Exception) {
+                null
+            }
+            showLoadFailureDialog(
+                R.string.redirect_title,
+                activity.getString(R.string.redirect_message, host ?: SiteConfig.HOME_HOST),
+            )
+        }
+
+        override fun onReceivedHttpAuthRequest(
+            view: WebView,
+            handler: HttpAuthHandler,
+            host: String,
+            realm: String,
+        ) {
+            // Muse sign-in is a page form / provider chain, never
+            // an HTTP basic-auth prompt, so MuseFlip does not
+            // collect a username and password for one: answering
+            // an unexpected prompt is how credentials leak to the
+            // wrong host. Cancel and say so instead of leaving a
+            // bare 401 page with no explanation. A subresource on
+            // another host stays quiet, like the certificate rule.
+            handler.cancel()
+            val pageHost = try {
+                Uri.parse(view.url).host
+            } catch (_: Exception) {
+                null
+            }
+            if (pageHost != null && host != pageHost) return
+            Toast.makeText(
+                activity,
+                activity.getString(R.string.http_auth_unsupported, host),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+
+        override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+            // No client certificate is installed for MuseFlip to
+            // present, and picking one is not a keypad flow this
+            // app offers. Cancel and say so instead of a silent
+            // blank sign-in hop; another sign-in option is the way.
+            request.cancel()
+            val pageHost = try {
+                Uri.parse(view.url).host
+            } catch (_: Exception) {
+                null
+            }
+            if (pageHost != null && request.host != pageHost) return
+            Toast.makeText(
+                activity,
+                activity.getString(R.string.client_cert_unsupported, request.host),
+                Toast.LENGTH_LONG,
+            ).show()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
