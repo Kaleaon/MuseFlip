@@ -138,6 +138,26 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_CALL -> {
                 if (event.repeatCount == 0) toggleVoice()
             }
+            // Headset and media keys, for a wired or Bluetooth headset
+            // (the Schok keypad has none of them): the headset button
+            // is the Call key by another name, so it starts or ends
+            // voice; next/previous track jump between chat messages
+            // like the menu rows; fast-forward/rewind scroll the
+            // visible page, repeats counting so holding one keeps
+            // scrolling. Play/pause, stop and mute are deliberately
+            // not borrowed — they stay the system's, so music or a
+            // reading playing elsewhere keeps its own controls.
+            KeyEvent.KEYCODE_HEADSETHOOK -> {
+                if (event.repeatCount == 0) toggleVoice()
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (event.repeatCount == 0) jumpMessage(next = true)
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                if (event.repeatCount == 0) jumpMessage(next = false)
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> eval("scrollPage(1)")
+            KeyEvent.KEYCODE_MEDIA_REWIND -> eval("scrollPage(-1)")
             KeyEvent.KEYCODE_DPAD_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
             KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
             // Volume keys scroll like D-pad Up/Down while nothing is
@@ -2470,6 +2490,11 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_CALL,
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_VOLUME_UP,
