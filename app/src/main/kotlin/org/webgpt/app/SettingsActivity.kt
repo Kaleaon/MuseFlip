@@ -106,6 +106,21 @@ class SettingsActivity : Activity() {
             }
             return true
         }
+        // The side volume keys walk these five controls like D-pad
+        // Up/Down, repeats counting, the same habit they have on
+        // the page, in lists and in dialog text — here they still
+        // adjusted a volume nothing was using. While voice or
+        // read-aloud sounds they stay volume keys (audioPlaying,
+        // inside volumeFocusStep). Dialogs opened from here have
+        // their own window and answer the keys there instead.
+        if (volumeFocusStep(
+                currentFocus,
+                findViewById(R.id.webview_manager_button),
+                event.keyCode, event,
+            )
+        ) {
+            return true
+        }
         // The menu lists taught number keys as direct picks, but this
         // screen — five controls, no text field for digits to type
         // into — left 1-5 dead, so reaching Apply meant walking the

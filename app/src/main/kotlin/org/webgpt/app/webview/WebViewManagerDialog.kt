@@ -15,6 +15,7 @@ import org.webgpt.app.R
 import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
+import org.webgpt.app.volumeFocusStep
 
 /**
  * Material AlertDialog that hosts the WebView picker UI.
@@ -112,17 +113,30 @@ class WebViewManagerDialog @JvmOverloads constructor(
      */
     override fun show(): AlertDialog {
         val dialog = super.show()
-        // One key listener for both keypad jobs (a second setOnKeyListener
-        // would replace the first): right softkey and Escape are Back,
-        // like every
-        // other dialog — but only while this manager is cancelable, the
-        // forced-picker gate (MainActivity) must stay up until a provider
-        // is picked — and 1/2 jump straight to the Installed/Downloader
-        // tab (the number is in the tab label) instead of walking focus
-        // back up to the tabs from deep in a provider list. The tab keys
-        // work in the forced gate too; switching tabs picks nothing.
+        // One key listener for all the keypad jobs (a second
+        // setOnKeyListener would replace the first): the side volume
+        // keys walk the tabs, provider rows and buttons like D-pad
+        // Up/Down, repeats counting — they do that on the page, in
+        // lists, in dialog text and in Settings, and here they still
+        // adjusted a volume nothing was using; while voice or
+        // read-aloud sounds they stay volume keys. Right softkey and
+        // Escape are Back, like every other dialog — but only while
+        // this manager is cancelable, the forced-picker gate
+        // (MainActivity) must stay up until a provider is picked —
+        // and 1/2 jump straight to the Installed/Downloader tab (the
+        // number is in the tab label) instead of walking focus back
+        // up to the tabs from deep in a provider list. The tab and
+        // volume keys work in the forced gate too; neither picks
+        // anything.
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+            if (volumeFocusStep(
+                    dialog.currentFocus,
+                    dialogView.findViewById(R.id.btn_installed),
+                    keyCode, event,
+                )
+            ) {
+                true
+            } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
             } else when (keyCode) {
                 KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_ESCAPE ->

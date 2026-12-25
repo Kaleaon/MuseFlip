@@ -47,6 +47,41 @@ internal fun Context.audioPlaying(): Boolean = try {
 }
 
 /**
+ * Side volume keys as D-pad Up/Down for the native windows the page
+ * layer never sees — Settings, the WebView manager, button dialogs.
+ * They already scroll the page, walk list rows and read long dialog
+ * text; in these windows they still adjusted a volume nothing was
+ * using, one screen after the habit was taught. Here they move
+ * focus the way D-pad Up/Down does (focusSearch, so the explicit
+ * nextFocus chains in Settings and the manager layout are honoured),
+ * repeats count so holding one keeps walking, and at either end
+ * focus simply stays. [fallback] takes focus when nothing holds it
+ * yet. While voice or read-aloud is sounding they stay volume keys
+ * (audioPlaying), exactly as everywhere else, and the press is
+ * handed back unhandled. Returns true when the press was consumed,
+ * including the matching key-up, so no half press adjusts anything.
+ */
+internal fun volumeFocusStep(
+    focused: View?,
+    fallback: View?,
+    keyCode: Int,
+    event: KeyEvent,
+): Boolean {
+    val direction = when (keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP -> View.FOCUS_UP
+        KeyEvent.KEYCODE_VOLUME_DOWN -> View.FOCUS_DOWN
+        else -> return false
+    }
+    val context = (focused ?: fallback)?.context ?: return false
+    if (context.audioPlaying()) return false
+    if (event.action == KeyEvent.ACTION_DOWN) {
+        val target = focused?.focusSearch(direction) ?: fallback
+        if (target != null && target !== focused) target.requestFocus()
+    }
+    return true
+}
+
+/**
  * Enter submits a native single-line dialog field (find-in-page, page
  * prompt). Declaring an IME action alone does nothing without a listener,
  * and on a keypad phone the alternative is a D-pad walk down to the
@@ -109,8 +144,18 @@ internal fun AlertDialog.focusPositiveButton() {
  * with it.
  */
 internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
-    setOnKeyListener { _, keyCode, event ->
-        if (event.action == KeyEvent.ACTION_DOWN &&
+    setOnKeyListener { dialog, keyCode, event ->
+        // Volume keys walk the controls like D-pad Up/Down (a long
+        // message body keeps its own reading step while it holds
+        // focus; this covers the buttons and fields around it).
+        if (volumeFocusStep(
+                (dialog as AlertDialog).currentFocus,
+                getButton(DialogInterface.BUTTON_POSITIVE),
+                keyCode, event,
+            )
+        ) {
+            true
+        } else if (event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0 &&
             (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
                 keyCode == KeyEvent.KEYCODE_ESCAPE)
@@ -157,9 +202,16 @@ internal fun AlertDialog.buttonsByNumber(
     vararg buttons: Int,
     rightSoftkeyCancels: Boolean = true,
 ): AlertDialog {
-    setOnKeyListener { _, keyCode, event ->
+    setOnKeyListener { dialog, keyCode, event ->
         val index = keyCode - KeyEvent.KEYCODE_1
         when {
+            // Volume keys walk the buttons like D-pad Up/Down,
+            // repeats counting, before the one-press guard below.
+            volumeFocusStep(
+                (dialog as AlertDialog).currentFocus,
+                getButton(DialogInterface.BUTTON_POSITIVE),
+                keyCode, event,
+            ) -> true
             event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
                 false
             (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
