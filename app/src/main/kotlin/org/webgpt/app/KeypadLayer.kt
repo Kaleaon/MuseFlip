@@ -1086,6 +1086,7 @@ internal class KeypadLayer(
             .setPositiveButton(R.string.keypad_find_search) { _, _ -> submitFind {} }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+            .cancelOnRightSoftkey()
         input.onEnterSubmit { submitFind { dialog.dismiss() } }
         // Typing is the point: focus the field, not the button, and bind
         // the IME to it the same way the composer path does.
@@ -1431,6 +1432,7 @@ internal class KeypadLayer(
             }
             .setNegativeButton(R.string.keypad_cache_keep, null)
             .show()
+            .cancelOnRightSoftkey()
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1475,6 +1477,7 @@ internal class KeypadLayer(
             }
             .setNegativeButton(R.string.keypad_history_keep, null)
             .show()
+            .cancelOnRightSoftkey()
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1549,6 +1552,7 @@ internal class KeypadLayer(
             }
             .setNegativeButton(R.string.keypad_sign_out_keep, null)
             .show()
+            .cancelOnRightSoftkey()
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1626,6 +1630,7 @@ internal class KeypadLayer(
             }
             .setNegativeButton(android.R.string.ok, null)
             .show()
+            .cancelOnRightSoftkey()
         body.post { body.requestFocus() }
     }
 
@@ -1732,6 +1737,7 @@ internal class KeypadLayer(
             .setPositiveButton(R.string.keypad_go_confirm, null)
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+            .cancelOnRightSoftkey()
         // The button must not auto-dismiss on a bad address (see the
         // KDoc above), so its click goes through submit like Enter.
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
@@ -1910,6 +1916,7 @@ internal class KeypadLayer(
                 )
             }
             .show()
+            .cancelOnRightSoftkey()
         body.post { body.requestFocus() }
     }
 
@@ -2114,6 +2121,7 @@ internal class KeypadLayer(
             }
             .setOnCancelListener { showSavedPages() }
             .show()
+            .cancelOnRightSoftkey()
         input.onEnterSubmit { save { dialog.dismiss() } }
         input.requestFocus()
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
@@ -2159,6 +2167,7 @@ internal class KeypadLayer(
             .setView(body)
             .setPositiveButton(android.R.string.ok, null)
             .show()
+            .cancelOnRightSoftkey()
         body.post { body.requestFocus() }
     }
 

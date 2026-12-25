@@ -255,9 +255,10 @@ class SettingsActivity : Activity() {
 
     /** Shows [builder]'s dialog with D-pad focus on the positive button. */
     private fun showFocusedDialog(builder: MaterialAlertDialogBuilder) {
-        // Shared Ui.kt helper, so update prompts land focus exactly like
-        // every other native dialog instead of drifting as a second copy.
-        builder.show().focusPositiveButton()
+        // Shared Ui.kt helpers, so update prompts land focus and answer
+        // the right softkey exactly like every other native dialog
+        // instead of drifting as a second copy.
+        builder.show().cancelOnRightSoftkey().focusPositiveButton()
     }
 
     private val appVersion: String

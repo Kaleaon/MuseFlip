@@ -67,6 +67,41 @@ internal fun AlertDialog.focusPositiveButton() {
 }
 
 /**
+ * RIGHT softkey is Back on this phone, but a dialog window only
+ * answers the hardware Back key by itself: pressing the right
+ * softkey on the menu lists cancelled them (pickListRowByKey),
+ * while every other native dialog — help, the clear/sign-out
+ * questions, find, go to address, image actions, update prompts,
+ * page JS dialogs — ignored the key the rest of the app taught
+ * as Back. This gives a cancelable dialog the same exit: the
+ * right softkey cancels it, running exactly the cancel path
+ * hardware Back runs (group menus still return, JS results
+ * still answer cancelled, rename still returns to its list).
+ *
+ * Cancelable dialogs only. cancel() dismisses even a
+ * non-cancelable dialog, so the welcome and offline dialogs and
+ * the forced WebView-picker gate must never get this — their
+ * whole point is that there is no way past but the button.
+ * List dialogs must not get it either: it would replace
+ * pickListRowByKey's key listener and take the shortcut keys
+ * with it.
+ */
+internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
+    setOnKeyListener { _, keyCode, event ->
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT
+        ) {
+            cancel()
+            true
+        } else {
+            false
+        }
+    }
+    return this
+}
+
+/**
  * Long dialog text (keypad help, welcome) as a D-pad-scrollable view.
  * A plain setMessage body on a 480x800 keypad phone leaves the overflow
  * unreachable: focus sits on the OK button and there is no touch drag.
@@ -286,7 +321,7 @@ internal fun showJsAlert(activity: Activity, message: String?, result: JsResult)
         .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
         .setOnCancelListener { result.cancel() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
-    val dialog = builder.show()
+    val dialog = builder.show().cancelOnRightSoftkey()
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
@@ -306,7 +341,7 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
         .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
         .setOnCancelListener { result.cancel() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
-    val dialog = builder.show()
+    val dialog = builder.show().cancelOnRightSoftkey()
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
@@ -367,7 +402,7 @@ internal fun showJsPrompt(
         builder.setMessage(message ?: "")
         builder.setView(input)
     }
-    val dialog = builder.show()
+    val dialog = builder.show().cancelOnRightSoftkey()
     input.onEnterSubmit {
         confirmOnce()
         dialog.dismiss()

@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
+import org.webgpt.app.cancelOnRightSoftkey
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
 
@@ -110,6 +111,10 @@ class WebViewManagerDialog @JvmOverloads constructor(
      */
     override fun show(): AlertDialog {
         val dialog = super.show()
+        // Right softkey is Back, like every other dialog — but only
+        // while this manager is cancelable: the forced-picker gate
+        // (MainActivity) must stay up until a provider is picked.
+        if (managerCancelable) dialog.cancelOnRightSoftkey()
         managerDialog = dialog
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
         // Keypad: land focus on the checked tab so D-pad Down walks the
@@ -146,6 +151,7 @@ class WebViewManagerDialog @JvmOverloads constructor(
                 if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
             }
             .show()
+            .cancelOnRightSoftkey()
         scroll.post { scroll.requestFocus() }
     }
 

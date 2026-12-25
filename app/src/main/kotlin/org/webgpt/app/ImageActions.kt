@@ -71,6 +71,7 @@ internal class ImageActions(private val activity: MainActivity) {
             downloadImage(imageUrl)
         }
         dialog.show()
+        dialog.cancelOnRightSoftkey()
         // Keypad: land focus on the first action so Center works at once.
         view.findViewById<View>(R.id.action_share)?.requestFocus()
     }
