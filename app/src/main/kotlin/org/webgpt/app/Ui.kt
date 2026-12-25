@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.util.TypedValue
@@ -26,6 +27,23 @@ internal val Context.isDarkMode: Boolean
 
 internal fun Context.longToast(message: CharSequence) {
     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+}
+
+/**
+ * True while sound is actually playing (read-aloud, media) or a
+ * voice session holds the audio mode, so the side volume keys
+ * stay volume keys then instead of scrolling. Shared by the page
+ * layer and the native dialogs, which are separate windows the
+ * page layer never sees. Any failure answers true: losing scroll
+ * is a nuisance, losing volume control mid-voice is worse.
+ */
+internal fun Context.audioPlaying(): Boolean = try {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    audio == null || audio.isMusicActive ||
+        audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
+        audio.mode == AudioManager.MODE_IN_CALL
+} catch (t: Throwable) {
+    true
 }
 
 /**
@@ -171,7 +189,11 @@ internal fun AlertDialog.buttonsByNumber(
  * Here the scroll view itself takes focus, D-pad Up/Down reads through
  * the text, and Down past the last line hands focus to the positive
  * button (android.R.id.button1) so Center still dismisses. The scroll
- * bar stays visible so it is obvious there is more below.
+ * bar stays visible so it is obvious there is more below. The side
+ * volume keys read through it too, like they scroll the page, while
+ * nothing is sounding; while voice or read-aloud plays they stay
+ * volume keys (audioPlaying), so a long help opened over a reading
+ * reply never traps the volume.
  */
 internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): ScrollView {
     val density = activity.resources.displayMetrics.density
@@ -204,6 +226,30 @@ internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): Sc
         isVerticalScrollBarEnabled = true
         isScrollbarFadingEnabled = false
         nextFocusDownId = android.R.id.button1
+        // Volume keys mirror D-pad Up/Down while the text holds
+        // focus (repeats count, so holding one keeps reading);
+        // arrowScroll is the same step D-pad makes, including
+        // handing focus onward at the end. At either edge the
+        // press is still consumed, like a page scroll that has
+        // nowhere to go, rather than suddenly changing a volume
+        // nothing is using. Sounding audio hands them back.
+        setOnKeyListener { view, keyCode, event ->
+            val direction = when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> View.FOCUS_UP
+                KeyEvent.KEYCODE_VOLUME_DOWN -> View.FOCUS_DOWN
+                else -> 0
+            }
+            when {
+                direction == 0 -> false
+                view.context.audioPlaying() -> false
+                else -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        (view as ScrollView).arrowScroll(direction)
+                    }
+                    true
+                }
+            }
+        }
     }
 }
 
@@ -237,6 +283,14 @@ internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
  * rules above: Left on the first row wraps to the last, and Right on
  * the last row wraps to the first unless wrapDown is false, where it
  * is left unhandled so focus can still find the buttons below.
+ *
+ * The side volume keys walk the rows too, one row a press with
+ * repeats counting, mirroring D-pad Up/Down and its wrap rules —
+ * the menu is the longest list in the app and the volume keys are
+ * the easiest keys on the phone to hold. While voice or read-aloud
+ * is sounding they stay volume keys (audioPlaying), exactly as on
+ * the page, so opening the menu over a reading reply to stop it
+ * never traps the volume first.
  */
 internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
     val list = listView ?: return
@@ -252,6 +306,34 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
             val page = (list.lastVisiblePosition - list.firstVisiblePosition + 1)
                 .takeIf { it > 0 } ?: 8
             when {
+                // Volume keys first, before the small-list guard:
+                // even a one-row list consumes them while nothing
+                // is sounding, rather than changing a volume
+                // nothing is using. Sounding audio hands them back.
+                keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+                    keyCode == KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (list.context.audioPlaying()) {
+                        false
+                    } else {
+                        if (count > 0 && selected in 0 until count) {
+                            when {
+                                keyCode == KeyEvent.KEYCODE_VOLUME_UP ->
+                                    list.setSelection(
+                                        if (selected == 0) count - 1 else selected - 1
+                                    )
+                                selected < count - 1 ->
+                                    list.setSelection(selected + 1)
+                                wrapDown -> list.setSelection(0)
+                                // Buttons sit under this list, as with
+                                // D-pad Down: hand focus onward to
+                                // them instead of wrapping away.
+                                else -> list.focusSearch(View.FOCUS_DOWN)
+                                    ?.requestFocus()
+                            }
+                        }
+                        true
+                    }
+                }
                 count <= 1 || selected !in 0 until count -> false
                 keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 -> {
                     list.setSelection(count - 1)
