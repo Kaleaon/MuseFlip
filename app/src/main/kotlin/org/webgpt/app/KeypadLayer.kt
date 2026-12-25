@@ -377,6 +377,37 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Like / Dislike last reply: click the page's own thumbs
+     * control for the latest reply, so rating it does not mean
+     * stepping the highlight back through the chat onto a small
+     * thumbs button. The helper only clicks a control positively
+     * named as rating the reply (a bare Like/Dislike counts only
+     * near the message box, where the latest reply sits); like-page,
+     * like-photo and like-comment controls must never fire from
+     * here. A control already pressed is reported, not clicked
+     * again — a second click would take the rating back.
+     */
+    private fun rateLastReply(positive: Boolean) {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.rateLastReply($positive);"
+        ) { value ->
+            when (parseJsString(value)) {
+                "liked" -> toast(activity.getString(R.string.keypad_like_reply_done))
+                "disliked" -> toast(activity.getString(R.string.keypad_dislike_reply_done))
+                "already" -> toast(
+                    activity.getString(
+                        if (positive) R.string.keypad_like_reply_already
+                        else R.string.keypad_dislike_reply_already
+                    )
+                )
+                "disabled" -> toast(activity.getString(R.string.keypad_rate_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_rate_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -459,6 +490,10 @@ internal class KeypadLayer(
             // reply is the other small button back up the chat, and
             // on this screen listening can beat reading.
             R.string.keypad_menu_read_reply to { readLastReply() },
+            // Like/Dislike keep Read company: rating the reply is
+            // the other pair of small buttons back up the chat.
+            R.string.keypad_menu_like_reply to { rateLastReply(positive = true) },
+            R.string.keypad_menu_dislike_reply to { rateLastReply(positive = false) },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1916,7 +1951,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.readLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.rateLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2707,6 +2742,100 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return bestStop ? 'stopped' : 'reading';
+                },
+                // Menu Like / Dislike last reply: rate the latest
+                // reply without stepping the highlight back onto its
+                // thumbs button. Only a control positively named as
+                // rating the reply counts; a bare Like/Dislike counts
+                // only near the message box, where the latest reply
+                // sits. Like-page/photo/comment controls never fire,
+                // and the opposite rating never fires either (a
+                // dislike test id contains "like", so it is excluded
+                // by name, not by substring luck). Several replies
+                // can each carry buttons: the one nearest the box
+                // (the latest reply) wins, and with no box the last
+                // one on the page does. An already-pressed control
+                // is reported instead of clicked, since a second
+                // click would take the rating back.
+                rateLastReply: function (positive) {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^(like|dislike) (page|post|photo|picture|image|video|comment|profile|song|music)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (positive) {
+                      if (/^(good|great) (response|reply|answer|message)$/.test(label) ||
+                          /^like (the )?(response|reply|answer|message)$/.test(label) ||
+                          label === 'thumbs up' ||
+                          /^(this )?(response|reply|answer) (was|is) helpful$/.test(label)) score = 40;
+                      else if (/^(good|great) (response|reply|answer|message)( |$)/.test(label) ||
+                          /^like (the )?(response|reply|answer|message)( |$)/.test(label) ||
+                          label === 'helpful') score = 35;
+                      else if ((!label || /^(like|helpful)( |$)/.test(label)) &&
+                          /(thumbs[-_]?up|(^|[-_])like[-_]?(response|reply|answer|message)|good[-_]?(response|reply|answer)|positive[-_]?feedback)/.test(testid) &&
+                          !/(dislike|thumbs[-_]?down|not[-_]?helpful|bad[-_]?response|negative)/.test(testid)) score = 25;
+                      else if (label === 'like' && box &&
+                          dist < 420 * 420) score = 10;
+                    } else {
+                      if (/^(bad|poor) (response|reply|answer|message)$/.test(label) ||
+                          /^dislike (the )?(response|reply|answer|message)$/.test(label) ||
+                          label === 'thumbs down' ||
+                          label === 'not helpful' ||
+                          /^(this )?(response|reply|answer) (was|is) not helpful$/.test(label)) score = 40;
+                      else if (/^(bad|poor) (response|reply|answer|message)( |$)/.test(label) ||
+                          /^dislike (the )?(response|reply|answer|message)( |$)/.test(label) ||
+                          label === 'unhelpful') score = 35;
+                      else if ((!label || /^(dislike|unhelpful)( |$)/.test(label)) &&
+                          /(thumbs[-_]?down|dislike|bad[-_]?(response|reply|answer)|not[-_]?helpful|negative[-_]?feedback)/.test(testid)) score = 25;
+                      else if (label === 'dislike' && box &&
+                          dist < 420 * 420) score = 10;
+                    }
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  if (best.getAttribute &&
+                      best.getAttribute('aria-pressed') === 'true') {
+                    return 'already';
+                  }
+                  best.click();
+                  afterClick(best);
+                  return positive ? 'liked' : 'disliked';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
