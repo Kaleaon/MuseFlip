@@ -7,6 +7,7 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
@@ -545,6 +546,23 @@ internal class PopupManager(private val activity: MainActivity) {
                 // page does.
                 return create(resultMsg)
             }
+
+            override fun onShowCustomView(
+                view: View,
+                callback: WebChromeClient.CustomViewCallback,
+            ) {
+                // Same full-screen hosting as the main page, owned
+                // by this popup so closing it leaves full screen.
+                if (popup in views) {
+                    activity.showFullscreen(popup, view, callback)
+                } else {
+                    callback.onCustomViewHidden()
+                }
+            }
+
+            override fun onHideCustomView() {
+                activity.hideFullscreen(popup)
+            }
         }
 
     /**
@@ -651,6 +669,10 @@ internal class PopupManager(private val activity: MainActivity) {
             activity.markPageLoading(popup, false)
             activity.rootLayout.removeView(popup)
             views.remove(popup)
+            // A popup that owned full screen takes it down with
+            // it; after views.remove so focus lands on the next
+            // visible page, not this one.
+            activity.hideFullscreen(popup)
             // Hand the keys back: to the next popup still on screen, else to
             // the main WebView, so D-pad/typing never target a detached view.
             if (!immediate) {

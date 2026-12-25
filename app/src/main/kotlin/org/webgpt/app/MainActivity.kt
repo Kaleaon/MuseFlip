@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Toast
@@ -109,6 +110,101 @@ class MainActivity : Activity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    // HTML full screen (a video or page element): neither chrome
+    // client handled onShowCustomView, so the request was refused
+    // silently and full screen simply never happened. One custom
+    // view at a time, owned by the WebView that asked (main or a
+    // popup); Back leaves it before anything else Back means.
+    private var fullscreenView: View? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var fullscreenOwner: WebView? = null
+    private var savedSystemUiVisibility: Int? = null
+
+    internal val isFullscreenShowing: Boolean
+        get() = fullscreenView != null
+
+    @Suppress("DEPRECATION")
+    internal fun showFullscreen(
+        owner: WebView,
+        customView: View,
+        callback: WebChromeClient.CustomViewCallback,
+    ) {
+        if (fullscreenView != null || !::rootLayout.isInitialized) {
+            // One at a time: tell the page its request was refused
+            // instead of leaving it waiting on a callback.
+            try {
+                callback.onCustomViewHidden()
+            } catch (t: Throwable) {
+                Log.e(TAG, "fullscreen refusal callback failed", t)
+            }
+            return
+        }
+        try {
+            (customView.parent as? ViewGroup)?.removeView(customView)
+            customView.setBackgroundColor(FULLSCREEN_BACKGROUND)
+            customView.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            customView.isFocusable = true
+            customView.isFocusableInTouchMode = true
+            fullscreenView = customView
+            fullscreenCallback = callback
+            fullscreenOwner = owner
+            rootLayout.addView(customView)
+            customView.requestFocus()
+            // A playing video must not sleep mid-scene; the saved
+            // keep-screen-on choice is reapplied on the way out.
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val decor = window.decorView
+            savedSystemUiVisibility = decor.systemUiVisibility
+            decor.systemUiVisibility = decor.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            Toast.makeText(this, R.string.fullscreen_started, Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            Log.e(TAG, "showFullscreen failed", t)
+            hideFullscreen(owner)
+        }
+    }
+
+    /**
+     * Leaves full screen, if [owner] is the view that asked for it
+     * (null owner: whoever asked). Returns true when one was up.
+     * Fields clear before the callback, so the page answering with
+     * onHideCustomView cannot re-enter.
+     */
+    @Suppress("DEPRECATION")
+    internal fun hideFullscreen(owner: WebView? = null): Boolean {
+        val view = fullscreenView ?: return false
+        if (owner != null && owner !== fullscreenOwner) return false
+        val callback = fullscreenCallback
+        fullscreenView = null
+        fullscreenCallback = null
+        fullscreenOwner = null
+        try {
+            rootLayout.removeView(view)
+        } catch (t: Throwable) {
+            Log.e(TAG, "fullscreen view removal failed", t)
+        }
+        savedSystemUiVisibility?.let { window.decorView.systemUiVisibility = it }
+        savedSystemUiVisibility = null
+        applySystemBarColors()
+        applyKeepScreenOn()
+        // Hand the keys back to the visible page.
+        (popups.topPopup() ?: webViewOrNull)?.requestFocus()
+        try {
+            callback?.onCustomViewHidden()
+        } catch (t: Throwable) {
+            Log.e(TAG, "fullscreen hidden callback failed", t)
+        }
+        return true
     }
 
     internal val share = ShareHandler(this)
@@ -351,6 +447,7 @@ class MainActivity : Activity() {
     /** Replaces a dead main WebView with a fresh one (renderer crash path). */
     internal fun recreateMainWebView() {
         val dead = webView
+        hideFullscreen(dead)
         try {
             rootLayout.removeView(dead)
             // destroy() is deferred: this runs inside onRenderProcessGone of the
@@ -577,6 +674,9 @@ class MainActivity : Activity() {
      *  (KeypadLayer intercepts first while typing, to leave the message box.) */
     internal fun handleBackKey() {
         when {
+            // Full screen first: Back leaving a video must not also
+            // close the popup or walk history underneath it.
+            hideFullscreen() -> Unit
             popups.closeTop() -> Unit
             // A hung load is what Back means in every browser: stop it
             // first, so the first press on a stuck page never exits the
@@ -614,6 +714,7 @@ class MainActivity : Activity() {
         // A clean destroy is not a crash. Resetting here stops abandoned launches
         // (swipe-away) from counting toward the "pick another WebView" bounce.
         CrashTracker.reset()
+        hideFullscreen()
         popups.destroyAll()
         webClients.dismissOfflineDialog()
         // Not initialized when onCreate bailed out early (share relay, pre-launch checks).
@@ -638,6 +739,7 @@ class MainActivity : Activity() {
         const val SPLASH_FADE_MS = 300L
 
         // Neutral surface colors matching the site's light/dark themes.
+        const val FULLSCREEN_BACKGROUND = 0xFF000000.toInt()
         const val DARK_BACKGROUND = 0xFF0D0D0D.toInt()
         const val LIGHT_BACKGROUND = 0xFFFFFFFF.toInt()
     }

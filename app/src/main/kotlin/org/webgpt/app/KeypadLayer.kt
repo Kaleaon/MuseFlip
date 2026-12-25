@@ -72,6 +72,26 @@ internal class KeypadLayer(
     /** @return true if the key was consumed. */
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
+        // Full screen (video): the page is hidden behind the
+        // custom view, so no key may drive it. Back, the right
+        // softkey and Escape leave full screen; the volume keys
+        // stay volume keys even while the video is paused; every
+        // other borrowed key is swallowed until Back.
+        if (activity.isFullscreenShowing) {
+            if (code == KeyEvent.KEYCODE_VOLUME_UP ||
+                code == KeyEvent.KEYCODE_VOLUME_DOWN
+            ) {
+                return false
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                (code == KeyEvent.KEYCODE_BACK ||
+                    code == KeyEvent.KEYCODE_SOFT_RIGHT ||
+                    code == KeyEvent.KEYCODE_ESCAPE)
+            ) {
+                activity.handleBackKey()
+            }
+            return code in HANDLED_KEYS
+        }
         // Side volume keys scroll the page (a flip phone's easiest
         // long-read keys, and D-pad Up/Down are busy stepping the
         // highlight's neighbours in some layouts) — but only while

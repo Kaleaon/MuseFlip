@@ -7,6 +7,7 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.util.Log
+import android.view.View
 import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
@@ -144,6 +145,20 @@ internal class WebClients(private val activity: MainActivity) {
             // Routing happens in the popup's own shouldOverrideUrlLoading:
             // internal pages load in the popup, external hosts go to the browser.
             return activity.popups.create(resultMsg)
+        }
+
+        override fun onShowCustomView(
+            view: View,
+            callback: WebChromeClient.CustomViewCallback,
+        ) {
+            // HTML full screen (video): the activity hosts the
+            // custom view; Back leaves it (see MainActivity).
+            activity.webViewOrNull?.let { activity.showFullscreen(it, view, callback) }
+                ?: callback.onCustomViewHidden()
+        }
+
+        override fun onHideCustomView() {
+            activity.hideFullscreen(activity.webViewOrNull)
         }
     }
 
