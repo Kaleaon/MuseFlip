@@ -196,6 +196,70 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
 }
 
 /**
+ * Keypad shortcut for a list row, by the key printed in front of it:
+ * rows one to nine carry their number, and the bottom row of the
+ * keypad carries the next three — 0, *, # in keypad order. The menu
+ * lists run past nine rows (fifteen at the top level, fourteen in a
+ * group), so stopping at 9 left the rows just past the everyday ones
+ * — the first groups, More/Continue last reply — a D-pad walk away
+ * while three keys sat unused. Rows past the twelfth still walk,
+ * wrap and page like before. Null past the twelfth row.
+ */
+internal fun listShortcutLabel(index: Int): String? = when (index) {
+    in 0..8 -> "${index + 1}"
+    9 -> "0"
+    10 -> "*"
+    11 -> "#"
+    else -> null
+}
+
+/** Row a keypad shortcut key picks, or null for any other key. */
+internal fun listShortcutIndex(keyCode: Int): Int? = when (keyCode) {
+    in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_1
+    KeyEvent.KEYCODE_0 -> 9
+    KeyEvent.KEYCODE_STAR -> 10
+    KeyEvent.KEYCODE_POUND -> 11
+    else -> null
+}
+
+/** List labels with their shortcut key in front, where a row has one. */
+internal fun numberedListItems(labels: List<String>): Array<String> =
+    labels.mapIndexed { index, label ->
+        listShortcutLabel(index)?.let { key -> "$key. $label" } ?: label
+    }.toTypedArray()
+
+/**
+ * Shortcut keys for a setItems dialog: pressing the key printed in
+ * front of a row picks it at once (the menu had this for 1-9; page
+ * history and saved pages, the other lists a keypad user walks, had
+ * no shortcut at all). The right softkey cancels, since RIGHT is
+ * Back on this phone and a dialog that only answers the hardware
+ * Back key strands that habit. [pick] is the same action the list's
+ * own click runs; the dialog dismisses first, like a click does.
+ */
+internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
+    setOnKeyListener { _, keyCode, event ->
+        val index = listShortcutIndex(keyCode)
+        when {
+            event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 &&
+                keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                cancel()
+                true
+            }
+            event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 &&
+                index != null && index < count -> {
+                dismiss()
+                pick(index)
+                true
+            }
+            else -> false
+        }
+    }
+}
+
+/**
  * Page JS dialogs (alert/confirm/prompt). Without these overrides the page's
  * call simply never answers, which reads as a hang on a keypad phone. Each
  * dialog lands focus on its primary control; Back cancels the JS call.

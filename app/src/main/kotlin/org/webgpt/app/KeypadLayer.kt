@@ -927,8 +927,9 @@ internal class KeypadLayer(
             ?: 0
 
     /**
-     * One menu list, main or group: first nine rows numbered, that
-     * number key picks at once, D-pad wraps and pages (focusListItem),
+     * One menu list, main or group: the first twelve rows carry their
+     * keypad shortcut (1-9, then 0, *, # — see listShortcutLabel),
+     * that key picks at once, D-pad wraps and pages (focusListItem),
      * and Back — right softkey included, since RIGHT is Back on this
      * phone — cancels. A group's cancel returns to the main menu
      * instead of dropping the user back on the page mid-errand.
@@ -939,10 +940,7 @@ internal class KeypadLayer(
         startRow: Int,
         onBack: (() -> Unit)? = null,
     ) {
-        val items = entries.mapIndexed { index, entry ->
-            val label = activity.getString(entry.first)
-            if (index < 9) "${index + 1}. $label" else label
-        }.toTypedArray()
+        val items = numberedListItems(entries.map { activity.getString(it.first) })
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(title)
             .setItems(items) { _, which -> entries[which].second() }
@@ -950,25 +948,7 @@ internal class KeypadLayer(
         if (onBack != null) {
             dialog.setOnCancelListener { onBack?.invoke() }
         }
-        dialog.setOnKeyListener { _, keyCode, event ->
-            val index = keyCode - KeyEvent.KEYCODE_1
-            when {
-                event.action == KeyEvent.ACTION_DOWN &&
-                    event.repeatCount == 0 &&
-                    keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
-                    dialog.cancel()
-                    true
-                }
-                event.action == KeyEvent.ACTION_DOWN &&
-                    event.repeatCount == 0 && index in 0..8 &&
-                    index < entries.size -> {
-                    dialog.dismiss()
-                    entries[index].second()
-                    true
-                }
-                else -> false
-            }
-        }
+        dialog.pickListRowByKey(entries.size) { which -> entries[which].second() }
         dialog.focusListItem(startRow)
     }
 
@@ -1004,7 +984,10 @@ internal class KeypadLayer(
         val urls = (0 until history.size).map { index ->
             history.getItemAtIndex(index)?.url.orEmpty()
         }
-        val items = titles.mapIndexed { index, title ->
+        // Numbered like the menu (1-9, 0, *, #): jumping several pages
+        // back is the whole point of this list, and it had no shortcut
+        // but a D-pad walk from the current row.
+        val items = numberedListItems(titles.mapIndexed { index, title ->
             val address = shortAddress(urls[index])
             val label = when {
                 title.isEmpty() ->
@@ -1018,26 +1001,28 @@ internal class KeypadLayer(
             } else {
                 label
             }
-        }.toTypedArray()
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.keypad_menu_history)
-            .setItems(items) { _, which ->
-                val delta = which - current
-                when {
-                    delta == 0 ->
-                        toast(activity.getString(R.string.keypad_history_here))
-                    // The page can navigate itself under the open dialog;
-                    // jumping by a stale offset would land somewhere the
-                    // row never named, so re-check before moving.
-                    webView.parent == null || !historyStillMatches(webView, urls, current) ->
-                        toast(activity.getString(R.string.keypad_history_changed))
-                    else -> {
-                        if (findView === webView) clearFind()
-                        webView.goBackOrForward(delta)
-                    }
+        })
+        fun pick(which: Int) {
+            val delta = which - current
+            when {
+                delta == 0 ->
+                    toast(activity.getString(R.string.keypad_history_here))
+                // The page can navigate itself under the open dialog;
+                // jumping by a stale offset would land somewhere the
+                // row never named, so re-check before moving.
+                webView.parent == null || !historyStillMatches(webView, urls, current) ->
+                    toast(activity.getString(R.string.keypad_history_changed))
+                else -> {
+                    if (findView === webView) clearFind()
+                    webView.goBackOrForward(delta)
                 }
             }
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_history)
+            .setItems(items) { _, which -> pick(which) }
             .show()
+        dialog.pickListRowByKey(items.size) { which -> pick(which) }
         dialog.focusListItem(current)
     }
 
@@ -1965,9 +1950,13 @@ internal class KeypadLayer(
         }
     }
 
-    /** Row labels for the saved-pages dialogs, shared by all three. */
+    /**
+     * Row labels for the saved-pages dialogs, shared by all three.
+     * Numbered like the menu (1-9, 0, *, #) so a saved chat opens by
+     * its key instead of a D-pad walk down the list.
+     */
     private fun savedPageItems(pages: List<SavedPages.Page>): Array<String> =
-        pages.map { page ->
+        numberedListItems(pages.map { page ->
             val address = shortAddress(page.url)
             when {
                 page.title.isEmpty() ->
@@ -1978,7 +1967,7 @@ internal class KeypadLayer(
                     address.isNotEmpty() -> "${page.title} — $address"
                 else -> page.title
             }
-        }.toTypedArray()
+        })
 
     /**
      * Menu Saved pages: newest first, Center reopens the page in the
@@ -2000,18 +1989,19 @@ internal class KeypadLayer(
             toast(activity.getString(R.string.keypad_saved_none))
             return
         }
+        fun pick(which: Int) {
+            val webView = activity.webViewOrNull ?: return
+            val target = pages[which].url
+            if (webView.url?.trim() == target) {
+                toast(activity.getString(R.string.keypad_saved_here))
+            } else {
+                if (findView === webView) clearFind()
+                webView.loadSiteUrl(target)
+            }
+        }
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_saved_pages)
-            .setItems(savedPageItems(pages)) { _, which ->
-                val webView = activity.webViewOrNull ?: return@setItems
-                val target = pages[which].url
-                if (webView.url?.trim() == target) {
-                    toast(activity.getString(R.string.keypad_saved_here))
-                } else {
-                    if (findView === webView) clearFind()
-                    webView.loadSiteUrl(target)
-                }
-            }
+            .setItems(savedPageItems(pages)) { _, which -> pick(which) }
             .setPositiveButton(R.string.keypad_saved_rename) { _, _ ->
                 pickSavedPage(remove = false)
             }
@@ -2031,6 +2021,7 @@ internal class KeypadLayer(
         ).forEach { which ->
             dialog.getButton(which)?.nextFocusUpId = android.R.id.list
         }
+        dialog.pickListRowByKey(pages.size) { which -> pick(which) }
         // No Down wrap here: Down past the last row must reach the
         // Rename/Remove/Cancel buttons, not jump back to the top.
         dialog.focusListItem(0, wrapDown = false)
@@ -2048,32 +2039,34 @@ internal class KeypadLayer(
             toast(activity.getString(R.string.keypad_saved_none))
             return
         }
+        fun pick(which: Int) {
+            val page = pages[which]
+            if (remove) {
+                if (SavedPages.remove(activity, page.url)) {
+                    toast(activity.getString(R.string.keypad_saved_removed))
+                } else {
+                    toast(activity.getString(R.string.keypad_saved_gone))
+                }
+                // Back to the list: removing several stale pages in
+                // a row should not mean reopening the menu each time.
+                // An emptied list says so instead of opening blank.
+                showSavedPages()
+            } else {
+                renameSavedPage(page)
+            }
+        }
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(
                 if (remove) R.string.keypad_saved_remove_title
                 else R.string.keypad_saved_rename_title
             )
-            .setItems(savedPageItems(pages)) { _, which ->
-                val page = pages[which]
-                if (remove) {
-                    if (SavedPages.remove(activity, page.url)) {
-                        toast(activity.getString(R.string.keypad_saved_removed))
-                    } else {
-                        toast(activity.getString(R.string.keypad_saved_gone))
-                    }
-                    // Back to the list: removing several stale pages in
-                    // a row should not mean reopening the menu each time.
-                    // An emptied list says so instead of opening blank.
-                    showSavedPages()
-                } else {
-                    renameSavedPage(page)
-                }
-            }
+            .setItems(savedPageItems(pages)) { _, which -> pick(which) }
             .setNegativeButton(android.R.string.cancel) { _, _ ->
                 showSavedPages()
             }
             .setOnCancelListener { showSavedPages() }
             .show()
+        dialog.pickListRowByKey(pages.size) { which -> pick(which) }
         // No Down wrap: Down past the last row still reaches Cancel.
         dialog.focusListItem(0, wrapDown = false)
     }
