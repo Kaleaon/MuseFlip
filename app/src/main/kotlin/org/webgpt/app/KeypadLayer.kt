@@ -377,12 +377,17 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_images_on
             }) to { togglePageImages() },
+            // Clear page cache: the fix for a page stuck on an old
+            // version, and a way to hand storage back on a small phone.
+            // It asks first (see clearPageCache) because the next pages
+            // pay for the rebuild in load time and data.
+            R.string.keypad_menu_clear_cache to { clearPageCache() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-three rows (thirty-four with Clear find or Stop loading)
+        // Thirty-four rows (thirty-five with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -874,6 +879,39 @@ internal class KeypadLayer(
                 else R.string.keypad_images_off
             )
         )
+    }
+
+    /**
+     * Menu Clear page cache: throws away the WebView resource cache
+     * (copies of page files kept to load faster), for a page stuck on
+     * an old version or to free space on a small phone. The cache is
+     * per-app, so one call covers the main page and every popup.
+     * Cookies and DOM storage are deliberately untouched — clearing
+     * those would sign the user out, and persistent login is the
+     * point — and the page on screen is not reloaded, so a draft or
+     * half-finished sign-in survives. It asks first, landing D-pad
+     * focus on Keep cache: the cost is real (next pages load slower
+     * and use more data while the cache rebuilds), so an accidental
+     * Center must not spend it.
+     */
+    private fun clearPageCache() {
+        val webView = activeView()
+        if (webView == null) {
+            toast(activity.getString(R.string.keypad_cache_unavailable))
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_clear_cache)
+            .setMessage(R.string.keypad_cache_clear_body)
+            .setPositiveButton(R.string.keypad_cache_clear_confirm) { _, _ ->
+                webView.clearCache(true)
+                toast(activity.getString(R.string.keypad_cache_cleared))
+            }
+            .setNegativeButton(R.string.keypad_cache_keep, null)
+            .show()
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
+            button.post { button.requestFocus() }
+        }
     }
 
     private fun zoomPage(inward: Boolean) {
