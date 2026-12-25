@@ -249,6 +249,27 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Attach file: click the page's own attach control beside the
+     * message box, so adding a photo or file does not mean stepping the
+     * highlight onto a small icon button first. The helper only clicks
+     * a control positively named as attach/upload (or a bare Add/+ right
+     * beside the box); a remove-attachment or add-elsewhere button must
+     * never fire. What opens next — the phone's file picker, or the
+     * page's own add menu — is driven with the D-pad either way.
+     */
+    private fun attachFile() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.attachFile();") { value ->
+            when (parseJsString(value)) {
+                "opened" -> toast(activity.getString(R.string.keypad_attach_opening))
+                "disabled" -> toast(activity.getString(R.string.keypad_attach_disabled))
+                "nobtn" -> toast(activity.getString(R.string.keypad_attach_none))
+                else -> toast(activity.getString(R.string.keypad_no_composer))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -306,6 +327,10 @@ internal class KeypadLayer(
             R.string.keypad_menu_share to {
                 activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
             },
+            // Attach sits just past the numbered nine, beside Share:
+            // the page's attach button is a small icon the highlight
+            // otherwise has to hunt for before a file can be added.
+            R.string.keypad_menu_attach to { attachFile() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -455,7 +480,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-nine rows, plus up to three that only appear while
+        // Forty rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1763,7 +1788,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.sendMessage) return;
+              if (window.__flipgpt && window.__flipgpt.attachFile) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2163,6 +2188,69 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'sent';
+                },
+                // Menu Attach file: open the page's own attach control
+                // without stepping the highlight onto its icon. Only a
+                // control positively named as attach/upload counts —
+                // "remove attachment", an attachment preview, or an
+                // "add" for something else must never fire. A bare
+                // Add or + counts only right beside the message box,
+                // where that is what it means. A matched but disabled
+                // control is reported, not clicked around.
+                attachFile: function () {
+                  var box = composer();
+                  if (!box) return 'none';
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var br = box.getBoundingClientRect();
+                  var bcx = (br.left || 0) + br.width / 2;
+                  var bcy = (br.top || 0) + br.height / 2;
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    var raw = (el.textContent || '').replace(/\s+/g, '');
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = dx * dx + dy * dy;
+                    var score = 0;
+                    if (/^(attach|add|upload) (a )?(file|files|attachment|attachments|photo|photos|image|images)( |$)/.test(label) ||
+                        label === 'attach' || label === 'upload') score = 40;
+                    else if (/^(attach|upload)( |$)/.test(label) &&
+                        !/^(attach|upload) (to|progress|complete|failed)/.test(label)) score = 30;
+                    else if ((!label || /^(attach|add|upload)( |$)/.test(label)) &&
+                        /(^|[-_])(attach|upload)($|[-_])|(attach|upload|add)[-_]?(file|attachment|button)/.test(testid)) score = 25;
+                    else if ((label === 'add' || raw === '+' || raw === '＋') &&
+                        dist < 260 * 260) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'opened';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
