@@ -8,6 +8,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.view.animation.LinearInterpolator
+import android.webkit.WebView
 import android.widget.ImageView
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
@@ -23,7 +24,19 @@ internal class LoadingScreen(private val activity: MainActivity) {
     private val logo: ImageView = activity.findViewById(R.id.loading_logo)
     val progressBar: LinearProgressIndicator = activity.findViewById(R.id.loading_progress_bar)
 
+    /** Top bar for loads after the first one; see [onVisiblePageProgress]. */
+    private val pageProgressBar: LinearProgressIndicator =
+        activity.findViewById(R.id.page_progress_bar)
+
+    /** The page whose load [pageProgressBar] is tracking, if any. */
+    private var pageProgressOwner: WebView? = null
+
     private var logoAnimation: AnimatorSet? = null
+
+    /** The Settings toggle both progress bars answer to, read fresh each time. */
+    private fun progressEnabled(): Boolean =
+        runCatching { activity.appPrefs.getBoolean(App.PREF_LOADING_PROGRESS, false) }
+            .getOrDefault(false)
 
     /** Black logo on the light background, white logo on the dark one. */
     fun updateLogoForTheme() {
@@ -38,8 +51,7 @@ internal class LoadingScreen(private val activity: MainActivity) {
      * next load without a restart.
      */
     fun syncProgressBar() {
-        val show = runCatching { activity.appPrefs.getBoolean(App.PREF_LOADING_PROGRESS, false) }
-            .getOrDefault(false)
+        val show = progressEnabled()
         progressBar.visibility = if (show) View.VISIBLE else View.GONE
         if (show) progressBar.setProgressCompat(0, false)
     }
@@ -54,6 +66,54 @@ internal class LoadingScreen(private val activity: MainActivity) {
         if (progressBar.visibility == View.VISIBLE && !activity.initialLoadComplete) {
             progressBar.setProgressCompat(rawPercent * MAX_RAW_PROGRESS / 100, true)
         }
+    }
+
+    /**
+     * Reports load progress for the page on screen after the first load:
+     * a reload, a history step, or a sign-in popup. Those loads had no
+     * progress sign at all — the overlay bar only ever covered the
+     * initial load, and popups reported progress to nobody — so a slow
+     * sign-in hop looked exactly like a hung one. Callers pass only the
+     * visible page (the main page with no popup up, or the top popup);
+     * a hidden page loading behind it never drives the bar. The same
+     * Settings toggle as the overlay bar governs it, read fresh so
+     * turning it off mid-load takes the bar away. Unlike the overlay
+     * bar this one is honest raw progress: reaching 100, finishing,
+     * failing or being stopped all clear it (see [clearPageProgress],
+     * fed by MainActivity.markPageLoading).
+     */
+    fun onVisiblePageProgress(owner: WebView, rawPercent: Int) {
+        // The overlay and its bar own the first load; a second bar at
+        // the same edge would only double it.
+        if (!activity.initialLoadComplete) return
+        if (!progressEnabled()) {
+            clearPageProgress(owner)
+            return
+        }
+        val percent = rawPercent.coerceIn(0, 100)
+        if (percent >= 100) {
+            clearPageProgress(owner)
+            return
+        }
+        pageProgressOwner = owner
+        pageProgressBar.visibility = View.VISIBLE
+        // A popup is added to the layout after the bar, so without
+        // this the sign-in page would paint over its own progress.
+        pageProgressBar.bringToFront()
+        pageProgressBar.setProgressCompat(percent, true)
+    }
+
+    /**
+     * Takes the page-load bar away when [owner]'s load ends — finished,
+     * failed, stopped, or its popup closed. Another page's bar is left
+     * alone: a hidden page finishing behind a sign-in popup must not
+     * clear the popup's progress.
+     */
+    fun clearPageProgress(owner: WebView) {
+        if (pageProgressOwner !== owner) return
+        pageProgressOwner = null
+        pageProgressBar.visibility = View.GONE
+        pageProgressBar.setProgressCompat(0, false)
     }
 
     /**

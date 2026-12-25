@@ -71,7 +71,18 @@ class MainActivity : Activity() {
         Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
 
     internal fun markPageLoading(view: WebView, loading: Boolean) {
-        if (loading) loadingViews.add(view) else loadingViews.remove(view)
+        if (loading) {
+            loadingViews.add(view)
+        } else {
+            loadingViews.remove(view)
+            // Every way a load ends funnels through here — finished,
+            // failed, stopped, popup closed — so the page-load
+            // progress bar is cleared here too and can never stick
+            // on screen over a page that is no longer loading.
+            if (::loadingScreen.isInitialized) {
+                loadingScreen.clearPageProgress(view)
+            }
+        }
     }
 
     internal fun isPageLoading(view: WebView?): Boolean =

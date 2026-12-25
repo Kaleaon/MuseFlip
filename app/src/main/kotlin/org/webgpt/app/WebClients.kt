@@ -78,6 +78,13 @@ internal class WebClients(private val activity: MainActivity) {
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             activity.loadingScreen.onPageProgress(newProgress.coerceIn(0, 100))
+            // After the first load the top bar tracks the page on
+            // screen; while a sign-in popup is up that page is the
+            // popup, and the main page loading behind it (the login
+            // refresh) must not drive the bar.
+            if (!activity.popups.hasOpenPopup()) {
+                activity.loadingScreen.onVisiblePageProgress(view, newProgress)
+            }
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {

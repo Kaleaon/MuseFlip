@@ -482,6 +482,17 @@ internal class PopupManager(private val activity: MainActivity) {
                 reloadMainAfterLogin(state)
             }
 
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                // A sign-in hop loading with no progress sign looks
+                // hung; the top bar tracks it like a main-page load.
+                // Only the popup on screen drives the bar: a detached
+                // popup (an external link not yet routed out) and one
+                // covered by a newer popup stay silent.
+                if (popup in views && topPopup() === popup) {
+                    activity.loadingScreen.onVisiblePageProgress(popup, newProgress)
+                }
+            }
+
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 if (BuildConfig.EXPERIMENTAL) {
                     Log.d(TAG, "[popup] ${consoleMessage?.message()}")

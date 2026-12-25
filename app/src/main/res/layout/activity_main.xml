@@ -69,4 +69,21 @@
 
     </FrameLayout>
 
+    <!-- Page-load progress for loads after the first one (the overlay
+         bar above owns the initial load): reloads, history steps and
+         sign-in popups otherwise give no sign a page is still coming
+         on a phone with no browser chrome. Same Settings toggle and
+         pinned colors as the overlay bar; LoadingScreen shows it only
+         for the page on screen and brings it to the front over a
+         popup, which is added to this layout after it. -->
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/page_progress_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:indeterminate="false"
+        android:visibility="gone"
+        app:indicatorColor="@color/loading_progress_indicator"
+        app:trackColor="@color/loading_progress_track" />
+
 </FrameLayout>
