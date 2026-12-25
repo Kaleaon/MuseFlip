@@ -408,6 +408,28 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Share last reply: click the page's own share control for
+     * the latest reply, so sending it elsewhere does not mean
+     * stepping the highlight back through the chat onto a small
+     * share button. The helper only clicks a control positively
+     * named as sharing the reply (a bare Share counts only near
+     * the message box, where the latest reply sits); share-link,
+     * share-photo, share-chat and share-location controls must
+     * never fire from here — the plain Share row already shares
+     * the page address.
+     */
+    private fun shareLastReply() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(HELPER_JS + "\nwindow.__flipgpt.shareLastReply();") { value ->
+            when (parseJsString(value)) {
+                "sharing" -> toast(activity.getString(R.string.keypad_share_reply_opening))
+                "disabled" -> toast(activity.getString(R.string.keypad_share_reply_disabled))
+                else -> toast(activity.getString(R.string.keypad_share_reply_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -494,6 +516,10 @@ internal class KeypadLayer(
             // the other pair of small buttons back up the chat.
             R.string.keypad_menu_like_reply to { rateLastReply(positive = true) },
             R.string.keypad_menu_dislike_reply to { rateLastReply(positive = false) },
+            // Share last reply keeps Like/Dislike company: sending
+            // the reply elsewhere is the last of that row of small
+            // buttons back up the chat.
+            R.string.keypad_menu_share_reply to { shareLastReply() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1951,7 +1977,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.rateLastReply) return;
+              if (window.__flipgpt && window.__flipgpt.shareLastReply) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -2836,6 +2862,74 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return positive ? 'liked' : 'disliked';
+                },
+                // Menu Share last reply: open the page's own share
+                // for the latest reply without stepping the
+                // highlight back onto its share button. Only a
+                // control positively named as sharing the reply
+                // counts; a bare Share counts only near the message
+                // box, where the latest reply sits. Share-link,
+                // share-photo, share-chat/conversation and
+                // share-location controls never fire (the plain
+                // Share menu row already shares the page address).
+                // Several replies can each carry a button: the one
+                // nearest the box (the latest reply) wins, and
+                // with no box the last one on the page does.
+                shareLastReply: function () {
+                  var box = composer();
+                  var els = document.querySelectorAll('button,[role="button"]');
+                  var best = null, bestScore = 0, bestDist = 0;
+                  var disabledMatch = false;
+                  var bcx = 0, bcy = 0;
+                  if (box) {
+                    var br = box.getBoundingClientRect();
+                    bcx = (br.left || 0) + br.width / 2;
+                    bcy = (br.top || 0) + br.height / 2;
+                  }
+                  for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!visible(el)) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-hidden') === 'true') continue;
+                    var label = ((el.getAttribute('aria-label') || '') + ' ' +
+                      (el.getAttribute('title') || '')).toLowerCase()
+                      .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (!label) {
+                      label = (el.textContent || '').toLowerCase()
+                        .replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    }
+                    if (/^share (link|url|address|photo|picture|image|video|chat|conversation|profile|location|contact|file|document|screen|page|post)( |$)/.test(label)) continue;
+                    var testid = (el.getAttribute('data-testid') || '')
+                      .toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var dx = ((r.left || 0) + r.width / 2) - bcx;
+                    var dy = ((r.top || 0) + r.height / 2) - bcy;
+                    var dist = box ? dx * dx + dy * dy : -i;
+                    var score = 0;
+                    if (/^share (the )?(response|reply|answer|message)$/.test(label)) score = 40;
+                    else if (/^share (the )?(response|reply|answer|message)( |$)/.test(label)) score = 35;
+                    else if ((!label || /^share( |$)/.test(label)) &&
+                        /(^|[-_])share[-_]?(response|reply|answer|message)($|[-_])|(response|reply|answer|message)[-_]share/.test(testid) &&
+                        !/share[-_]?(link|url|photo|image|chat|conversation|profile|location|contact|file|document|screen)/.test(testid)) score = 25;
+                    else if (label === 'share' && box &&
+                        dist < 420 * 420) score = 10;
+                    if (!score) continue;
+                    if (el.disabled ||
+                        (el.getAttribute &&
+                         el.getAttribute('aria-disabled') === 'true')) {
+                      disabledMatch = true;
+                      continue;
+                    }
+                    if (score > bestScore ||
+                        (score === bestScore && dist < bestDist)) {
+                      best = el; bestScore = score; bestDist = dist;
+                    }
+                  }
+                  if (!best) return disabledMatch ? 'disabled' : 'nobtn';
+                  mark(best);
+                  best.click();
+                  afterClick(best);
+                  return 'sharing';
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
