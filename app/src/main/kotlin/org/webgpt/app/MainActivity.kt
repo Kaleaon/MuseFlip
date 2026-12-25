@@ -376,6 +376,9 @@ class MainActivity : Activity() {
         setupMainWebView()
     }
 
+    // PopupManager.create mirrors these settings for sign-in/share
+    // popups; a setting added here belongs there too, or the popup
+    // quietly becomes the weaker view.
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(settings: WebSettings) {
         settings.apply {

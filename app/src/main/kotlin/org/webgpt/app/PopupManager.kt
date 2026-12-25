@@ -91,6 +91,25 @@ internal class PopupManager(private val activity: MainActivity) {
             loadsImagesAutomatically = PageImages.isEnabled(activity)
             allowFileAccess = false
             allowContentAccess = false
+            // Same security posture as the main page (see
+            // MainActivity.configureWebView): a sign-in popup is the
+            // most sensitive page in the app, so it must not be the
+            // one place http:// subresources are let into an HTTPS
+            // page, or the one view without Safe Browsing. These were
+            // missing here while the main view had them.
+            blockNetworkImage = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+            // Same viewport and media rules as the main page: without
+            // the wide viewport a sign-in page can render at desktop
+            // width and shrink to unreadable on a 480-wide screen,
+            // and voice/media in a popup should not need a touch
+            // gesture this phone cannot make.
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mediaPlaybackRequiresUserGesture = false
         }
 
         // Third-party cookies stay enabled here: the Muse sign-in redirect
