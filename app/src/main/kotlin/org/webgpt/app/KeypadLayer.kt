@@ -100,6 +100,30 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
             KeyEvent.KEYCODE_DPAD_LEFT -> unlessEditing(event) { eval("stepFocus(-1)") }
             KeyEvent.KEYCODE_DPAD_RIGHT -> unlessEditing(event) { eval("stepFocus(1)") }
+            // Keyboard mirror keys, for keypad phones and Bluetooth
+            // keyboards that have them (the Schok keypad does not):
+            // Tab steps the highlight like D-pad Right, Shift+Tab back
+            // like Left, Page Up/Down scroll like D-pad Up/Down, and
+            // Home/End jump to the page edges like the menu rows.
+            // While typing they are handed to the page untouched, so
+            // Tab still moves between sign-in fields. Dialogs are
+            // separate windows and never reach this handler, so Tab
+            // keeps its native button-to-button walk there.
+            KeyEvent.KEYCODE_TAB ->
+                unlessEditing(event) {
+                    eval(if (event.isShiftPressed) "stepFocus(-1)" else "stepFocus(1)")
+                }
+            KeyEvent.KEYCODE_PAGE_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
+            KeyEvent.KEYCODE_PAGE_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            KeyEvent.KEYCODE_MOVE_HOME ->
+                if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = false) }
+            KeyEvent.KEYCODE_MOVE_END ->
+                if (event.repeatCount == 0) unlessEditing(event) { scrollToEdge(bottom = true) }
+            // Escape mirrors the right softkey exactly: close a popup,
+            // leave the message box while typing, else go back.
+            KeyEvent.KEYCODE_ESCAPE -> {
+                if (event.repeatCount == 0) handleBack()
+            }
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER -> {
@@ -2215,6 +2239,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_POUND,
             KeyEvent.KEYCODE_STAR,
+            KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_PAGE_UP,
+            KeyEvent.KEYCODE_PAGE_DOWN,
+            KeyEvent.KEYCODE_MOVE_HOME,
+            KeyEvent.KEYCODE_MOVE_END,
+            KeyEvent.KEYCODE_ESCAPE,
         )
 
         /**
