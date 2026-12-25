@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.net.Uri
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -358,6 +359,11 @@ internal class KeypadLayer(
                 R.string.keypad_menu_save_page
             }) to { toggleSavedPage() },
             R.string.keypad_menu_saved_pages to { showSavedPages() },
+            // No address bar to type or paste a Muse link into either:
+            // this row is that address bar, one dialog at a time. It
+            // navigates the main page, so during a popup it explains
+            // instead, like Home above.
+            R.string.keypad_menu_go_address to { goToAddress() },
             // No address bar on a keypad phone: this row shows where the
             // visible page actually is (sign-in hops included) and can
             // copy the full address for pasting elsewhere.
@@ -420,7 +426,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-seven rows, plus up to three that only appear while
+        // Thirty-eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -1160,6 +1166,183 @@ internal class KeypadLayer(
             .setNegativeButton(android.R.string.ok, null)
             .show()
         body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Go to address: the address bar a keypad phone does not have.
+     * A Muse link copied from a message or another app otherwise has
+     * nowhere to go — Share can send it out, Saved pages can only keep
+     * pages already visited. The field starts with the clipboard's
+     * address when it holds one (selected, so typing replaces it and
+     * Enter just goes), because pasting on this phone means the menu
+     * Paste row into a text box, and this dialog is that box. A bare
+     * path opens on muse.ai; a full address follows the same rules
+     * as a tapped link — Muse and sign-in hosts load here, anything
+     * else goes to the phone's browser, and on a phone with no
+     * browser it loads here instead of stranding the user (Joe,
+     * Dec 24, 2026). Only http/https ever loads: a typed javascript:,
+     * file: or data: address is refused, never run. An address that
+     * does not parse keeps the dialog open with the text still in it,
+     * so a long link typed on a keypad is never thrown away by one
+     * wrong press. It navigates the main page, so during a popup it
+     * explains instead, like Home.
+     */
+    private fun goToAddress() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull
+        if (webView == null) {
+            toast(activity.getString(R.string.keypad_go_unavailable))
+            return
+        }
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        // Only an address-shaped clipboard starts the field: a copied
+        // word or draft must not turn into a muse.ai path unasked.
+        val copied = activity.clipboardText()
+            ?.takeIf { clip ->
+                val trimmed = clip.trim()
+                "://" in trimmed ||
+                    '.' in trimmed.substringBefore('/').substringBefore(' ')
+            }
+            ?.let { normalizeTypedAddress(it) }
+        val input = EditText(activity).apply {
+            if (copied != null) {
+                setText(copied)
+                setSelection(0, text.length)
+            }
+            hint = activity.getString(R.string.keypad_go_hint)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(pad, pad, pad, pad)
+            // D-pad Down from the field lands on the dialog's Go button.
+            nextFocusDownId = android.R.id.button1
+        }
+        var submitted = false
+        fun submit(dismiss: () -> Unit) {
+            if (submitted) return
+            val raw = input.text.toString().trim()
+            if (raw.isEmpty()) {
+                toast(activity.getString(R.string.keypad_go_empty))
+                return
+            }
+            val url = normalizeTypedAddress(raw)
+            if (url == null) {
+                toast(activity.getString(R.string.keypad_go_invalid))
+                return
+            }
+            if (url.trimEnd('/') == webView.url?.trim()?.trimEnd('/')) {
+                toast(activity.getString(R.string.keypad_go_here))
+                return
+            }
+            submitted = true
+            dismiss()
+            when (NavigationPolicy.decideMainFrame(url, signInContext = false)) {
+                NavigationPolicy.Decision.LOAD -> {
+                    if (findView === webView) clearFind()
+                    webView.loadSiteUrl(url)
+                }
+                NavigationPolicy.Decision.OPEN_EXTERNALLY -> {
+                    if (activity.openInBrowser(url, showToastIfMissing = false)) {
+                        toast(activity.getString(R.string.keypad_go_browser))
+                    } else {
+                        // No browser on this phone: the address was
+                        // typed on purpose, so load it here rather
+                        // than refuse it outright.
+                        toast(activity.getString(R.string.no_browser_opening_here))
+                        if (findView === webView) clearFind()
+                        webView.loadSiteUrl(url)
+                    }
+                }
+                // normalizeTypedAddress only returns http/https, so
+                // BLOCK (file:/content:) cannot reach here; refuse
+                // rather than load if that ever changes.
+                NavigationPolicy.Decision.BLOCK ->
+                    toast(activity.getString(R.string.keypad_go_invalid))
+            }
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_go_address)
+            .setView(input)
+            .setPositiveButton(R.string.keypad_go_confirm, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // The button must not auto-dismiss on a bad address (see the
+        // KDoc above), so its click goes through submit like Enter.
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
+            submit { dialog.dismiss() }
+        }
+        input.onEnterSubmit { submit { dialog.dismiss() } }
+        // Typing is the point: focus the field, not the button, and bind
+        // the IME to it the same way the composer path does.
+        input.requestFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        imm?.restartInput(input)
+        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    /**
+     * Turns what was typed or copied into an http/https address, or
+     * null when it is not one. A link buried in a copied message is
+     * pulled out of the words around it; a bare host gains https://;
+     * a bare path (or word) opens on muse.ai, since that is the site
+     * this app is for and typing the host on a keypad every time is
+     * the cost this row exists to remove. Anything with another
+     * scheme, embedded credentials, spaces, or no host is refused.
+     */
+    private fun normalizeTypedAddress(raw: String): String? {
+        var text = raw.trim()
+            .trim('<', '>', '"', '\'', '(', ')', '[', ']', '{', '}')
+        if (text.isEmpty()) return null
+        // A copied message around a link: take the link itself.
+        if (text.any { it.isWhitespace() }) {
+            text = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+                .find(text)?.value ?: return null
+        }
+        // Sentence punctuation a shared link picks up on its tail.
+        while (text.isNotEmpty() && text.last() in ".,;:!?)]}") {
+            text = text.dropLast(1)
+        }
+        if (text.isEmpty() || text.any { it.isWhitespace() }) return null
+        // A dotted prefix before the colon is a host with a port
+        // (muse.ai:443/...), not a scheme.
+        val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(text)
+            ?.groupValues?.get(1)?.lowercase()
+            ?.takeIf { '.' !in it }
+        val url = when {
+            scheme == "http" || scheme == "https" -> text
+            // Any other scheme (javascript:, file:, data:, intent:)
+            // is machinery, not an address to open.
+            scheme != null -> return null
+            text.startsWith("/") || text.startsWith("?") ||
+                text.startsWith("#") ->
+                SiteConfig.HOME_URL.trimEnd('/') + text
+            else -> {
+                val firstSegment = text.substringBefore('/')
+                    .substringBefore('?').substringBefore('#')
+                if ('.' in firstSegment &&
+                    firstSegment.all { it.isLetterOrDigit() || it in ".-:" }
+                ) {
+                    "https://$text"
+                } else {
+                    // A bare path or word: a page on muse.ai.
+                    SiteConfig.HOME_URL + text
+                }
+            }
+        }
+        val uri = try {
+            Uri.parse(url)
+        } catch (t: Throwable) {
+            null
+        } ?: return null
+        val host = uri.host
+        if (host.isNullOrEmpty() || !uri.userInfo.isNullOrEmpty()) return null
+        return url
     }
 
     /**
