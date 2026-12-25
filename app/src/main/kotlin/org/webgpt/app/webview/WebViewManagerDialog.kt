@@ -2,6 +2,7 @@ package org.webgpt.app.webview
 
 import android.app.Activity
 import android.content.DialogInterface
+import android.view.KeyEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -111,10 +112,36 @@ class WebViewManagerDialog @JvmOverloads constructor(
      */
     override fun show(): AlertDialog {
         val dialog = super.show()
-        // Right softkey is Back, like every other dialog — but only
-        // while this manager is cancelable: the forced-picker gate
-        // (MainActivity) must stay up until a provider is picked.
-        if (managerCancelable) dialog.cancelOnRightSoftkey()
+        // One key listener for both keypad jobs (a second setOnKeyListener
+        // would replace the first): right softkey is Back, like every
+        // other dialog — but only while this manager is cancelable, the
+        // forced-picker gate (MainActivity) must stay up until a provider
+        // is picked — and 1/2 jump straight to the Installed/Downloader
+        // tab (the number is in the tab label) instead of walking focus
+        // back up to the tabs from deep in a provider list. The tab keys
+        // work in the forced gate too; switching tabs picks nothing.
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+                false
+            } else when (keyCode) {
+                KeyEvent.KEYCODE_SOFT_RIGHT ->
+                    if (managerCancelable) {
+                        dialog.cancel()
+                        true
+                    } else {
+                        false
+                    }
+                KeyEvent.KEYCODE_1 -> {
+                    selectTab(R.id.btn_installed)
+                    true
+                }
+                KeyEvent.KEYCODE_2 -> {
+                    selectTab(R.id.btn_downloader)
+                    true
+                }
+                else -> false
+            }
+        }
         managerDialog = dialog
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
         // Keypad: land focus on the checked tab so D-pad Down walks the
@@ -124,6 +151,17 @@ class WebViewManagerDialog @JvmOverloads constructor(
             dialogView.findViewById<View>(R.id.btn_installed)?.requestFocus()
         }
         return dialog
+    }
+
+    /**
+     * Switches to the given tab and lands D-pad focus on its button, so
+     * Down walks that tab's rows from the top. Checking the already-checked
+     * tab fires no listener, which is fine: its rows are already showing,
+     * and the press still brings focus back up to the tab.
+     */
+    private fun selectTab(tabId: Int) {
+        dialogView.findViewById<MaterialButtonToggleGroup>(R.id.tgl_tab)?.check(tabId)
+        dialogView.findViewById<View>(tabId)?.requestFocus()
     }
 
     /** True if the user picked a different WebView than the one currently running (needs a restart). */
