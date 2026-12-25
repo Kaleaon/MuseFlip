@@ -343,6 +343,11 @@ internal class KeypadLayer(
             // means stepping back through every page between. The history
             // list jumps straight to the page picked.
             R.string.keypad_menu_history to { showHistory() },
+            // Clearing that list is the privacy companion to viewing
+            // it: hand the phone over, or just tidy up, without the
+            // sign-out row's cost of signing back in on a keypad. It
+            // asks first (see clearPageHistory).
+            R.string.keypad_menu_clear_history to { clearPageHistory() },
             // Saved pages (bookmarks): finding a chat again in the
             // site's own list is a long D-pad walk, so the main page can
             // be saved here and reopened from the list below. The save
@@ -415,7 +420,7 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-six rows, plus up to three that only appear while
+        // Thirty-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -958,6 +963,50 @@ internal class KeypadLayer(
                 toast(activity.getString(R.string.keypad_cache_cleared))
             }
             .setNegativeButton(R.string.keypad_cache_keep, null)
+            .show()
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
+            button.post { button.requestFocus() }
+        }
+    }
+
+    /**
+     * Menu Clear page history: empties the main page's back/forward
+     * list, so Page history, Back and Forward have nowhere to walk
+     * until the user moves to another page. The privacy tidy-up that
+     * does not cost a sign-in: cookies, site data, the page cache,
+     * saved pages and downloads are all untouched, and the page on
+     * screen is not reloaded, so a draft survives. Sign out remains
+     * the row for actually leaving the account. It asks first,
+     * landing D-pad focus on Keep history, because the list cannot
+     * be rebuilt once cleared and an accidental Center must not
+     * spend it. During a popup it explains instead: the history
+     * being cleared is the hidden main page's, and clearing under a
+     * half-finished sign-in helps nobody. With only the current
+     * page in the list there is nothing to clear, and it says so
+     * instead of asking a pointless question.
+     */
+    private fun clearPageHistory() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull
+        if (webView == null) {
+            toast(activity.getString(R.string.keypad_history_clear_unavailable))
+            return
+        }
+        if (webView.copyBackForwardList().size <= 1) {
+            toast(activity.getString(R.string.keypad_history_clear_none))
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_clear_history)
+            .setMessage(R.string.keypad_history_clear_body)
+            .setPositiveButton(R.string.keypad_history_clear_confirm) { _, _ ->
+                webView.clearHistory()
+                toast(activity.getString(R.string.keypad_history_cleared))
+            }
+            .setNegativeButton(R.string.keypad_history_keep, null)
             .show()
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
