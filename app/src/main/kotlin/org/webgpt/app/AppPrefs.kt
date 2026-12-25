@@ -98,6 +98,31 @@ internal object PageImages {
 }
 
 /**
+ * Persisted keep-screen-on choice from the keypad menu. Off is the
+ * default, so the phone's own screen timeout rules; on holds the
+ * window awake (FLAG_KEEP_SCREEN_ON, no permission needed) while
+ * MuseFlip is on screen, for reading a long reply or waiting on
+ * voice without the display sleeping mid-thought on a phone with no
+ * touch to wake it with a tap. Remembered across restarts, and only
+ * ever applies to this app's window — leaving MuseFlip lets the
+ * screen sleep as usual, so it cannot drain the battery in a pocket
+ * beyond the app being left open in front.
+ */
+internal object KeepScreenOn {
+    private const val PREF_KEY = "keypad_keep_screen_on"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.getBoolean(PREF_KEY, false)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.edit().putBoolean(PREF_KEY, enabled).apply()
+        return enabled
+    }
+}
+
+/**
  * Pages the user saved from the keypad menu (bookmarks), newest first.
  * Finding a chat again means walking the site's own list with the D-pad,
  * which is slow on a keypad phone; a saved page is one menu row and one

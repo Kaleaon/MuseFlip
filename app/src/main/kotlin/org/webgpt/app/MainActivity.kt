@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -95,6 +96,21 @@ class MainActivity : Activity() {
         return true
     }
 
+    /**
+     * Applies the saved keep-screen-on choice to this window. Called
+     * from onCreate and from the keypad menu toggle; the flag only
+     * holds the screen awake while this window is in front, so no
+     * wake-lock permission is involved and leaving the app restores
+     * the phone's own timeout.
+     */
+    internal fun applyKeepScreenOn() {
+        if (KeepScreenOn.isEnabled(this)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     internal val share = ShareHandler(this)
 
     /** Popup windows (sign-in chain, share menus, external links). */
@@ -125,6 +141,7 @@ class MainActivity : Activity() {
         if (!passesWebViewPreLaunchChecks()) return
 
         setContentView(R.layout.activity_main)
+        applyKeepScreenOn()
 
         webView = findViewById(R.id.activity_main_webview)
         rootLayout = webView.parent as ViewGroup

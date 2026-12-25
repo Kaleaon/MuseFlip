@@ -382,12 +382,22 @@ internal class KeypadLayer(
             // It asks first (see clearPageCache) because the next pages
             // pay for the rebuild in load time and data.
             R.string.keypad_menu_clear_cache to { clearPageCache() },
+            // Keep screen on/off, naming the state a press switches
+            // to like Images above: reading a long reply should not
+            // race the phone's screen timeout on a phone with no tap
+            // to wake it. Remembered (see KeepScreenOn); only holds
+            // while MuseFlip is in front.
+            (if (KeepScreenOn.isEnabled(activity)) {
+                R.string.keypad_menu_screen_off
+            } else {
+                R.string.keypad_menu_screen_on
+            }) to { toggleKeepScreenOn() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-four rows (thirty-five with Clear find or Stop loading)
+        // Thirty-five rows (thirty-six with Clear find or Stop loading)
         // is a long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
@@ -439,6 +449,10 @@ internal class KeypadLayer(
                 } else {
                     R.string.keypad_menu_desktop_site
                 }
+            // Keep screen on/off flips the same way; land on Clear
+            // page cache, the row it hangs off.
+            R.string.keypad_menu_screen_on,
+            R.string.keypad_menu_screen_off -> R.string.keypad_menu_clear_cache
             else -> R.string.keypad_menu_find
         }
         val startRow = entries.indexOfFirst { it.first == lastMenuRow }
@@ -912,6 +926,25 @@ internal class KeypadLayer(
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
+    }
+
+    /**
+     * Menu Keep screen on / Let screen sleep: flips the saved choice
+     * and applies it to the window at once, no reload, so a draft or
+     * sign-in survives either way. Safe during a popup — it is the
+     * window, not the page, that stays awake. The toast names the
+     * battery cost when turning it on, since a held-awake screen is
+     * the one menu toggle that spends power while doing nothing.
+     */
+    private fun toggleKeepScreenOn() {
+        val enabled = KeepScreenOn.toggle(activity)
+        activity.applyKeepScreenOn()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_screen_on
+                else R.string.keypad_screen_off
+            )
+        )
     }
 
     private fun zoomPage(inward: Boolean) {
