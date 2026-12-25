@@ -493,6 +493,10 @@ internal class PopupManager(private val activity: MainActivity) {
                 activity.webPermissions.handle(request)
             }
 
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                activity.webPermissions.cancelled(request)
+            }
+
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
                 showJsAlert(activity, message, result)
 

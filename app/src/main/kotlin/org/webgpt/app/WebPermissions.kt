@@ -3,6 +3,7 @@ package org.webgpt.app
 import android.Manifest
 import android.util.Log
 import android.webkit.PermissionRequest
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 
 /**
@@ -44,10 +45,21 @@ internal class WebPermissions(private val activity: MainActivity) {
         if (requestCode != RequestCodes.MEDIA_FOR_WEB) return
         val request = pending ?: return
         pending = null
-        grant(request)
+        grant(request, explainDenial = true)
     }
 
-    private fun grant(request: PermissionRequest) {
+    /**
+     * The page withdrew its request (it navigated away, or its
+     * WebView went) while the Android permission dialog was up.
+     * Drop the pending copy so the dialog's answer is not later
+     * granted to a dead request, and say nothing: the page that
+     * wanted the camera or microphone is no longer asking.
+     */
+    fun cancelled(request: PermissionRequest) {
+        if (pending === request) pending = null
+    }
+
+    private fun grant(request: PermissionRequest, explainDenial: Boolean = false) {
         val granted = request.resources.filter { resource ->
             androidPermissionFor(resource)?.let(activity::hasPermission) == true
         }
@@ -55,6 +67,31 @@ internal class WebPermissions(private val activity: MainActivity) {
             if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
         } catch (t: Throwable) {
             Log.e(TAG, "grantWebPermissionRequest failed", t)
+            return
+        }
+        // A no at the Android dialog otherwise looks like a dead
+        // voice or camera button: the page is told no and nothing
+        // on screen says why, or how to allow it later. Name what
+        // stayed off. A request for something MuseFlip never
+        // shares (protected media id, MIDI) is explained the same
+        // way instead of failing silently.
+        val deniedMedia = request.resources.filter { resource ->
+            androidPermissionFor(resource) != null && resource !in granted
+        }
+        if (explainDenial && deniedMedia.isNotEmpty()) {
+            val what = when {
+                deniedMedia.size > 1 -> activity.getString(R.string.media_microphone_and_camera)
+                deniedMedia.single() == PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                    activity.getString(R.string.media_microphone)
+                else -> activity.getString(R.string.media_camera)
+            }
+            Toast.makeText(
+                activity,
+                activity.getString(R.string.media_permission_denied, what),
+                Toast.LENGTH_LONG,
+            ).show()
+        } else if (granted.isEmpty() && request.resources.none { androidPermissionFor(it) != null }) {
+            Toast.makeText(activity, R.string.media_permission_unsupported, Toast.LENGTH_LONG).show()
         }
     }
 
