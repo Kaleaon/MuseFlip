@@ -42,6 +42,12 @@ internal object TextSize {
         context.appPrefs.edit().putInt(PREF_KEY, percent).apply()
         return percent
     }
+
+    /** Back to the page's own size in one press, however far it was stepped. */
+    fun reset(context: Context): Int {
+        context.appPrefs.edit().putInt(PREF_KEY, DEFAULT).apply()
+        return DEFAULT
+    }
 }
 
 /**

@@ -304,8 +304,16 @@ internal class KeypadLayer(
             // reflows the words instead and is remembered (see TextSize).
             R.string.keypad_menu_text_larger to { adjustTextSize(larger = true) },
             R.string.keypad_menu_text_smaller to { adjustTextSize(larger = false) },
-            R.string.keypad_menu_reload to { activeView()?.reload() },
         )
+        // Reset text size only exists while the size is off normal:
+        // stepped up to 200% for one page, getting back otherwise means
+        // walking Smaller text through every step in between, and the
+        // size is remembered, so the overshoot follows every restart.
+        // At 100% the row would do nothing, so it is not there at all.
+        if (TextSize.current(activity) != TextSize.DEFAULT) {
+            entries += R.string.keypad_menu_text_reset to { resetTextSize() }
+        }
+        entries += R.string.keypad_menu_reload to { activeView()?.reload() }
         // Stop loading only exists while the visible page is actually
         // loading, beside Reload like a browser's stop button. A hung
         // sign-in hop or chat load otherwise has no way out but Back,
@@ -397,15 +405,17 @@ internal class KeypadLayer(
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-five rows (thirty-six with Clear find or Stop loading)
-        // is a long D-pad walk. The first nine are numbered in the list
+        // Thirty-five rows, plus up to three that only appear while
+        // they apply (Clear find, Reset text size, Stop loading), is a
+        // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
         // stay D-pad + Center, exactly as before. The menu also reopens
         // on the row picked last (see lastMenuRow), so a repeat action
         // is Center, not another walk. If that row is gone — Clear find
         // after its highlights were cleared, Stop loading after the
-        // load ended — land on the row it hung off (Find in page /
-        // Reload page) instead of the top.
+        // load ended, Reset text size after it did its job — land on
+        // the row it hung off (Find in page / Reload page / Larger
+        // text) instead of the top.
         val items = entries.mapIndexed { index, entry ->
             val label = activity.getString(entry.first)
             if (index < 9) "${index + 1}. $label" else label
@@ -432,6 +442,9 @@ internal class KeypadLayer(
         }
         val fallbackRow = when (lastMenuRow) {
             R.string.keypad_menu_stop_loading -> R.string.keypad_menu_reload
+            // Reset text size vanishes once it has run (size is normal
+            // again); land on Larger text, the row it hung off.
+            R.string.keypad_menu_text_reset -> R.string.keypad_menu_text_larger
             // The save row flips between Save and Remove with the page;
             // if the picked flavour is gone, land on the saved list.
             R.string.keypad_menu_save_page,
@@ -824,7 +837,6 @@ internal class KeypadLayer(
         }
     }
 
-    /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     /**
      * Menu Larger/Smaller text: steps the remembered text size and
      * applies it to the main page and every open popup at once, saying
@@ -844,6 +856,20 @@ internal class KeypadLayer(
         activity.webViewOrNull?.settings?.textZoom = percent
         activity.popups.applyTextZoom(percent)
         toast(activity.getString(R.string.keypad_text_size, percent))
+    }
+
+    /**
+     * Menu Reset text size (only shown while the size is off normal):
+     * straight back to 100% on the main page and every open popup, no
+     * reload, so a draft or sign-in survives. The remembered size is
+     * reset too — that is the point, since an overshoot otherwise
+     * follows every restart until stepped back down by hand.
+     */
+    private fun resetTextSize() {
+        val percent = TextSize.reset(activity)
+        activity.webViewOrNull?.settings?.textZoom = percent
+        activity.popups.applyTextZoom(percent)
+        toast(activity.getString(R.string.keypad_text_reset))
     }
 
     /**
@@ -947,6 +973,7 @@ internal class KeypadLayer(
         )
     }
 
+    /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
     private fun zoomPage(inward: Boolean) {
         val webView = activeView() ?: return
         val moved = if (inward) {
