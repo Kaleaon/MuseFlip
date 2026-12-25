@@ -8,7 +8,10 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
+import android.webkit.WebViewDatabase
 import android.widget.EditText
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -400,12 +403,19 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_screen_on
             }) to { toggleKeepScreenOn() },
+            // Sign out: login is meant to persist across restarts, so
+            // until now the only way out was clearing the app's
+            // storage in Android Settings, which also throws away
+            // saved pages and every remembered choice. This row is
+            // the deliberate way out (switching accounts, handing the
+            // phone over); it asks first (see signOut).
+            R.string.keypad_menu_sign_out to { signOut() },
             R.string.keypad_menu_settings to {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Thirty-five rows, plus up to three that only appear while
+        // Thirty-six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), is a
         // long D-pad walk. The first nine are numbered in the list
         // and pressing that number key picks the row at once; the rest
@@ -971,6 +981,61 @@ internal class KeypadLayer(
                 else R.string.keypad_screen_off
             )
         )
+    }
+
+    /**
+     * Menu Sign out: the deliberate way out of a login that is meant
+     * to persist. Clearing the app's storage in Android Settings was
+     * the only route before, and it also throws away saved pages and
+     * every remembered choice; this clears only what holds the
+     * sign-in — cookies (Muse and the sign-in providers alike, so a
+     * provider cannot silently sign the same account straight back
+     * in), DOM storage, saved form entries and HTTP-auth passwords —
+     * then loads muse.ai fresh for the next sign-in. Saved pages,
+     * downloads, settings and text size stay. Page history clears
+     * too, so Back cannot walk into the signed-in pages just left.
+     * It asks first, landing D-pad focus on Stay signed in: signing
+     * back in on a keypad is the expensive mistake here, so an
+     * accidental Center must not spend it. During a popup it
+     * explains instead, like Home: a half-finished sign-in is not
+     * the place to tear the session down under it.
+     */
+    private fun signOut() {
+        if (activity.popups.hasOpenPopup()) {
+            toast(activity.getString(R.string.keypad_finish_popup_first))
+            return
+        }
+        val webView = activity.webViewOrNull
+        if (webView == null) {
+            toast(activity.getString(R.string.keypad_sign_out_unavailable))
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_sign_out)
+            .setMessage(R.string.keypad_sign_out_body)
+            .setPositiveButton(R.string.keypad_sign_out_confirm) { _, _ ->
+                if (findView === webView) clearFind()
+                WebStorage.getInstance().deleteAllData()
+                WebViewDatabase.getInstance(activity).apply {
+                    clearFormData()
+                    clearHttpAuthUsernamePassword()
+                }
+                webView.clearHistory()
+                // Cookie removal is asynchronous: load home from its
+                // callback, so the fresh page cannot start under the
+                // old cookies and land signed in after all.
+                val cookies = CookieManager.getInstance()
+                cookies.removeAllCookies {
+                    cookies.flush()
+                    webView.loadSiteUrl(SiteConfig.HOME_URL)
+                    toast(activity.getString(R.string.keypad_signed_out))
+                }
+            }
+            .setNegativeButton(R.string.keypad_sign_out_keep, null)
+            .show()
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
+            button.post { button.requestFocus() }
+        }
     }
 
     /** Menu zoom for the visible page; says so at either limit instead of silently doing nothing. */
