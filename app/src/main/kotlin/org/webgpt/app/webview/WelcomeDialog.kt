@@ -2,9 +2,11 @@ package org.webgpt.app.webview
 
 import android.app.Activity
 import android.content.Context
+import android.content.DialogInterface
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
+import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.scrollableDialogMessage
 
 /**
@@ -49,6 +51,15 @@ object WelcomeDialog {
                 dialog.dismiss()
             }
             .show()
+            // 1 is Understood, matching its label, so finishing
+            // the welcome does not mean scrolling to the end
+            // first. Right softkey must NOT cancel here (see
+            // buttonsByNumber): this dialog is non-cancelable on
+            // purpose, and cancel would skip marking it shown.
+            .buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                rightSoftkeyCancels = false,
+            )
         body.post { body.requestFocus() }
     }
 }

@@ -118,15 +118,27 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
  * Only for dialogs with no text field — there the number keys
  * must type — and never for a destructive question (clear,
  * sign out): those start focus on the safe button on purpose,
- * and a one-press number would walk straight past that.
+ * and a one-press number would walk straight past that. A page
+ * JS confirm is the same case (the page may be asking about
+ * deleting something), so it keeps Center on its buttons.
+ *
+ * [rightSoftkeyCancels] is false for the non-cancelable welcome
+ * and offline dialogs: cancel() dismisses even a non-cancelable
+ * dialog, which would slip past the welcome without marking it
+ * shown and strand the offline dialog reference. There the
+ * numbers work and the right softkey does nothing, exactly as
+ * Back already behaves on those two.
  */
-internal fun AlertDialog.buttonsByNumber(vararg buttons: Int): AlertDialog {
+internal fun AlertDialog.buttonsByNumber(
+    vararg buttons: Int,
+    rightSoftkeyCancels: Boolean = true,
+): AlertDialog {
     setOnKeyListener { _, keyCode, event ->
         val index = keyCode - KeyEvent.KEYCODE_1
         when {
             event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
                 false
-            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT -> {
+            keyCode == KeyEvent.KEYCODE_SOFT_RIGHT && rightSoftkeyCancels -> {
                 cancel()
                 true
             }
@@ -362,10 +374,12 @@ internal fun showJsAlert(activity: Activity, message: String?, result: JsResult)
         null
     }
     val builder = MaterialAlertDialogBuilder(activity)
-        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+        .setPositiveButton(R.string.dialog_ok_first) { _, _ -> result.confirm() }
         .setOnCancelListener { result.cancel() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
-    val dialog = builder.show().cancelOnRightSoftkey()
+    // 1 answers OK without reading to the end of a long alert;
+    // right softkey still cancels, inside the same listener.
+    val dialog = builder.show().buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }

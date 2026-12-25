@@ -1,5 +1,6 @@
 package org.webgpt.app
 
+import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -257,6 +258,16 @@ internal class WebClients(private val activity: MainActivity) {
                     activity.finishAffinity()
                 }
                 .show()
+                // 1 retries and 2 closes, matching the numbers in
+                // the button labels. Right softkey must NOT cancel
+                // here (see buttonsByNumber): this dialog is
+                // non-cancelable, and cancel would strand the
+                // offlineDialog reference with nothing on screen.
+                .buttonsByNumber(
+                    DialogInterface.BUTTON_POSITIVE,
+                    DialogInterface.BUTTON_NEGATIVE,
+                    rightSoftkeyCancels = false,
+                )
                 // Non-cancelable: Retry must hold D-pad focus or a keypad
                 // user is stuck on this dialog.
                 .also { it.focusPositiveButton() }

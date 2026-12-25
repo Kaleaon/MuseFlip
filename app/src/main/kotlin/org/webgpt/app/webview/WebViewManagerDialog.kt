@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
-import org.webgpt.app.cancelOnRightSoftkey
+import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
 
@@ -189,7 +189,9 @@ class WebViewManagerDialog @JvmOverloads constructor(
                 if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
             }
             .show()
-            .cancelOnRightSoftkey()
+            // 1 is Understood, matching its label; right softkey
+            // still cancels, inside the same listener.
+            .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
         scroll.post { scroll.requestFocus() }
     }
 

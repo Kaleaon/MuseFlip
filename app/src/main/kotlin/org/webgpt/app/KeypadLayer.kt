@@ -2177,9 +2177,11 @@ internal class KeypadLayer(
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_help_title)
             .setView(body)
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton(R.string.dialog_ok_first, null)
             .show()
-            .cancelOnRightSoftkey()
+            // 1 closes help from wherever the reading stopped;
+            // right softkey still cancels, in the same listener.
+            .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
         body.post { body.requestFocus() }
     }
 
