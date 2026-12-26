@@ -464,7 +464,9 @@ internal class PopupManager(private val activity: MainActivity) {
                 super.onPageFinished(view, url)
                 activity.markPageLoading(view, false)
                 CookieManager.getInstance().flush()
-                view.evaluateJavascript(PageScripts.pageOverrides(activity), null)
+                // Skipped when unreadable, so the login-finished handling
+                // below still runs for this page.
+                PageScripts.pageOverrides(activity)?.let { view.evaluateJavascript(it, null) }
                 if (url == null) return
                 if (NavigationPolicy.isLoginFinishedUrl(url)) {
                     state.loginChain = false // handled here, so no second reload

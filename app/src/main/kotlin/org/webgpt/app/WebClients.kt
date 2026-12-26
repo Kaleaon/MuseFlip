@@ -441,11 +441,13 @@ internal class WebClients(private val activity: MainActivity) {
 
     /** onPageFinished fallback, and re-injection after SPA navigations. */
     private fun injectAllOverrides(view: WebView) {
-        view.evaluateJavascript(PageScripts.pageOverrides(activity), null)
+        // A script that cannot be read is skipped, not thrown into the
+        // page-finished callback; the other one still runs.
+        PageScripts.pageOverrides(activity)?.let { view.evaluateJavascript(it, null) }
         // Fallback for WebViews without document-start script support.
         // Main WebView only: the watcher must never run in OAuth or share popups.
         if (view === activity.webViewOrNull) {
-            view.evaluateJavascript(PageScripts.pageReadyWatcher(activity), null)
+            PageScripts.pageReadyWatcher(activity)?.let { view.evaluateJavascript(it, null) }
         }
     }
 

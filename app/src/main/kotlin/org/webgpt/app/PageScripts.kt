@@ -26,17 +26,39 @@ internal object PageScripts {
 
     private val cache = HashMap<String, String>()
 
+    /**
+     * One script's source, or null when it cannot be read.
+     *
+     * These run from page-finished callbacks, so a read failure (a damaged
+     * install, a missing asset in a bad build) must not throw into them:
+     * in a sign-in popup the throw would also skip the login-finished
+     * handling below it. A failure is not cached, so the next page retries
+     * instead of the helper staying dead for the whole process. An empty
+     * asset counts as a failure: registering or evaluating nothing would
+     * look installed while doing nothing.
+     */
     @Synchronized
-    private fun load(context: Context, path: String): String =
-        cache.getOrPut(path) {
+    private fun load(context: Context, path: String): String? {
+        cache[path]?.let { return it }
+        val text = try {
             context.applicationContext.assets.open(path).bufferedReader().use { it.readText() }
+        } catch (t: Throwable) {
+            Log.e(TAG, "page script unreadable: $path", t)
+            return null
         }
+        if (text.isBlank()) {
+            Log.e(TAG, "page script empty: $path")
+            return null
+        }
+        cache[path] = text
+        return text
+    }
 
-    fun pageOverrides(context: Context): String = load(context, PAGE_OVERRIDES)
+    fun pageOverrides(context: Context): String? = load(context, PAGE_OVERRIDES)
 
-    fun pageReadyWatcher(context: Context): String = load(context, PAGE_READY_WATCHER)
+    fun pageReadyWatcher(context: Context): String? = load(context, PAGE_READY_WATCHER)
 
-    fun focusGuard(context: Context): String = load(context, FOCUS_GUARD)
+    fun focusGuard(context: Context): String? = load(context, FOCUS_GUARD)
 
     /**
      * Registers the scripts to run at document start in every frame (main frame
@@ -51,15 +73,22 @@ internal object PageScripts {
     fun installAtDocumentStart(webView: WebView, mainWindow: Boolean = true) {
         if (!WebViewUtil.isSupported()) return
         val context = webView.context
-        try {
-            val everywhere = setOf("*")
-            WebViewCompat.addDocumentStartJavaScript(webView, pageOverrides(context), everywhere)
-            if (mainWindow) {
-                WebViewCompat.addDocumentStartJavaScript(webView, pageReadyWatcher(context), everywhere)
-                WebViewCompat.addDocumentStartJavaScript(webView, focusGuard(context), everywhere)
+        // Each script stands alone: one unreadable asset, or one refused
+        // registration, must not keep the rest off the page. The order of
+        // the ones that do register stays as listed.
+        val scripts = mutableListOf(pageOverrides(context))
+        if (mainWindow) {
+            scripts += pageReadyWatcher(context)
+            scripts += focusGuard(context)
+        }
+        val everywhere = setOf("*")
+        for (script in scripts) {
+            if (script == null) continue
+            try {
+                WebViewCompat.addDocumentStartJavaScript(webView, script, everywhere)
+            } catch (t: Throwable) {
+                Log.e(TAG, "addDocumentStartJavaScript failed", t)
             }
-        } catch (t: Throwable) {
-            Log.e(TAG, "addDocumentStartJavaScript failed", t)
         }
     }
 }
