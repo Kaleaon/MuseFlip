@@ -22,7 +22,11 @@ import android.util.Log
  *  - `WebViewSurfaceControl` composites through SurfaceControl, which is faster
  *    on devices that support it.
  *
- * Chromium only ever calls `query`, so the write methods are not supported.
+ * Chromium only ever calls `query`. The write methods answer as a
+ * read-only provider (null / zero rows) instead of throwing: an
+ * exception out of a content provider surfaces in the caller, and a
+ * stray write probe must not be able to break the WebView process
+ * that asked.
  */
 class DeveloperModeContentProvider : ContentProvider() {
 
@@ -43,18 +47,16 @@ class DeveloperModeContentProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String = "content"
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri? =
-        throw UnsupportedOperationException("insert not supported")
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
-        throw UnsupportedOperationException("delete not supported")
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
     override fun update(
         uri: Uri,
         values: ContentValues?,
         selection: String?,
         selectionArgs: Array<out String>?
-    ): Int = throw UnsupportedOperationException("update not supported")
+    ): Int = 0
 
     private companion object {
         const val TAG = "DevModeContentProvider"

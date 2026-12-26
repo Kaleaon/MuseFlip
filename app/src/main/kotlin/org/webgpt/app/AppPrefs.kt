@@ -11,24 +11,25 @@ internal val Context.appPrefs: SharedPreferences
 
 /**
  * Preference reads that fall back to the default when the stored value
- * has the wrong type. SharedPreferences getters throw ClassCastException
- * then, and these keys are read on paths that must not die over one bad
- * value: Application.onCreate (the WebView optimize switch), the
- * package-manager proxy, the WebView provider pick, Settings, the
- * welcome check and every keypad-menu toggle. A hand-edited or
- * half-migrated prefs file should cost that one choice its default,
- * not the launch; picking the choice again writes the right type over
- * the bad value. Reads stay side-effect free, so nothing here deletes
- * or rewrites the stored value.
+ * cannot be read. SharedPreferences getters throw ClassCastException
+ * when the stored value has the wrong type, and the read itself can
+ * fail on a damaged or half-migrated prefs file; these keys are read
+ * on paths that must not die over one bad value: Application.onCreate
+ * (the WebView optimize switch), the package-manager proxy, the
+ * WebView provider pick, Settings, the welcome check and every
+ * keypad-menu toggle. A bad prefs file should cost that one choice
+ * its default, not the launch; picking the choice again writes the
+ * right type over the bad value. Reads stay side-effect free, so
+ * nothing here deletes or rewrites the stored value.
  */
 internal fun SharedPreferences.prefBoolean(key: String, default: Boolean): Boolean =
-    try { getBoolean(key, default) } catch (e: ClassCastException) { default }
+    try { getBoolean(key, default) } catch (t: Throwable) { default }
 
 internal fun SharedPreferences.prefInt(key: String, default: Int): Int =
-    try { getInt(key, default) } catch (e: ClassCastException) { default }
+    try { getInt(key, default) } catch (t: Throwable) { default }
 
 internal fun SharedPreferences.prefString(key: String, default: String?): String? =
-    try { getString(key, default) } catch (e: ClassCastException) { default }
+    try { getString(key, default) } catch (t: Throwable) { default }
 
 /**
  * Persisted page text size (WebSettings.textZoom percent), stepped from

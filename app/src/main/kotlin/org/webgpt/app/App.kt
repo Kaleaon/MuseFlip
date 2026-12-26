@@ -38,7 +38,18 @@ class App : Application() {
 
         Hooker.hookPackageManager(applicationContext)
 
-        if (appPrefs.prefBoolean(PREF_WEBVIEW_OPTIMIZE, false)) {
+        // The optimize switch is the one prefs read on the startup
+        // path, and opening the prefs file itself sits outside the
+        // fail-soft prefBoolean read. A prefs store that cannot be
+        // opened must cost the GPU flags, not the launch: without
+        // them the chosen WebView still loads, just unoptimized.
+        val optimize = try {
+            appPrefs.prefBoolean(PREF_WEBVIEW_OPTIMIZE, false)
+        } catch (t: Throwable) {
+            Log.e(TAG, "WebView optimize preference unreadable; starting without it", t)
+            false
+        }
+        if (optimize) {
             Hooker.hookInstallContentProviders(applicationContext)
         }
 

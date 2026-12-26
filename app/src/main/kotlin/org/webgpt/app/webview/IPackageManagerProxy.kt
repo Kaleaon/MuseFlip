@@ -37,8 +37,16 @@ class IPackageManagerProxy(
         return method.invokeOn(packageManager, args)
     }
 
-    private fun isOptimizeEnabled(): Boolean =
+    private fun isOptimizeEnabled(): Boolean = try {
         context.appPrefs.prefBoolean(App.PREF_WEBVIEW_OPTIMIZE, false)
+    } catch (t: Throwable) {
+        // This runs inside Chromium's package-manager calls. Opening
+        // the prefs file sits outside the fail-soft prefBoolean read,
+        // and a throw here would break the caller's query instead of
+        // merely leaving the developer-mode answer at the real
+        // package manager's own. Unreadable means not optimized.
+        false
+    }
 
     private companion object {
         const val FEATURE_LOW_LATENCY_AUDIO = "android.hardware.audio.low_latency"
