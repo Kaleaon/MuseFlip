@@ -58,23 +58,34 @@ class ShareRelayActivity : Activity() {
             return
         }
         forwarded = true
-        try {
-            shareIntent?.let { original ->
-                // Explicit component: the share intent may be implicit, and it must
-                // never be re-resolved through the chooser.
-                val forward = Intent(original)
-                    .setComponent(ComponentName(this, MainActivity::class.java))
-                    .setFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            (original.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    )
-                    .putExtra(EXTRA_RELAUNCHED, true)
-                startActivity(forward)
+        // Read the share once and keep hold of it: re-reading the extras in
+        // the failure path could throw there instead, past every guard.
+        val original = shareIntent
+        if (original == null) {
+            // The manifest only routes shares here, so nothing readable
+            // means the share itself was broken. Say so; finishing in
+            // silence looks like the share simply disappeared.
+            runCatching {
+                longToast(getString(R.string.share_relay_failed, getString(R.string.app_name)))
             }
+            finish()
+            return
+        }
+        try {
+            // Explicit component: the share intent may be implicit, and it must
+            // never be re-resolved through the chooser.
+            val forward = Intent(original)
+                .setComponent(ComponentName(this, MainActivity::class.java))
+                .setFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        (original.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                )
+                .putExtra(EXTRA_RELAUNCHED, true)
+            startActivity(forward)
         } catch (t: Throwable) {
             Log.e(TAG, "share relay forward failed", t)
-            reportForwardFailure()
+            reportForwardFailure(original)
         }
         finish()
     }
@@ -86,25 +97,34 @@ class ShareRelayActivity : Activity() {
      */
     private val shareIntent: Intent?
         @Suppress("DEPRECATION")
-        get() = intent.getParcelableExtra<Intent>(EXTRA_SHARE_INTENT)
+        get() = runCatching { intent.getParcelableExtra<Intent>(EXTRA_SHARE_INTENT) }
+            .getOrNull()
             ?: intent.takeIf { it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_PROCESS_TEXT }
 
     /** Degraded mode when forwarding failed: copy the text, or tell the user the file did not arrive. */
-    private fun reportForwardFailure() {
-        val original = shareIntent ?: return
-        val text = if (original.streamUri() == null) extractText(original) else null
-        if (text != null) {
-            copyShareToClipboard(text)
-        } else {
-            longToast(getString(R.string.share_relay_failed, getString(R.string.app_name)))
+    private fun reportForwardFailure(original: Intent) {
+        // Every read here is of another app's extras and can throw; the
+        // degraded path must not become a second crash on top of the first.
+        val text = runCatching {
+            if (original.streamUri() == null) extractText(original) else null
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+        runCatching {
+            if (text != null) {
+                copyShareToClipboard(text)
+            } else {
+                longToast(getString(R.string.share_relay_failed, getString(R.string.app_name)))
+            }
         }
     }
 
-    private fun extractText(intent: Intent): String? = when (intent.action) {
-        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-        Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-        else -> null
-    }
+    private fun extractText(intent: Intent): String? = runCatching {
+        when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_PROCESS_TEXT ->
+                intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            else -> null
+        }
+    }.getOrNull()
 
     companion object {
         private const val TAG = SiteConfig.LOG_TAG

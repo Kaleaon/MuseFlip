@@ -15,9 +15,14 @@ import java.io.FileOutputStream
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
-/** The stream attached to a share intent, or null if it is missing or not a Uri. */
+/**
+ * The stream attached to a share intent, or null if it is missing or not a Uri.
+ * Reading another app's extras can throw (a crafted or corrupt parcel), and a
+ * share must never take the app down with it, so any failure reads as no stream.
+ */
 @Suppress("DEPRECATION")
-internal fun Intent.streamUri(): Uri? = getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM) as? Uri
+internal fun Intent.streamUri(): Uri? =
+    runCatching { getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM) as? Uri }.getOrNull()
 
 /**
  * Receives text and files shared into the app (ACTION_SEND, ACTION_PROCESS_TEXT)
@@ -94,21 +99,38 @@ class ShareHandler(private val activity: MainActivity) {
         when (action) {
             Intent.ACTION_SEND -> {
                 val type = intent.type
-                val extraText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (type != null && type.startsWith("text/") && extraText != null) {
-                    text = extraText
-                } else {
-                    fileUri = intent.streamUri()
-                    fileMime = type ?: "*/*"
+                // Another app's extras can throw on read; a share that cannot
+                // be read must say so below, not crash the app.
+                val extraText = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }
+                    .getOrNull()?.takeIf { it.isNotEmpty() }
+                val stream = intent.streamUri()
+                when {
+                    type != null && type.startsWith("text/") && extraText != null ->
+                        text = extraText
+                    stream != null -> {
+                        fileUri = stream
+                        fileMime = type ?: "*/*"
+                    }
+                    // Some senders share plain words with no type at all;
+                    // those used to fall into the file branch and vanish.
+                    extraText != null -> text = extraText
                 }
             }
             Intent.ACTION_PROCESS_TEXT ->
-                text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                text = runCatching {
+                    intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                }.getOrNull()?.takeIf { it.isNotEmpty() }
         }
 
         when {
             text != null -> handleSharedText(text)
             fileUri != null -> handleSharedFile(fileUri, fileMime)
+            // A share arrived but carried nothing readable (no words, no
+            // file, or extras that would not unparcel). Say so instead of
+            // opening as if nothing was shared.
+            else -> runCatching {
+                activity.longToast(activity.getString(R.string.share_nothing_received))
+            }
         }
     }
 

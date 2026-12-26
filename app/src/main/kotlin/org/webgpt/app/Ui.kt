@@ -27,7 +27,9 @@ internal val Context.isDarkMode: Boolean
         Configuration.UI_MODE_NIGHT_YES
 
 internal fun Context.longToast(message: CharSequence) {
-    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    // A toast is how failures get reported; it must never become one itself
+    // (dead window token, a context already torn down, and the like).
+    runCatching { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
 }
 
 /**
