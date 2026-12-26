@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -21,8 +22,9 @@ import org.webgpt.app.volumeFocusStep
  * Material AlertDialog that hosts the WebView picker UI.
  *
  * Two tabs:
- *  - **Installed**: every installed WebView provider. Tapping a row saves its
- *    package name to SharedPreferences.
+ *  - **Installed**: every installed WebView provider. Pressing a row marks
+ *    it; OK saves its package name to SharedPreferences, Back/cancel keeps
+ *    the provider already in use.
  *  - **Downloader**: [WebViewSource] rows. Each "Download" button opens the
  *    source's page in the browser; the user installs the APK manually.
  *
@@ -85,8 +87,23 @@ class WebViewManagerDialog @JvmOverloads constructor(
         downloaderList.adapter = WebViewDownloaderAdapter(activity, sources.toTypedArray())
 
         view.findViewById<View>(R.id.btn_refresh).setOnClickListener {
-            installedAdapter.reloadData()
+            val found = installedAdapter.reloadData()
             installedAdapter.notifyDataSetChanged()
+            // A silent redraw cannot tell "still one provider" from "the one
+            // just installed appeared", so Refresh reports its count.
+            try {
+                Toast.makeText(
+                    activity,
+                    if (found == 0) {
+                        activity.getString(R.string.webview_refresh_none)
+                    } else {
+                        activity.getString(R.string.webview_refresh_found, found)
+                    },
+                    Toast.LENGTH_LONG,
+                ).show()
+            } catch (t: Throwable) {
+                // Even the report must not crash the picker.
+            }
         }
 
         setTitle(R.string.webview_manager)
@@ -158,6 +175,15 @@ class WebViewManagerDialog @JvmOverloads constructor(
             }
         }
         managerDialog = dialog
+        // OK is the only press that saves the marked provider; the dismiss
+        // listener then restarts if it differs from the one running. Back or
+        // cancelling dismisses without committing, so the current provider
+        // stays. (The forced-picker gate is non-cancelable, so OK is still
+        // its only way through.)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            installedAdapter.commitSelection()
+            dialog.dismiss()
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
         // Keypad: land focus on the checked tab so D-pad Down walks the
         // picker rows and Center switches tabs, no touch needed. Posted so

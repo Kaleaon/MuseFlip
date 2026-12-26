@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
@@ -16,9 +17,13 @@ import org.webgpt.app.appPrefs
  * RecyclerView adapter for the "Installed" tab of [WebViewManagerDialog].
  *
  * One row per installed WebView provider (including the default): icon, name,
- * package name, version and a radio button. Tapping a row selects it (writes
- * the package name to SharedPreferences under [WebViewUtil.PREF_WEBVIEW_IMPL])
- * and redraws all rows so the new radio button is checked.
+ * package name, version and a radio button. Pressing a row only marks it and
+ * redraws all rows so the new radio button is checked; the package name is
+ * written to SharedPreferences under [WebViewUtil.PREF_WEBVIEW_IMPL] by
+ * [commitSelection] when the dialog's OK is pressed. Writing it on the row
+ * press itself meant Back/cancel still applied the pick (the dismiss listener
+ * restarts on a changed selection), so there was no way to back out of a
+ * mistaken Center press on this keypad-only phone.
  */
 class WebViewInstalledAdapter(
     private val context: Context,
@@ -36,8 +41,15 @@ class WebViewInstalledAdapter(
         reloadData()
     }
 
-    /** Rescans installed providers, restores the saved selection and shows or hides the empty view. */
-    fun reloadData() {
+    /**
+     * Rescans installed providers and shows or hides the empty view, returning
+     * how many providers were found so Refresh can say so. A row marked but
+     * not yet applied stays marked across the rescan; otherwise the saved
+     * selection is restored, falling back to the first provider when the
+     * saved one is gone (its stale preference is only rewritten on OK).
+     */
+    fun reloadData(): Int {
+        val marked = selectedWebView?.packageName
         WebViewUtil.reloadProviderList(context)
         values.clear()
         values.addAll(WebViewUtil.availableProviders.values)
@@ -46,10 +58,19 @@ class WebViewInstalledAdapter(
             WebViewUtil.PREF_WEBVIEW_IMPL,
             WebViewUtil.defaultProvider?.packageName.orEmpty()
         )
-        selectedWebView = values.firstOrNull { it.packageName == saved } ?: values.firstOrNull()
+        selectedWebView = values.firstOrNull { it.packageName == marked }
+            ?: values.firstOrNull { it.packageName == saved }
+            ?: values.firstOrNull()
 
         emptyView.visibility = if (values.isEmpty()) View.VISIBLE else View.GONE
         recyclerView.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
+        return values.size
+    }
+
+    /** Saves the marked provider; called only from the dialog's OK button. */
+    fun commitSelection() {
+        val info = selectedWebView ?: return
+        prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, info.packageName).apply()
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -61,8 +82,20 @@ class WebViewInstalledAdapter(
             if (pos < 0 || pos >= values.size) return@setOnClickListener
             val info = values[pos]
             selectedWebView = info
-            prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, info.packageName).apply()
             notifyItemRangeChanged(0, values.size)
+            // The radio moving is easy to miss at 480px wide, and nothing is
+            // applied until OK: say which row is marked and how to back out.
+            val label = WebViewUtil.label(context, info)
+            val message = if (info.packageName == WebViewUtil.currentProvider?.packageName) {
+                context.getString(R.string.webview_already_in_use, label)
+            } else {
+                context.getString(R.string.webview_marked_apply, label)
+            }
+            try {
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                // Even the confirmation must not crash the picker.
+            }
         }
         // The whole row is the touch target, not the radio button.
         holder.rdoCheck.isClickable = false
@@ -78,7 +111,14 @@ class WebViewInstalledAdapter(
         holder.imgIcon.setImageDrawable(
             runCatching { info.applicationInfo?.let { context.packageManager.getApplicationIcon(it) } }.getOrNull()
         )
-        holder.rdoCheck.isChecked = selectedWebView?.packageName == info.packageName
+        val checked = selectedWebView?.packageName == info.packageName
+        holder.rdoCheck.isChecked = checked
+        // The row blocks descendant focus, so it carries the whole
+        // description itself, marked state included.
+        holder.itemView.contentDescription = context.getString(
+            if (checked) R.string.webview_row_marked else R.string.webview_row_unmarked,
+            holder.txtName.text, info.packageName, holder.txtVersion.text,
+        )
     }
 
     override fun getItemCount(): Int = values.size
