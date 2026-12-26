@@ -52,9 +52,18 @@ class WebViewInstalledAdapter(
      */
     fun reloadData(): Int {
         val marked = selectedWebView?.packageName
-        WebViewUtil.reloadProviderList(context)
-        values.clear()
-        values.addAll(WebViewUtil.availableProviders.values)
+        // A scan that throws keeps the rows already shown: this
+        // adapter is built inside the picker dialog, and the picker
+        // is the way out of a broken provider — it must open with
+        // the last known list rather than not at all.
+        val scanned = runCatching {
+            WebViewUtil.reloadProviderList(context)
+            WebViewUtil.availableProviders.values.toList()
+        }.getOrNull()
+        if (scanned != null) {
+            values.clear()
+            values.addAll(scanned)
+        }
 
         val saved = prefs.prefString(
             WebViewUtil.PREF_WEBVIEW_IMPL,
@@ -64,8 +73,12 @@ class WebViewInstalledAdapter(
             ?: values.firstOrNull { it.packageName == saved }
             ?: values.firstOrNull()
 
-        emptyView.visibility = if (values.isEmpty()) View.VISIBLE else View.GONE
-        recyclerView.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
+        runCatching {
+            emptyView.visibility = if (values.isEmpty()) View.VISIBLE else View.GONE
+        }
+        runCatching {
+            recyclerView.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
+        }
         return values.size
     }
 
@@ -97,19 +110,20 @@ class WebViewInstalledAdapter(
             if (pos < 0 || pos >= values.size) return@setOnClickListener
             val info = values[pos]
             selectedWebView = info
-            notifyItemRangeChanged(0, values.size)
-            // The radio moving is easy to miss at 480px wide, and nothing is
-            // applied until OK: say which row is marked and how to back out.
-            val label = WebViewUtil.label(context, info)
-            val message = if (info.packageName == WebViewUtil.currentProvider?.packageName) {
-                context.getString(R.string.webview_already_in_use, label)
-            } else {
-                context.getString(R.string.webview_marked_apply, label)
-            }
-            try {
+            // The mark has landed; the redraw and the word about it
+            // fail alone, so a throw there cannot close the picker
+            // over a pick that is already made.
+            runCatching { notifyItemRangeChanged(0, values.size) }
+            runCatching {
+                // The radio moving is easy to miss at 480px wide, and nothing is
+                // applied until OK: say which row is marked and how to back out.
+                val label = WebViewUtil.label(context, info)
+                val message = if (info.packageName == WebViewUtil.currentProvider?.packageName) {
+                    context.getString(R.string.webview_already_in_use, label)
+                } else {
+                    context.getString(R.string.webview_marked_apply, label)
+                }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-            } catch (t: Throwable) {
-                // Even the confirmation must not crash the picker.
             }
         }
         // The whole row is the touch target, not the radio button.
@@ -129,11 +143,15 @@ class WebViewInstalledAdapter(
         val checked = selectedWebView?.packageName == info.packageName
         holder.rdoCheck.isChecked = checked
         // The row blocks descendant focus, so it carries the whole
-        // description itself, marked state included.
-        holder.itemView.contentDescription = context.getString(
-            if (checked) R.string.webview_row_marked else R.string.webview_row_unmarked,
-            holder.txtName.text, info.packageName, holder.txtVersion.text,
-        )
+        // description itself, marked state included. A description
+        // that cannot be built falls back to name and package
+        // instead of taking the row (and the picker) down.
+        holder.itemView.contentDescription = runCatching {
+            context.getString(
+                if (checked) R.string.webview_row_marked else R.string.webview_row_unmarked,
+                holder.txtName.text, info.packageName, holder.txtVersion.text,
+            )
+        }.getOrDefault("${holder.txtName.text}, ${info.packageName}")
     }
 
     override fun getItemCount(): Int = values.size

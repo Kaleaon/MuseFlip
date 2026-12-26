@@ -31,16 +31,24 @@ class WebViewDownloaderAdapter(
         ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_webview_download, parent, false))
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val src = sources[position]
+        // A stale position binds nothing rather than closing the
+        // picker; the next bind of a real row fills it in.
+        val src = sources.getOrNull(position) ?: return
         holder.txtName.text = src.name
         holder.txtSource.text = src.source
-        val label = context.getString(if (src.supported) R.string.download else R.string.unsupported)
+        val label = runCatching {
+            context.getString(if (src.supported) R.string.download else R.string.unsupported)
+        }.getOrDefault(if (src.supported) "Download" else "Unsupported")
         holder.btnDownload.text = label
         holder.btnDownload.contentDescription = "${src.name}, $label"
         holder.btnDownload.isEnabled = true
         holder.btnDownload.setOnClickListener(
             if (src.supported) {
-                src.onDownload
+                View.OnClickListener { view ->
+                    // The download press opens a browser page; even
+                    // a callback that throws must leave the picker up.
+                    runCatching { src.onDownload.onClick(view) }
+                }
             } else {
                 View.OnClickListener {
                     try {

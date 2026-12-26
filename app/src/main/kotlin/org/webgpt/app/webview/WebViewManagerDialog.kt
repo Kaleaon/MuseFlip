@@ -73,9 +73,13 @@ class WebViewManagerDialog @JvmOverloads constructor(
 
         tabs.addOnButtonCheckedListener { group, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
-            val showInstalled = group.indexOfChild(view.findViewById<View>(checkedId)) == 0
-            installedTab.visibility = if (showInstalled) View.VISIBLE else View.GONE
-            downloaderTab.visibility = if (showInstalled) View.GONE else View.VISIBLE
+            // A tab switch that throws must not close the picker it
+            // switches: the rows already showing stay usable.
+            runCatching {
+                val showInstalled = group.indexOfChild(view.findViewById<View>(checkedId)) == 0
+                installedTab.visibility = if (showInstalled) View.VISIBLE else View.GONE
+                downloaderTab.visibility = if (showInstalled) View.GONE else View.VISIBLE
+            }
         }
 
         installedAdapter = WebViewInstalledAdapter(activity, installedList, view.findViewById<TextView>(R.id.txt_empty))
@@ -87,22 +91,24 @@ class WebViewManagerDialog @JvmOverloads constructor(
         downloaderList.adapter = WebViewDownloaderAdapter(activity, sources.toTypedArray())
 
         view.findViewById<View>(R.id.btn_refresh).setOnClickListener {
-            val found = installedAdapter.reloadData()
-            installedAdapter.notifyDataSetChanged()
-            // A silent redraw cannot tell "still one provider" from "the one
-            // just installed appeared", so Refresh reports its count.
-            try {
-                Toast.makeText(
-                    activity,
+            // Refresh is how a just-installed provider appears; a scan
+            // or redraw that throws must keep the picker (and the rows
+            // already shown) instead of closing the recovery path.
+            val found = runCatching {
+                installedAdapter.reloadData().also { installedAdapter.notifyDataSetChanged() }
+            }.getOrNull()
+            if (found == null) {
+                toast { activity.getString(R.string.webview_refresh_failed) }
+            } else {
+                // A silent redraw cannot tell "still one provider" from "the one
+                // just installed appeared", so Refresh reports its count.
+                toast {
                     if (found == 0) {
                         activity.getString(R.string.webview_refresh_none)
                     } else {
                         activity.getString(R.string.webview_refresh_found, found)
-                    },
-                    Toast.LENGTH_LONG,
-                ).show()
-            } catch (t: Throwable) {
-                // Even the report must not crash the picker.
+                    }
+                }
             }
         }
 
@@ -146,11 +152,13 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // volume keys work in the forced gate too; neither picks
         // anything.
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (volumeFocusStep(
-                    dialog.currentFocus,
-                    dialogView.findViewById(R.id.btn_installed),
-                    keyCode, event,
-                )
+            if (runCatching {
+                    volumeFocusStep(
+                        dialog.currentFocus,
+                        dialogView.findViewById(R.id.btn_installed),
+                        keyCode, event,
+                    )
+                }.getOrDefault(false)
             ) {
                 true
             } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
@@ -158,7 +166,9 @@ class WebViewManagerDialog @JvmOverloads constructor(
             } else when (keyCode) {
                 KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_ESCAPE ->
                     if (managerCancelable) {
-                        dialog.cancel()
+                        // Consumed either way: a cancel that throws
+                        // leaves the picker up, not the app closed.
+                        runCatching { dialog.cancel() }
                         true
                     } else {
                         false
@@ -185,15 +195,14 @@ class WebViewManagerDialog @JvmOverloads constructor(
             // changes nothing: keep the picker up, say so, and let OK
             // retry or Back keep the provider in use.
             if (installedAdapter.commitSelection()) {
-                dialog.dismiss()
-            } else {
-                try {
-                    Toast.makeText(
-                        activity, R.string.webview_choice_save_failed, Toast.LENGTH_LONG
-                    ).show()
-                } catch (t: Throwable) {
-                    // Even the word must not crash the picker.
+                // The choice is saved either way; a dismiss that
+                // throws must say so (reopening applies it) instead
+                // of closing the app over a saved pick.
+                runCatching { dialog.dismiss() }.onFailure {
+                    toast { activity.getString(R.string.webview_choice_saved_close_failed) }
                 }
+            } else {
+                toast { activity.getString(R.string.webview_choice_save_failed) }
             }
         }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
@@ -201,7 +210,9 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // picker rows and Center switches tabs, no touch needed. Posted so
         // the dialog window has attached before focus is requested.
         dialogView.post {
-            dialogView.findViewById<View>(R.id.btn_installed)?.requestFocus()
+            runCatching {
+                dialogView.findViewById<View>(R.id.btn_installed)?.requestFocus()
+            }
         }
         return dialog
     }
@@ -213,8 +224,17 @@ class WebViewManagerDialog @JvmOverloads constructor(
      * and the press still brings focus back up to the tab.
      */
     private fun selectTab(tabId: Int) {
-        dialogView.findViewById<MaterialButtonToggleGroup>(R.id.tgl_tab)?.check(tabId)
-        dialogView.findViewById<View>(tabId)?.requestFocus()
+        // Each half alone: a check that throws must not also lose
+        // the focus landing, or the other way round.
+        runCatching {
+            dialogView.findViewById<MaterialButtonToggleGroup>(R.id.tgl_tab)?.check(tabId)
+        }
+        runCatching { dialogView.findViewById<View>(tabId)?.requestFocus() }
+    }
+
+    /** A word at the bottom of the screen; even building it must not crash the picker. */
+    private fun toast(message: () -> CharSequence) {
+        runCatching { Toast.makeText(activity, message(), Toast.LENGTH_LONG).show() }
     }
 
     /** True if the user picked a different WebView than the one currently running (needs a restart). */
@@ -243,21 +263,17 @@ class WebViewManagerDialog @JvmOverloads constructor(
                 .setView(scroll)
                 .setPositiveButton(R.string.understood, null)
                 .setOnCancelListener {
-                    if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
+                    if (managerCancelable) {
+                        runCatching { managerDialog?.takeIf { it.isShowing }?.dismiss() }
+                    }
                 }
                 .show()
                 // 1 is Understood, matching its label; right softkey
                 // still cancels, inside the same listener.
                 .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
-            scroll.post { scroll.requestFocus() }
+            scroll.post { runCatching { scroll.requestFocus() } }
         } catch (t: Throwable) {
-            try {
-                Toast.makeText(
-                    activity, R.string.webview_manager_failed, Toast.LENGTH_LONG
-                ).show()
-            } catch (ignored: Throwable) {
-                // Even the word must not crash the picker.
-            }
+            toast { activity.getString(R.string.webview_manager_failed) }
         }
     }
 
@@ -286,5 +302,9 @@ class WebViewManagerDialog @JvmOverloads constructor(
         )
     )
 
-    private fun openOnClick(url: String) = View.OnClickListener { activity.openInBrowser(url) }
+    private fun openOnClick(url: String) = View.OnClickListener {
+        // openInBrowser already fails soft; the belt here keeps a
+        // Download press from ever closing the picker.
+        runCatching { activity.openInBrowser(url) }
+    }
 }
