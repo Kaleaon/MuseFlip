@@ -144,6 +144,16 @@ internal class KeypadLayer(
         if (code in FUNCTION_KEYS && (event.isAltPressed || event.isMetaPressed)) {
             return false
         }
+        // Enter is borrowed bare (activate / newline while typing) and
+        // with Ctrl alone (send the draft, below); Alt or Meta held
+        // with it is a system or page chord, handed back untouched
+        // instead of activating whatever the highlight sits on.
+        if ((code == KeyEvent.KEYCODE_ENTER ||
+                code == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+            (event.isAltPressed || event.isMetaPressed)
+        ) {
+            return false
+        }
         if (code !in HANDLED_KEYS) return false
         // Consume the matching key-up so the WebView never sees half a press
         // (and Back does not also fire onBackPressed on release).
@@ -242,12 +252,15 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) attachFile()
             }
             // Function keys on a Bluetooth keyboard, browser meanings:
-            // F3 steps the find highlights (Shift+F3 back; repeats
+            // F1 opens this keypad help, F3 steps the find highlights (Shift+F3 back; repeats
             // count, so holding it cycles matches) and opens Find
             // when no highlights are up on the visible page, F5
             // reloads the visible page like Ctrl+R, and F6 jumps to
             // the message box — the one pane that matters here,
             // where a browser would cycle its panes.
+            KeyEvent.KEYCODE_F1 -> {
+                if (event.repeatCount == 0) showHelp()
+            }
             KeyEvent.KEYCODE_F3 -> {
                 val target = findView
                 if (target != null && target.parent != null && target === activeView()) {
@@ -340,10 +353,23 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_ESCAPE -> {
                 if (event.repeatCount == 0) handleBack()
             }
-            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_DPAD_CENTER -> {
+                if (event.repeatCount == 0) unlessEditing(event) { activate() }
+            }
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (event.repeatCount == 0) unlessEditing(event) { activate() }
+                if (event.repeatCount == 0) {
+                    // Ctrl+Enter sends the draft from the keyboard,
+                    // typing or not — the menu Send row without the
+                    // menu, same guards (empty/disabled/no send
+                    // button all said aloud, nothing guessed).
+                    // Plain Enter keeps its meanings: newline while
+                    // typing, activate the highlight otherwise.
+                    // Holding the chord must not resend, hence the
+                    // repeat guard above.
+                    if (event.isCtrlPressed) sendMessage()
+                    else unlessEditing(event) { activate() }
+                }
             }
             // Find stepping borrows #/* only while highlights are up (see
             // the guard above); while typing they stay literal characters.
@@ -2583,6 +2609,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_ESCAPE,
             KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F3,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
@@ -2611,6 +2638,7 @@ internal class KeypadLayer(
 
         /** Function keys borrowed bare or with Ctrl/Shift, never Alt/Meta. */
         val FUNCTION_KEYS = setOf(
+            KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F3,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
