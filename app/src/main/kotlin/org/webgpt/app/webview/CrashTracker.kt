@@ -18,6 +18,16 @@ import org.webgpt.app.appPrefs
  * Without this, a bad WebView choice (a native lib that does not support the
  * device ABI, or a version that is too old) would crash-loop the app with no
  * way out.
+ *
+ * The counter is written with commit(), never apply(): apply() only queues
+ * the disk write, and the crash this counter exists to count can kill the
+ * process before that queue drains — the count would never climb, the
+ * picker bounce would never fire, and a bad WebView would loop forever.
+ * The same applies in reverse to reset(): a queued clear lost to a later
+ * crash would resurrect a stale count and bounce a healthy launch to the
+ * picker. commit() is a synchronous disk write, so reset() skips it when
+ * the count is already zero — it is called on every page finish and every
+ * pause, and there is nothing to persist then.
  */
 object CrashTracker {
 
@@ -30,19 +40,36 @@ object CrashTracker {
     /** Called from Application.onCreate(). Counts this launch as a possible crash. */
     @JvmStatic
     fun init(context: Context) {
-        prefs = context.appPrefs
-        increase()
-        Log.i(TAG, "Crash count = $count")
+        // The safety net must never be the crash: a prefs read or write
+        // that throws here would take down every launch before any
+        // activity could offer the picker.
+        try {
+            prefs = context.appPrefs
+            increase()
+            Log.i(TAG, "Crash count = $count")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Crash tracker init failed", t)
+        }
     }
 
     @JvmStatic
     fun increase() {
-        prefs?.edit()?.putInt(PREF_KEY, count + 1)?.apply()
+        // Capped at the threshold: past it the exact number carries no
+        // information, and an uncapped counter only grows toward overflow.
+        store((count + 1).coerceAtMost(MAX_CRASHES))
     }
 
     @JvmStatic
     val count: Int
-        get() = prefs?.getInt(PREF_KEY, 0) ?: 0
+        get() = try {
+            // A corrupt or hand-edited value (wrong type, negative) reads
+            // as zero instead of throwing ClassCastException into
+            // Application.onCreate on every launch.
+            (prefs?.getInt(PREF_KEY, 0) ?: 0).coerceIn(0, MAX_CRASHES)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Crash count read failed", t)
+            0
+        }
 
     @JvmStatic
     fun hasCrashes(): Boolean = count >= MAX_CRASHES
@@ -54,6 +81,19 @@ object CrashTracker {
      */
     @JvmStatic
     fun reset() {
-        prefs?.edit()?.putInt(PREF_KEY, 0)?.apply()
+        if (count == 0) return
+        store(0)
+    }
+
+    /** Persists [value] synchronously; see the class doc for why not apply(). */
+    private fun store(value: Int) {
+        try {
+            val editor = prefs?.edit() ?: return
+            if (!editor.putInt(PREF_KEY, value).commit()) {
+                Log.w(TAG, "Crash count write did not reach disk")
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Crash count write failed", t)
+        }
     }
 }
