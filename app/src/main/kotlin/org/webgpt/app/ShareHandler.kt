@@ -235,6 +235,8 @@ class ShareHandler(private val activity: MainActivity) {
      * a byte is copied; the stream itself is counted as it lands, since
      * a provider can understate its size. Either way the partial copy is
      * removed and the refusal is reported apart from an unreadable file.
+     * The copy's name is reserved, never truncated into, so a same-name
+     * share cannot overwrite or delete a copy still waiting to attach.
      */
     private fun copyToCache(uri: Uri, mime: String?): CopyResult {
         var name = "shared_file_${System.currentTimeMillis()}"
@@ -250,9 +252,21 @@ class ShareHandler(private val activity: MainActivity) {
                 name += ".$ext"
             }
         }
-        val out = File(CacheCleaner.sharedFilesDir(activity), name)
-        val input = activity.contentResolver.openInputStream(uri)
-            ?: return CopyResult(null, tooLarge = false)
+        // Open the source before reserving a name, so an unreadable
+        // share leaves no empty copy behind.
+        val input = runCatching { activity.contentResolver.openInputStream(uri) }
+            .getOrNull() ?: return CopyResult(null, tooLarge = false)
+        // Reserve the copy's name atomically instead of opening the
+        // plain name: FileOutputStream truncates, so a second share
+        // under the same display name would write over the copy
+        // still waiting to attach (and a failed second copy would
+        // delete it in the finally below). Numbered instead, the
+        // way downloads and shares out already keep both.
+        val out = reserveCopyFile(CacheCleaner.sharedFilesDir(activity), name)
+        if (out == null) {
+            runCatching { input.close() }
+            return CopyResult(null, tooLarge = false)
+        }
         var complete = false
         var tooLarge = false
         var stalled = false
@@ -297,6 +311,28 @@ class ShareHandler(private val activity: MainActivity) {
 
     /** The outcome of [copyToCache]: the copy, or why there is none. */
     private data class CopyResult(val file: File?, val tooLarge: Boolean)
+
+    /**
+     * Claims [name] in [dir] by creating it empty, numbering
+     * "name (1).ext", "name (2).ext", ... while earlier copies are
+     * still there. createNewFile is the atomic claim, so two shares
+     * copying at once cannot land on the same file. Capped at
+     * [MAX_NAME_CLASHES] tries so a folder refusing every name
+     * fails instead of spinning; any failure reads as no copy.
+     */
+    private fun reserveCopyFile(dir: File, name: String): File? {
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        for (i in 0..MAX_NAME_CLASHES) {
+            val candidate = if (i == 0) name else "$stem ($i)$ext"
+            val file = File(dir, candidate)
+            val created = runCatching { file.createNewFile() }.getOrNull()
+                ?: return null
+            if (created) return file
+        }
+        return null
+    }
 
     /**
      * The provider's display name and declared size for [uri]. Both come
@@ -534,6 +570,9 @@ class ShareHandler(private val activity: MainActivity) {
         /** Largest shared file copied into the cache; past this it is refused whole. */
         private const val MAX_SHARED_FILE_BYTES = 200L * 1024 * 1024
         private const val COPY_BUFFER_BYTES = 64 * 1024
+
+        /** Same-name copies tried before a shared file reads as unreadable. */
+        private const val MAX_NAME_CLASHES = 1000
         private const val FILE_CHUNK_CHARS = 524_288
         private const val COMPOSER_POLL_MS = 700L
 
