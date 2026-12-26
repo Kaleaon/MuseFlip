@@ -66,9 +66,20 @@ internal class Downloads(private val activity: MainActivity) {
     private var lastBridgeSaveAt = -FALLBACK_SUPPRESS_MS
 
     fun attachTo(webView: WebView) {
-        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            onDownloadRequested(webView, url, userAgent, contentDisposition, mimeType)
-        }
+        // A WebView already being torn down must not take the page with it
+        // just because downloads were being wired up.
+        runCatching {
+            webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                // The listener runs on the UI thread inside the WebView's
+                // callback; nothing it does may throw back into the page.
+                runCatching {
+                    onDownloadRequested(webView, url, userAgent, contentDisposition, mimeType)
+                }.onFailure {
+                    Log.e(TAG, "download request failed", it)
+                    toastRes(R.string.download_start_failed, long = true)
+                }
+            }
+        }.onFailure { Log.e(TAG, "attaching download listener failed", it) }
     }
 
     private fun onDownloadRequested(
@@ -116,7 +127,23 @@ internal class Downloads(private val activity: MainActivity) {
         mimeType: String?,
         announceStart: Boolean = true,
     ) {
-        if (announceStart) toast(activity.getString(R.string.download_starting))
+        // Also reached from the image dialog; naming the file may not
+        // throw back into whichever caller asked for the download.
+        runCatching { downloadBlobUrlInner(webView, blobUrl, contentDisposition, mimeType, announceStart) }
+            .onFailure {
+                Log.e(TAG, "blob download failed to start", it)
+                toastRes(R.string.download_start_failed, long = true)
+            }
+    }
+
+    private fun downloadBlobUrlInner(
+        webView: WebView,
+        blobUrl: String,
+        contentDisposition: String?,
+        mimeType: String?,
+        announceStart: Boolean,
+    ) {
+        if (announceStart) toastRes(R.string.download_starting)
         // A blob: URL carries no file name and the disposition is usually missing.
         // The extension is fixed later from the payload's MIME type.
         val filename = if (!contentDisposition.isNullOrEmpty()) {
@@ -126,14 +153,24 @@ internal class Downloads(private val activity: MainActivity) {
         }
         val pending = PendingBlob(filename, announceStart)
         pendingBlob = pending
-        webView.evaluateJavascript(blobFetchScript(blobUrl), null)
-        // If the bridge never answers (page navigated away, renderer killed), give up.
-        webView.postDelayed({
-            if (pendingBlob === pending) {
-                pendingBlob = null
-                toast(activity.getString(R.string.download_blob_timeout), long = true)
-            }
-        }, BLOB_TIMEOUT_MS)
+        // Asking the page for the bytes can fail outright when its WebView
+        // is being torn down; that is a failed download, not a closed app,
+        // and no timeout is left armed for a fetch that never started.
+        val asked = runCatching {
+            webView.evaluateJavascript(blobFetchScript(blobUrl), null)
+            // If the bridge never answers (page navigated away, renderer killed), give up.
+            webView.postDelayed({
+                if (pendingBlob === pending) {
+                    pendingBlob = null
+                    toastRes(R.string.download_blob_timeout, long = true)
+                }
+            }, BLOB_TIMEOUT_MS)
+        }
+        if (asked.isFailure) {
+            if (pendingBlob === pending) pendingBlob = null
+            Log.e(TAG, "asking page for blob failed", asked.exceptionOrNull())
+            toastRes(R.string.download_blob_failed, long = true)
+        }
     }
 
     private fun blobFetchScript(blobUrl: String): String {
@@ -174,7 +211,7 @@ internal class Downloads(private val activity: MainActivity) {
     fun handleBlobFailed() {
         if (pendingBlob == null) return
         pendingBlob = null
-        toast(activity.getString(R.string.download_blob_failed), long = true)
+        toastRes(R.string.download_blob_failed, long = true)
     }
 
     /**
@@ -183,7 +220,7 @@ internal class Downloads(private val activity: MainActivity) {
      * was saved. Said once per failed transfer, never per piece.
      */
     fun handleBlobTransferRejected() {
-        toast(activity.getString(R.string.download_blob_rejected), long = true)
+        toastRes(R.string.download_blob_rejected, long = true)
     }
 
     /**
@@ -194,6 +231,16 @@ internal class Downloads(private val activity: MainActivity) {
      * "Saved to Download/<name>" toast always appears.
      */
     fun handleBlobDownload(name: String?, dataUrl: String?, announceStart: Boolean = true) {
+        // Bridge and listener callbacks land here on the UI thread; a name
+        // or payload the helpers choke on drops this download, not the app.
+        runCatching { handleBlobDownloadInner(name, dataUrl, announceStart) }
+            .onFailure {
+                Log.e(TAG, "blob download failed to start", it)
+                toastRes(R.string.download_start_failed, long = true)
+            }
+    }
+
+    private fun handleBlobDownloadInner(name: String?, dataUrl: String?, announceStart: Boolean) {
         if (dataUrl == null || !dataUrl.startsWith("data:")) return
         val comma = dataUrl.indexOf(',')
         if (comma < 0) return
@@ -209,7 +256,7 @@ internal class Downloads(private val activity: MainActivity) {
         val mime = FileNames.mimeOfDataUrl(dataUrl)
         val baseName = FileNames.sanitize(name?.takeIf { it.isNotEmpty() } ?: "download_${System.currentTimeMillis()}")
         val filename = withMimeExtension(baseName, mime)
-        if (announceStart) toast(activity.getString(R.string.download_named, filename))
+        if (announceStart) toastRes(R.string.download_named, filename)
         val base64 = dataUrl.substring(comma + 1)
         withStoragePermission { saveBase64(base64, filename, mime) }
     }
@@ -223,7 +270,7 @@ internal class Downloads(private val activity: MainActivity) {
     }
 
     private fun saveBase64(base64: String, fileName: String, mime: String) {
-        thread(name = "blob-save") {
+        startWorker("blob-save") {
             var target: DownloadFolder.Target? = null
             try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
@@ -231,13 +278,15 @@ internal class Downloads(private val activity: MainActivity) {
                 target = opened
                 opened.stream.use { it.write(bytes) }
                 folder.scanLegacy(opened.legacyFile, mime)
-                toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
-            } catch (e: Exception) {
+                toastRes(R.string.download_saved, opened.displayName, long = true)
+            } catch (t: Throwable) {
                 // A write that died partway (full storage, say) leaves a
-                // broken file that looks like the export; remove it.
-                target?.let(folder::discard)
-                Log.e(TAG, "saving blob failed", e)
-                toast(activity.getString(R.string.download_failed_detail, e.message), long = true)
+                // broken file that looks like the export; remove it. A
+                // payload too large to decode dies the same way instead
+                // of killing the worker with no word at all.
+                target?.let { runCatching { folder.discard(it) } }
+                Log.e(TAG, "saving blob failed", t)
+                toastRes(R.string.download_failed_detail, t.message, long = true)
             }
         }
     }
@@ -246,11 +295,25 @@ internal class Downloads(private val activity: MainActivity) {
 
     private fun startDownload(download: PendingDownload) = withStoragePermission {
         val fileName = FileNames.fromDownload(download.url, download.contentDisposition, download.mimeType)
-        toast(activity.getString(R.string.download_colon_named, fileName))
-        val cookies = CookieManager.getInstance().getCookie(download.url)
-        thread(name = "download") {
+        toastRes(R.string.download_colon_named, fileName)
+        // Cookies make the fetch signed-in; a cookie store that cannot be
+        // read still tries without them (a login page in answer is caught
+        // and reported) instead of losing the download outright.
+        val cookies = runCatching {
+            CookieManager.getInstance().getCookie(download.url)
+        }.getOrNull()
+        startWorker("download") {
             downloadBlocking(download, cookies, fileName)
         }
+    }
+
+    /** Starts a save worker; a thread that cannot start is a failed download. */
+    private fun startWorker(name: String, work: () -> Unit) {
+        runCatching { thread(name = name) { work() } }
+            .onFailure {
+                Log.e(TAG, "starting download worker failed", it)
+                toastRes(R.string.download_start_failed, long = true)
+            }
     }
 
     /**
@@ -260,19 +323,40 @@ internal class Downloads(private val activity: MainActivity) {
      * Call it on the UI thread, before any file is touched.
      */
     fun withStoragePermission(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            action()
+        // A permission check that itself fails answers not-granted, so the
+        // ask below is the path taken instead of a throw on the UI thread.
+        val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            runCatching {
+                ContextCompat.checkSelfPermission(
+                    activity, Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+        if (granted) {
+            runSave(action)
             return
         }
         pendingSave = action
-        ActivityCompat.requestPermissions(
-            activity,
-            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-            RequestCodes.STORAGE_FOR_DOWNLOAD,
-        )
+        // An ask that cannot open must not strand the pending save where a
+        // later unrelated answer could run it cold.
+        runCatching {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                RequestCodes.STORAGE_FOR_DOWNLOAD,
+            )
+        }.onFailure {
+            pendingSave = null
+            Log.e(TAG, "asking storage permission failed", it)
+            toastRes(R.string.download_cancelled_storage, long = true)
+        }
+    }
+
+    /** Runs a save that may start; starting it may not close the app. */
+    private fun runSave(action: () -> Unit) {
+        runCatching { action() }.onFailure {
+            Log.e(TAG, "download failed to start", it)
+            toastRes(R.string.download_start_failed, long = true)
+        }
     }
 
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray) {
@@ -280,9 +364,9 @@ internal class Downloads(private val activity: MainActivity) {
         val save = pendingSave ?: return
         pendingSave = null
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            save()
+            runSave(save)
         } else {
-            toast(activity.getString(R.string.download_cancelled_storage), long = true)
+            toastRes(R.string.download_cancelled_storage, long = true)
         }
     }
 
@@ -294,7 +378,7 @@ internal class Downloads(private val activity: MainActivity) {
             connection = openConnection(download, cookies)
             val code = connection.responseCode
             if (code !in 200..399) {
-                toast(activity.getString(R.string.download_failed_http, code), long = true)
+                toastRes(R.string.download_failed_http, code, long = true)
                 return
             }
 
@@ -316,7 +400,7 @@ internal class Downloads(private val activity: MainActivity) {
                 !name.endsWith(".html", ignoreCase = true) && !name.endsWith(".htm", ignoreCase = true)
             ) {
                 Log.e(TAG, "Download got HTML interstitial for $name")
-                toast(activity.getString(R.string.download_failed_webpage), long = true)
+                toastRes(R.string.download_failed_webpage, long = true)
                 return
             }
 
@@ -336,20 +420,20 @@ internal class Downloads(private val activity: MainActivity) {
                 Log.e(TAG, "Download truncated: $total of $expected bytes ($displayName)")
                 folder.discard(opened)
                 target = null
-                toast(activity.getString(R.string.download_incomplete), long = true)
+                toastRes(R.string.download_incomplete, long = true)
                 return
             }
             Log.i(TAG, "Downloaded $total bytes (${opened.displayName})")
             folder.scanLegacy(opened.legacyFile, mime)
-            toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
-        } catch (e: Exception) {
+            toastRes(R.string.download_saved, opened.displayName, long = true)
+        } catch (t: Throwable) {
             // Whatever partial file was written is not the download;
             // remove it instead of leaving a broken namesake behind.
-            target?.let(folder::discard)
-            Log.e(TAG, "Download failed", e)
-            toast(activity.getString(R.string.download_failed_detail, e.message), long = true)
+            target?.let { runCatching { folder.discard(it) } }
+            Log.e(TAG, "Download failed", t)
+            toastRes(R.string.download_failed_detail, t.message, long = true)
         } finally {
-            connection?.disconnect()
+            runCatching { connection?.disconnect() }
         }
     }
 
@@ -386,6 +470,14 @@ internal class Downloads(private val activity: MainActivity) {
         val dot = name.lastIndexOf('.')
         val base = if (dot > 0 && name.length - dot <= MAX_EXTENSION_WITH_DOT) name.substring(0, dot) else name
         return "$base.$extension"
+    }
+
+    /**
+     * Shows a string-resource toast from any thread. Reading the words is
+     * guarded too, so a caller never has to evaluate getString first.
+     */
+    private fun toastRes(resId: Int, vararg args: Any?, long: Boolean = false) {
+        runCatching { toast(activity.getString(resId, *args), long) }
     }
 
     /** Shows a toast from any thread; the word must not crash the download. */
