@@ -53,9 +53,15 @@
         return true;
       }
       try {
+        // Keep the load tracker's observer on while this watcher
+        // is still waiting, even before the box appears: the
+        // quiet it reports has to cover the whole load. Once
+        // this watcher fires and stops ticking, the observer
+        // turns itself off instead of taxing the page all session.
+        var L = window.__webgptLoad;
+        if (L && L.ping) L.ping();
         if (findBox()) {
           if (!boxSince) boxSince = now;
-          var L = window.__webgptLoad;
           if (L) {
             // Box on screen and the page has stopped changing:
             // the chat has really rendered.

@@ -476,16 +476,74 @@
         L.lastStart = Date.now();
         return origOpen.apply(this, arguments);
       };
-      var mo = new MutationObserver(function (muts) {
-        L.n += muts.length;
-        L.lastMut = Date.now();
-      });
-      mo.observe(document, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        characterData: true,
-      });
+      // The observer watches the whole document, attributes and
+      // text included, so leaving it on taxes every change the
+      // page makes for the whole session — a streaming reply
+      // most of all, on the slowest phone. Its only readers are
+      // the ready watcher (first seconds of a load) and the
+      // shared-file settle poll, and both poll: each poll pings,
+      // the observer stays on while pings keep coming and turns
+      // itself off a few seconds after they stop. The fetch/XHR
+      // wrappers above stay on either way; they cost one clock
+      // read per request start, so lastStart stays truthful
+      // while the observer is off.
+      var watching = false;
+      var offAt = Date.now() + 10000;
+      var offTimer = null;
+      var mo = null;
+      try {
+        mo = new MutationObserver(function (muts) {
+          L.n += muts.length;
+          L.lastMut = Date.now();
+        });
+      } catch (e) {
+        mo = null;
+      }
+      function watch() {
+        if (!mo || watching) return watching;
+        try {
+          mo.observe(document, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            characterData: true,
+          });
+          watching = true;
+        } catch (e) {}
+        return watching;
+      }
+      function scheduleOff() {
+        if (offTimer !== null || !watching) return;
+        try {
+          offTimer = setTimeout(function () {
+            offTimer = null;
+            if (Date.now() >= offAt) {
+              watching = false;
+              try {
+                mo.disconnect();
+              } catch (e) {}
+            } else {
+              scheduleOff();
+            }
+          }, Math.max(250, offAt - Date.now()));
+        } catch (e) {
+          offTimer = null;
+        }
+      }
+      L.ping = function () {
+        offAt = Date.now() + 4000;
+        if (!watching && watch()) {
+          // Changes made while the observer was off went unseen,
+          // so the quiet clock restarts at the re-arm instead of
+          // claiming a quiet nobody watched. A re-arm that fails
+          // leaves lastMut alone: the reader then falls back to
+          // the age it already had rather than waiting forever.
+          L.lastMut = Date.now();
+        }
+        scheduleOff();
+      };
+      watch();
+      scheduleOff();
     }
   } catch (e) {}
 })();

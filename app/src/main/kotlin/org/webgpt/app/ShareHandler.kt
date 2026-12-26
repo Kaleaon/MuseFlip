@@ -390,11 +390,12 @@ class ShareHandler(private val activity: MainActivity) {
     /**
      * Polls the page until the SPA has really loaded, then runs [action].
      *
-     * Ready means the composer exists and either the splash greeting or the prompt
-     * chips are visible, or the page has had no DOM mutation for 2 s and no
-     * fetch/XHR start for 1.5 s (trackers installed at document start in
-     * `window.__webgptLoad`). [maxMs] is a safety net: when it passes, [action]
-     * runs anyway.
+     * Ready means the composer exists and the page has had no DOM mutation
+     * for 2 s and no fetch/XHR start for 1.5 s (trackers installed at
+     * document start in `window.__webgptLoad`; each poll pings the tracker
+     * so its whole-document observer runs only while a reader is waiting,
+     * not for the whole session). [maxMs] is a safety net: when it passes,
+     * [action] runs anyway.
      */
     fun waitForComposerReady(maxMs: Int, action: () -> Unit) {
         if (activity.webViewOrNull == null || activity.isFinishing) return
@@ -583,18 +584,16 @@ class ShareHandler(private val activity: MainActivity) {
         private val COMPOSER_READY_JS = """
             (function () {
               var el = !!$COMPOSER_LOOKUP_JS;
-              var hEl = document.querySelector('[data-splash-headline-option]');
-              var cEl = document.querySelector('[data-testid="use-case-prompt-chips"] button');
-              function vis(e) {
-                try { var r = e && e.getClientRects(); return !!(r && r.length && r[0].height > 0 && r[0].width > 0); }
-                catch (x) { return false; }
-              }
-              var mk = !!((hEl && vis(hEl)) || (cEl && vis(cEl)));
               var L = window.__webgptLoad;
               if (!L) return el;
+              // Keep the tracker's observer on while this poll
+              // waits; it turns itself off once the polls stop.
+              // The old site's splash/chips markers do not exist
+              // on muse.ai, so quiet is the only ready signal.
+              if (L.ping) L.ping();
               var now = Date.now();
               var domAge = now - L.lastMut, netAge = now - L.lastStart;
-              return (el && (mk || (domAge > 2000 && netAge > 1500)))
+              return (el && domAge > 2000 && netAge > 1500)
                 ? 'ready|' + domAge + '|' + netAge : 'wait|' + domAge + '|' + netAge;
             })();
         """.trimIndent()
