@@ -1480,9 +1480,15 @@ internal class KeypadLayer(
      */
     private fun pasteFromClipboard() {
         val webView = activeView() ?: return
-        val text = activity.clipboardText()
+        val read = activity.readClipboard()
+        val text = read.text
         if (text.isNullOrEmpty()) {
-            toast(activity.getString(R.string.keypad_clipboard_empty))
+            toast(
+                activity.getString(
+                    if (read.tooLong) R.string.keypad_clipboard_too_long
+                    else R.string.keypad_clipboard_empty
+                )
+            )
             return
         }
         webView.evaluateJavascript(
