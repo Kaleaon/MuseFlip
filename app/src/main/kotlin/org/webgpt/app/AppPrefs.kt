@@ -10,6 +10,27 @@ internal val Context.appPrefs: SharedPreferences
     get() = getSharedPreferences(App.PREFS_NAME, Context.MODE_PRIVATE)
 
 /**
+ * Preference reads that fall back to the default when the stored value
+ * has the wrong type. SharedPreferences getters throw ClassCastException
+ * then, and these keys are read on paths that must not die over one bad
+ * value: Application.onCreate (the WebView optimize switch), the
+ * package-manager proxy, the WebView provider pick, Settings, the
+ * welcome check and every keypad-menu toggle. A hand-edited or
+ * half-migrated prefs file should cost that one choice its default,
+ * not the launch; picking the choice again writes the right type over
+ * the bad value. Reads stay side-effect free, so nothing here deletes
+ * or rewrites the stored value.
+ */
+internal fun SharedPreferences.prefBoolean(key: String, default: Boolean): Boolean =
+    try { getBoolean(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.prefInt(key: String, default: Int): Int =
+    try { getInt(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.prefString(key: String, default: String?): String? =
+    try { getString(key, default) } catch (e: ClassCastException) { default }
+
+/**
  * Persisted page text size (WebSettings.textZoom percent), stepped from
  * the keypad menu. Page zoom scales the whole layout and pushes lines
  * off a 480-wide screen; text zoom reflows the words instead, which is
@@ -26,7 +47,7 @@ internal object TextSize {
 
     /** The saved size, snapped to the nearest offered step. */
     fun current(context: Context): Int {
-        val saved = context.appPrefs.getInt(PREF_KEY, DEFAULT)
+        val saved = context.appPrefs.prefInt(PREF_KEY, DEFAULT)
         return STEPS.minByOrNull { kotlin.math.abs(it - saved) } ?: DEFAULT
     }
 
@@ -63,7 +84,7 @@ internal object SiteMode {
     private const val PREF_KEY = "keypad_desktop_site"
 
     fun isDesktop(context: Context): Boolean =
-        context.appPrefs.getBoolean(PREF_KEY, false)
+        context.appPrefs.prefBoolean(PREF_KEY, false)
 
     /** The user agent the saved choice asks for. */
     fun userAgent(context: Context): String =
@@ -93,7 +114,7 @@ internal object PageImages {
     private const val PREF_KEY = "keypad_page_images"
 
     fun isEnabled(context: Context): Boolean =
-        context.appPrefs.getBoolean(PREF_KEY, true)
+        context.appPrefs.prefBoolean(PREF_KEY, true)
 
     /** Flips and saves the choice; returns the new state. */
     fun toggle(context: Context): Boolean {
@@ -118,7 +139,7 @@ internal object KeepScreenOn {
     private const val PREF_KEY = "keypad_keep_screen_on"
 
     fun isEnabled(context: Context): Boolean =
-        context.appPrefs.getBoolean(PREF_KEY, false)
+        context.appPrefs.prefBoolean(PREF_KEY, false)
 
     /** Flips and saves the choice; returns the new state. */
     fun toggle(context: Context): Boolean {
@@ -142,7 +163,7 @@ internal object SavedPages {
     data class Page(val title: String, val url: String)
 
     fun list(context: Context): List<Page> {
-        val raw = context.appPrefs.getString(PREF_KEY, null) ?: return emptyList()
+        val raw = context.appPrefs.prefString(PREF_KEY, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->

@@ -6,6 +6,7 @@ import android.content.DialogInterface
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
+import org.webgpt.app.prefBoolean
 import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.scrollableDialogMessage
 
@@ -26,7 +27,7 @@ object WelcomeDialog {
 
     /** True if the welcome dialog has never been shown to this user. */
     @JvmStatic
-    fun needsToShow(context: Context): Boolean = !context.appPrefs.getBoolean(PREF_KEY, false)
+    fun needsToShow(context: Context): Boolean = !context.appPrefs.prefBoolean(PREF_KEY, false)
 
     /**
      * Shows the dialog if it has not been shown yet. It is non-cancelable: the

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import org.webgpt.app.App
 import org.webgpt.app.appPrefs
+import org.webgpt.app.prefBoolean
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 
@@ -37,7 +38,7 @@ class IPackageManagerProxy(
     }
 
     private fun isOptimizeEnabled(): Boolean =
-        context.appPrefs.getBoolean(App.PREF_WEBVIEW_OPTIMIZE, false)
+        context.appPrefs.prefBoolean(App.PREF_WEBVIEW_OPTIMIZE, false)
 
     private companion object {
         const val FEATURE_LOW_LATENCY_AUDIO = "android.hardware.audio.low_latency"

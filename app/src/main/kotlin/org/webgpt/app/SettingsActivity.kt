@@ -200,7 +200,7 @@ class SettingsActivity : Activity() {
 
     private fun bindPrefSwitch(@IdRes id: Int, key: String, label: String) {
         findViewById<MaterialSwitch>(id).apply {
-            isChecked = appPrefs.getBoolean(key, false)
+            isChecked = appPrefs.prefBoolean(key, false)
             setOnCheckedChangeListener { _, checked ->
                 appPrefs.edit().putBoolean(key, checked).apply()
                 Log.i(TAG, "$label -> $checked")

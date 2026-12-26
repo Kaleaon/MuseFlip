@@ -38,7 +38,7 @@ class App : Application() {
 
         Hooker.hookPackageManager(applicationContext)
 
-        if (appPrefs.getBoolean(PREF_WEBVIEW_OPTIMIZE, false)) {
+        if (appPrefs.prefBoolean(PREF_WEBVIEW_OPTIMIZE, false)) {
             Hooker.hookInstallContentProviders(applicationContext)
         }
 

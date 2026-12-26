@@ -35,8 +35,7 @@ internal class LoadingScreen(private val activity: MainActivity) {
 
     /** The Settings toggle both progress bars answer to, read fresh each time. */
     private fun progressEnabled(): Boolean =
-        runCatching { activity.appPrefs.getBoolean(App.PREF_LOADING_PROGRESS, false) }
-            .getOrDefault(false)
+        activity.appPrefs.prefBoolean(App.PREF_LOADING_PROGRESS, false)
 
     /** Black logo on the light background, white logo on the dark one. */
     fun updateLogoForTheme() {

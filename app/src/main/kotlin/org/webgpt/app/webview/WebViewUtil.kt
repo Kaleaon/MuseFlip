@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.webkit.WebViewFeature
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
+import org.webgpt.app.prefString
 
 /**
  * WebView provider registry and selection logic.
@@ -123,7 +124,7 @@ object WebViewUtil {
         defaultProvider = default
         reloadProviderList(context)
 
-        var selected = context.appPrefs.getString(PREF_WEBVIEW_IMPL, default.packageName)
+        var selected = context.appPrefs.prefString(PREF_WEBVIEW_IMPL, default.packageName)
         if (selected == "default") selected = default.packageName
 
         // An unknown or default selection needs no hook.

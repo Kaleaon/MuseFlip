@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import org.webgpt.app.R
 import org.webgpt.app.appPrefs
+import org.webgpt.app.prefString
 
 /**
  * RecyclerView adapter for the "Installed" tab of [WebViewManagerDialog].
@@ -54,7 +55,7 @@ class WebViewInstalledAdapter(
         values.clear()
         values.addAll(WebViewUtil.availableProviders.values)
 
-        val saved = prefs.getString(
+        val saved = prefs.prefString(
             WebViewUtil.PREF_WEBVIEW_IMPL,
             WebViewUtil.defaultProvider?.packageName.orEmpty()
         )
