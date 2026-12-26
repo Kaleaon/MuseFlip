@@ -82,6 +82,6 @@ internal fun Context.copyShareToClipboard(text: String) {
     }
     Log.i(TAG, "Text copied to clipboard")
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Toast.makeText(this, getString(R.string.clipboard_copied, getString(R.string.app_name)), Toast.LENGTH_LONG).show()
+        runCatching { longToast(R.string.clipboard_copied, getString(R.string.app_name)) }
     }
 }

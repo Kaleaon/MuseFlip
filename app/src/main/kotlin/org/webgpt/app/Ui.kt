@@ -32,6 +32,11 @@ internal fun Context.longToast(message: CharSequence) {
     runCatching { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
 }
 
+/** Resource-id form of [longToast]; reading the words is guarded too. */
+internal fun Context.longToast(messageRes: Int, vararg formatArgs: Any) {
+    runCatching { longToast(getString(messageRes, *formatArgs)) }
+}
+
 /**
  * True while sound is actually playing (read-aloud, media) or a
  * voice session holds the audio mode, so the side volume keys

@@ -3,7 +3,6 @@ package org.webgpt.app
 import android.Manifest
 import android.util.Log
 import android.webkit.PermissionRequest
-import android.widget.Toast
 import androidx.core.app.ActivityCompat
 
 /**
@@ -55,11 +54,7 @@ internal class WebPermissions(private val activity: MainActivity) {
                 if (pending === request) pending = null
                 request.denyQuietly()
                 if (!activity.isFinishing && !activity.isDestroyed) {
-                    Toast.makeText(
-                        activity,
-                        R.string.media_permission_failed,
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    activity.longToast(R.string.media_permission_failed)
                 }
             }
         }
@@ -90,7 +85,18 @@ internal class WebPermissions(private val activity: MainActivity) {
     }
 
     private fun grant(request: PermissionRequest, explainDenial: Boolean = false) {
-        val granted = request.resources.filter { resource ->
+        // Reading what was asked for can itself fail on a request
+        // whose page already went; that path arrives here from the
+        // Android dialog's answer with no outer guard, so answer
+        // the page no instead of closing over a dead request.
+        val resources = try {
+            request.resources
+        } catch (t: Throwable) {
+            Log.e(TAG, "reading permission request failed", t)
+            request.denyQuietly()
+            return
+        }
+        val granted = resources.filter { resource ->
             androidPermissionFor(resource)?.let(activity::hasPermission) == true
         }
         try {
@@ -105,7 +111,7 @@ internal class WebPermissions(private val activity: MainActivity) {
         // stayed off. A request for something MuseFlip never
         // shares (protected media id, MIDI) is explained the same
         // way instead of failing silently.
-        val deniedMedia = request.resources.filter { resource ->
+        val deniedMedia = resources.filter { resource ->
             androidPermissionFor(resource) != null && resource !in granted
         }
         if (explainDenial && deniedMedia.isNotEmpty()) {
@@ -115,12 +121,8 @@ internal class WebPermissions(private val activity: MainActivity) {
                     activity.getString(R.string.media_microphone)
                 else -> activity.getString(R.string.media_camera)
             }
-            Toast.makeText(
-                activity,
-                activity.getString(R.string.media_permission_denied, what),
-                Toast.LENGTH_LONG,
-            ).show()
-        } else if (request.resources.any { androidPermissionFor(it) == null }) {
+            activity.longToast(R.string.media_permission_denied, what)
+        } else if (resources.any { androidPermissionFor(it) == null }) {
             // Something in the ask is never shared. When nothing
             // was granted that is the whole story; when the
             // microphone or camera was granted beside it, say the
@@ -132,7 +134,7 @@ internal class WebPermissions(private val activity: MainActivity) {
             } else {
                 R.string.media_permission_partly_unsupported
             }
-            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+            activity.longToast(message)
         }
     }
 

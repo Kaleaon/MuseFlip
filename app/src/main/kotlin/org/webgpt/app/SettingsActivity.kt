@@ -178,9 +178,7 @@ class SettingsActivity : Activity() {
         // instead of letting the press fall through unhandled.
         if (event.keyCode == KeyEvent.KEYCODE_CALL) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                Toast.makeText(
-                    this, R.string.settings_voice_on_chat, Toast.LENGTH_LONG
-                ).show()
+                longToast(R.string.settings_voice_on_chat)
             }
             return true
         }
@@ -231,7 +229,7 @@ class SettingsActivity : Activity() {
 
     private fun checkForUpdates() {
         if (updateBusy) {
-            Toast.makeText(this, R.string.update_busy, Toast.LENGTH_LONG).show()
+            longToast(R.string.update_busy)
             return
         }
         updateBusy = true
@@ -300,7 +298,7 @@ class SettingsActivity : Activity() {
 
     private fun downloadUpdate(info: UpdateChecker.ReleaseInfo) {
         if (updateBusy) {
-            Toast.makeText(this, R.string.update_busy, Toast.LENGTH_LONG).show()
+            longToast(R.string.update_busy)
             return
         }
         updateBusy = true
@@ -366,9 +364,7 @@ class SettingsActivity : Activity() {
                             )
                         } catch (e: Exception) {
                             awaitingInstallPermission = false
-                            Toast.makeText(
-                                this, R.string.update_permission_failed, Toast.LENGTH_LONG
-                            ).show()
+                            longToast(R.string.update_permission_failed)
                         }
                     }
                     .setNegativeButton(R.string.update_later_second) { _, _ ->
@@ -404,8 +400,15 @@ class SettingsActivity : Activity() {
     }
 
     private fun canInstallPackages(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        // Asking Android can itself fail; answering no sends the
+        // user to the allow-installs screen, which is the safe
+        // side, instead of closing Settings over the question.
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || try {
             packageManager.canRequestPackageInstalls()
+        } catch (t: Throwable) {
+            Log.e(TAG, "canRequestPackageInstalls failed", t)
+            false
+        }
 
     /**
      * Shows [builder]'s dialog with D-pad focus on the positive button.
