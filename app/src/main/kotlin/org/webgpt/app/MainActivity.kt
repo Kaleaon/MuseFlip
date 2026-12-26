@@ -361,7 +361,10 @@ class MainActivity : Activity() {
         if (!WebViewUtil.isSupported()) {
             lateinit var dialog: WebViewManagerDialog
             dialog = WebViewManagerDialog(this) {
-                if (dialog.changedWebView()) restartApp() else finish()
+                // No page behind this gate: if the relaunch cannot start,
+                // finish with the restart_failed word already shown
+                // instead of sitting on a blank screen.
+                if (!dialog.changedWebView() || !restartApp()) finish()
             }
             dialog.setCancelable(false)
             dialog.show()
