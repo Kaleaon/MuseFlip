@@ -23,6 +23,13 @@ import java.io.OutputStream
  * the older file either: MediaStore numbers its entry, and the plain-file
  * path below Android 10 (the Schok) picks a numbered name itself, where
  * opening the file directly would silently overwrite the earlier save.
+ * That pick claims the name by creating the empty file atomically, not by
+ * checking whether it exists first: saves run on their own threads (a
+ * download, a blob export, an image), and two same-named saves that both
+ * saw the name free would open one file between them and write over each
+ * other, both reporting success. An exists check would also walk through
+ * a dangling link of that name and truncate whatever it points at; the
+ * atomic create refuses the name instead and numbers past it.
  * [Target.displayName] is the name actually used, for the saved toast.
  */
 internal class DownloadFolder(private val activity: MainActivity) {
@@ -39,11 +46,17 @@ internal class DownloadFolder(private val activity: MainActivity) {
         val item: Uri?,
     )
 
-    /** Opens an output stream for a new file. [mime] is left out of the entry when it is null. */
+    /**
+     * Opens an output stream for a new file. [mime] is left out of the entry
+     * when it is null. The name is sanitized here as well as by callers, so
+     * no future caller can hand in a path, a blank, or a bare "." and have
+     * the save land outside the folder or on top of the folder itself.
+     */
     fun open(displayName: String, mime: String?): Target {
+        val safeName = FileNames.sanitize(displayName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                 if (mime != null) put(MediaStore.Downloads.MIME_TYPE, mime)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             }
@@ -60,11 +73,18 @@ internal class DownloadFolder(private val activity: MainActivity) {
                 runCatching { resolver.delete(item, null, null) }
                 throw e
             }
-            return Target(stream, null, storedName(item) ?: displayName, item)
+            return Target(stream, null, storedName(item) ?: safeName, item)
         }
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!dir.exists()) dir.mkdirs()
-        val file = uniqueFile(dir, displayName)
+        if (!dir.isDirectory) dir.mkdirs()
+        if (!dir.isDirectory) {
+            // Missing folder that could not be made (storage gone, permission
+            // taken back between the check and this thread), or a plain file
+            // sitting where the folder belongs. Say so plainly instead of
+            // failing inside the stream open with a bare path error.
+            throw IOException("Download folder is not available")
+        }
+        val file = claimFile(dir, safeName)
         val stream = try {
             FileOutputStream(file)
         } catch (e: Exception) {
@@ -105,19 +125,27 @@ internal class DownloadFolder(private val activity: MainActivity) {
         }
     }.getOrNull()
 
-    /** [displayName] in [dir], numbered "name (1).ext" style until free. */
-    private fun uniqueFile(dir: File, displayName: String): File {
+    /**
+     * Claims [displayName] in [dir] by creating it empty, numbering
+     * "name (1).ext" style past every name already taken. The create is the
+     * claim: it succeeds for exactly one saver, so a same-named save on
+     * another thread numbers past instead of sharing the file. Numbering is
+     * bounded — a folder already holding a thousand of the name fails the
+     * save with a reason instead of walking names without end. A create
+     * that throws (permission, storage gone) is not a taken name and
+     * propagates as the failure it is.
+     */
+    private fun claimFile(dir: File, displayName: String): File {
         val first = File(dir, displayName)
-        if (!first.exists()) return first
+        if (first.createNewFile()) return first
         val dot = displayName.lastIndexOf('.')
         val base = if (dot > 0) displayName.substring(0, dot) else displayName
         val extension = if (dot > 0) displayName.substring(dot) else ""
-        var number = 1
-        while (true) {
+        for (number in 1..MAX_NUMBERED) {
             val candidate = File(dir, "$base ($number)$extension")
-            if (!candidate.exists()) return candidate
-            number++
+            if (candidate.createNewFile()) return candidate
         }
+        throw IOException("Download folder already holds $MAX_NUMBERED files named $displayName")
     }
 
     /** Below Android 10 the file bypasses MediaStore, so tell the media scanner about it. */
@@ -126,5 +154,10 @@ internal class DownloadFolder(private val activity: MainActivity) {
         runCatching {
             MediaScannerConnection.scanFile(activity, arrayOf(file.absolutePath), arrayOf(mime), null)
         }.onFailure { Log.w(SiteConfig.LOG_TAG, "MediaScanner failed", it) }
+    }
+
+    private companion object {
+        /** Numbered names tried past a taken one before the save gives up. */
+        const val MAX_NUMBERED = 999
     }
 }
