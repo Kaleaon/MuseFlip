@@ -162,11 +162,17 @@ class ShareHandler(private val activity: MainActivity) {
      */
     private fun handleSharedFile(fileUri: Uri, mime: String?) {
         Log.i(TAG, "handleSharedFile: $fileUri ($mime)")
-        thread(name = "share-file-copy") {
+        val started = runCatching { thread(name = "share-file-copy") {
             try {
-                val copy = copyToCache(fileUri, mime)
+                val result = copyToCache(fileUri, mime)
+                val copy = result.file
                 if (copy == null) {
-                    activity.runOnUiThread { activity.longToast(activity.getString(R.string.share_file_unreadable)) }
+                    val message = if (result.tooLarge) {
+                        R.string.share_file_too_large_incoming
+                    } else {
+                        R.string.share_file_unreadable
+                    }
+                    activity.runOnUiThread { activity.longToast(activity.getString(message)) }
                     return@thread
                 }
                 val sharedUri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", copy)
@@ -182,9 +188,17 @@ class ShareHandler(private val activity: MainActivity) {
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                 }
                 activity.runOnUiThread { onSharedFileReady(sharedUri, copy.name, resolvedMime, b64) }
-            } catch (e: Exception) {
-                Log.e(TAG, "handleSharedFile failed", e)
+            } catch (e: Throwable) {
+                // Guarded: a throw from the log line would skip the toast
+                // and the share would vanish with no word.
+                runCatching { Log.e(TAG, "handleSharedFile failed", e) }
                 activity.runOnUiThread { activity.longToast(activity.getString(R.string.share_file_failed_detail, e.message)) }
+            }
+        } }
+        if (started.isFailure) {
+            runCatching { Log.e(TAG, "share copy thread would not start", started.exceptionOrNull()) }
+            runCatching {
+                activity.longToast(activity.getString(R.string.share_file_unreadable))
             }
         }
     }
@@ -212,34 +226,101 @@ class ShareHandler(private val activity: MainActivity) {
         }, 25_000)
     }
 
-    /** Copies [uri] into the cache dir under a sanitized name. Returns null if it cannot be opened. */
-    private fun copyToCache(uri: Uri, mime: String?): File? {
+    /**
+     * Copies [uri] into the cache dir under a sanitized name. The copy is
+     * bounded at [MAX_SHARED_FILE_BYTES]: a provider can hand over a file
+     * far larger than the phone can hold (or a stream that never ends),
+     * and an unbounded copy would fill the cache before anyone could
+     * attach anything. A declared size past the bound is refused before
+     * a byte is copied; the stream itself is counted as it lands, since
+     * a provider can understate its size. Either way the partial copy is
+     * removed and the refusal is reported apart from an unreadable file.
+     */
+    private fun copyToCache(uri: Uri, mime: String?): CopyResult {
         var name = "shared_file_${System.currentTimeMillis()}"
-        val originalName = displayNameOf(uri)
+        val (originalName, declaredSize) = displayNameAndSizeOf(uri)
+        if (declaredSize > MAX_SHARED_FILE_BYTES) return CopyResult(null, tooLarge = true)
         if (!originalName.isNullOrEmpty()) {
             // The display name comes from the sharing app's provider and must never be trusted as a path.
             name = FileNames.sanitizeShared(originalName)
         } else {
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-            if (!ext.isNullOrEmpty()) name += ".$ext"
+            // Only a plain short extension may join the name we made.
+            if (!ext.isNullOrEmpty() && ext.length <= 16 && ext.all { it.isLetterOrDigit() }) {
+                name += ".$ext"
+            }
         }
         val out = File(CacheCleaner.sharedFilesDir(activity), name)
-        val input = activity.contentResolver.openInputStream(uri) ?: return null
-        input.use { source -> FileOutputStream(out).use { source.copyTo(it) } }
-        return out
+        val input = activity.contentResolver.openInputStream(uri)
+            ?: return CopyResult(null, tooLarge = false)
+        var complete = false
+        var tooLarge = false
+        var stalled = false
+        try {
+            input.use { source ->
+                FileOutputStream(out).use { sink ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    var total = 0L
+                    var zeroReads = 0
+                    while (true) {
+                        val read = source.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) {
+                            // A stream that keeps answering with nothing
+                            // would spin this thread for good; a few
+                            // empty answers in a row read as stalled.
+                            if (++zeroReads > 3) {
+                                stalled = true
+                                break
+                            }
+                            continue
+                        }
+                        zeroReads = 0
+                        total += read
+                        if (total > MAX_SHARED_FILE_BYTES) {
+                            tooLarge = true
+                            break
+                        }
+                        sink.write(buffer, 0, read)
+                    }
+                }
+            }
+            complete = !tooLarge && !stalled
+        } finally {
+            // A refused or failed copy leaves nothing behind: a short
+            // file under the shared name would look whole to the
+            // manual "+ → Files" fallback.
+            if (!complete) runCatching { out.delete() }
+        }
+        return CopyResult(if (complete) out else null, tooLarge)
     }
 
-    private fun displayNameOf(uri: Uri): String? {
+    /** The outcome of [copyToCache]: the copy, or why there is none. */
+    private data class CopyResult(val file: File?, val tooLarge: Boolean)
+
+    /**
+     * The provider's display name and declared size for [uri]. Both come
+     * from another app and either read can throw or lie, so failures
+     * fall back to the Uri's last segment and an unknown size; the
+     * counted copy in [copyToCache] is the real bound.
+     */
+    private fun displayNameAndSizeOf(uri: Uri): Pair<String?, Long> {
         var result: String? = null
+        var size = -1L
         if (uri.scheme == "content") {
-            activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) result = cursor.getString(idx)
+            runCatching {
+                activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) result = runCatching { cursor.getString(nameIdx) }.getOrNull()
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0) size = runCatching { cursor.getLong(sizeIdx) }.getOrDefault(-1L)
+                    }
                 }
             }
         }
-        return result ?: uri.lastPathSegment
+        val fallback = runCatching { uri.lastPathSegment }.getOrNull()
+        return (result ?: fallback) to size
     }
 
     /**
@@ -449,6 +530,10 @@ class ShareHandler(private val activity: MainActivity) {
         private const val TAG = SiteConfig.LOG_TAG
         private const val LOG_PREVIEW_CHARS = 80
         private const val MAX_INJECT_BYTES = 50L * 1024 * 1024
+
+        /** Largest shared file copied into the cache; past this it is refused whole. */
+        private const val MAX_SHARED_FILE_BYTES = 200L * 1024 * 1024
+        private const val COPY_BUFFER_BYTES = 64 * 1024
         private const val FILE_CHUNK_CHARS = 524_288
         private const val COMPOSER_POLL_MS = 700L
 
