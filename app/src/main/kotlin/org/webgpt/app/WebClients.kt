@@ -26,7 +26,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.webview.CrashTracker
@@ -131,14 +130,7 @@ internal class WebClients(private val activity: MainActivity) {
             } catch (_: Exception) {
                 null
             }
-            Toast.makeText(
-                activity,
-                activity.getString(
-                    R.string.location_unsupported,
-                    host ?: SiteConfig.HOME_HOST,
-                ),
-                Toast.LENGTH_LONG,
-            ).show()
+            activity.longToast(R.string.location_unsupported, host ?: SiteConfig.HOME_HOST)
         }
 
         override fun onShowFileChooser(
@@ -288,11 +280,7 @@ internal class WebClients(private val activity: MainActivity) {
                 null
             }
             if (pageHost != null && host != pageHost) return
-            Toast.makeText(
-                activity,
-                activity.getString(R.string.http_auth_unsupported, host),
-                Toast.LENGTH_LONG,
-            ).show()
+            activity.longToast(R.string.http_auth_unsupported, host)
         }
 
         override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
@@ -307,11 +295,7 @@ internal class WebClients(private val activity: MainActivity) {
                 null
             }
             if (pageHost != null && request.host != pageHost) return
-            Toast.makeText(
-                activity,
-                activity.getString(R.string.client_cert_unsupported, request.host),
-                Toast.LENGTH_LONG,
-            ).show()
+            activity.longToast(R.string.client_cert_unsupported, request.host)
         }
 
         override fun onReceivedHttpError(
@@ -331,15 +315,11 @@ internal class WebClients(private val activity: MainActivity) {
             } catch (_: Exception) {
                 null
             }
-            Toast.makeText(
-                activity,
-                activity.getString(
-                    R.string.http_error_message,
-                    host ?: SiteConfig.HOME_HOST,
-                    errorResponse.statusCode,
-                ),
-                Toast.LENGTH_LONG,
-            ).show()
+            activity.longToast(
+                R.string.http_error_message,
+                host ?: SiteConfig.HOME_HOST,
+                errorResponse.statusCode,
+            )
         }
 
         override fun onSafeBrowsingHit(
@@ -357,11 +337,7 @@ internal class WebClients(private val activity: MainActivity) {
             callback.backToSafety(true)
             if (!request.isForMainFrame) return
             activity.markPageLoading(view, false)
-            Toast.makeText(
-                activity,
-                R.string.safe_browsing_blocked,
-                Toast.LENGTH_LONG,
-            ).show()
+            activity.longToast(R.string.safe_browsing_blocked)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
@@ -493,11 +469,7 @@ internal class WebClients(private val activity: MainActivity) {
                 }
                 .showOrNull()
             if (dialog == null) {
-                runCatching {
-                    Toast.makeText(
-                        activity, R.string.load_failure_dialog_failed, Toast.LENGTH_LONG
-                    ).show()
-                }
+                activity.longToast(R.string.load_failure_dialog_failed)
                 return@runOnUiThread
             }
             offlineDialog = dialog

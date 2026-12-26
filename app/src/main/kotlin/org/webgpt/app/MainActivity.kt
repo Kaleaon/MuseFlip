@@ -178,7 +178,7 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            Toast.makeText(this, R.string.fullscreen_started, Toast.LENGTH_LONG).show()
+            longToast(R.string.fullscreen_started)
         } catch (t: Throwable) {
             Log.e(TAG, "showFullscreen failed", t)
             hideFullscreen(owner)
@@ -740,9 +740,7 @@ class MainActivity : Activity() {
             // first, so the first press on a stuck page never exits the
             // app or walks history out from under the load. The next
             // press goes back (or exits) as usual.
-            stopPageLoading(webViewOrNull) ->
-                Toast.makeText(this, R.string.keypad_loading_stopped, Toast.LENGTH_SHORT)
-                    .show()
+            stopPageLoading(webViewOrNull) -> shortToast(R.string.keypad_loading_stopped)
             webViewOrNull?.canGoBack() == true -> webView.goBack()
             else -> finish()
         }

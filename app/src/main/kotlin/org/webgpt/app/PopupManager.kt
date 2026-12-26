@@ -28,7 +28,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import java.util.Locale
 
 /**
@@ -337,7 +336,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 if (pageHost != null && host != null && host != pageHost) return
                 activity.markPageLoading(popup, false)
                 if (popup in views) {
-                    Toast.makeText(activity, R.string.popup_ssl_failed, Toast.LENGTH_LONG).show()
+                    activity.longToast(R.string.popup_ssl_failed)
                 }
             }
 
@@ -349,7 +348,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 cancelMsg.sendToTarget()
                 activity.markPageLoading(popup, false)
                 if (popup in views) {
-                    Toast.makeText(activity, R.string.popup_redirect_failed, Toast.LENGTH_LONG).show()
+                    activity.longToast(R.string.popup_redirect_failed)
                 }
             }
 
@@ -371,11 +370,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 }
                 if (pageHost != null && host != pageHost) return
                 if (popup in views) {
-                    Toast.makeText(
-                        activity,
-                        activity.getString(R.string.http_auth_unsupported, host),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    activity.longToast(R.string.http_auth_unsupported, host)
                 }
             }
 
@@ -391,11 +386,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 }
                 if (pageHost != null && request.host != pageHost) return
                 if (popup in views) {
-                    Toast.makeText(
-                        activity,
-                        activity.getString(R.string.client_cert_unsupported, request.host),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    activity.longToast(R.string.client_cert_unsupported, request.host)
                 }
             }
 
@@ -415,15 +406,11 @@ internal class PopupManager(private val activity: MainActivity) {
                 } catch (_: Exception) {
                     null
                 }
-                Toast.makeText(
-                    activity,
-                    activity.getString(
-                        R.string.http_error_message,
-                        host ?: SiteConfig.HOME_HOST,
-                        errorResponse.statusCode,
-                    ),
-                    Toast.LENGTH_LONG,
-                ).show()
+                activity.longToast(
+                    R.string.http_error_message,
+                    host ?: SiteConfig.HOME_HOST,
+                    errorResponse.statusCode,
+                )
             }
 
             override fun onSafeBrowsingHit(
@@ -440,11 +427,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 if (!request.isForMainFrame) return
                 activity.markPageLoading(popup, false)
                 if (popup in views) {
-                    Toast.makeText(
-                        activity,
-                        R.string.safe_browsing_blocked,
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    activity.longToast(R.string.safe_browsing_blocked)
                 }
             }
 
@@ -545,14 +528,7 @@ internal class PopupManager(private val activity: MainActivity) {
                 } catch (_: Exception) {
                     null
                 }
-                Toast.makeText(
-                    activity,
-                    activity.getString(
-                        R.string.location_unsupported,
-                        host ?: SiteConfig.HOME_HOST,
-                    ),
-                    Toast.LENGTH_LONG,
-                ).show()
+                activity.longToast(R.string.location_unsupported, host ?: SiteConfig.HOME_HOST)
             }
 
             override fun onShowFileChooser(
@@ -604,7 +580,7 @@ internal class PopupManager(private val activity: MainActivity) {
     private fun onMainFrameLoadFailed(popup: WebView) {
         activity.markPageLoading(popup, false)
         if (popup !in views) return
-        Toast.makeText(activity, R.string.popup_load_failed, Toast.LENGTH_LONG).show()
+        activity.longToast(R.string.popup_load_failed)
     }
 
     /**

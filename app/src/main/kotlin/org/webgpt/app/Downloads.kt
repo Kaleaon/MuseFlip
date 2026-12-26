@@ -9,7 +9,6 @@ import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -389,10 +388,12 @@ internal class Downloads(private val activity: MainActivity) {
         return "$base.$extension"
     }
 
-    /** Shows a toast from any thread. */
+    /** Shows a toast from any thread; the word must not crash the download. */
     private fun toast(message: String, long: Boolean = false) {
-        activity.runOnUiThread {
-            Toast.makeText(activity, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        runCatching {
+            activity.runOnUiThread {
+                if (long) activity.longToast(message) else activity.shortToast(message)
+            }
         }
     }
 
