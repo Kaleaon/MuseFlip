@@ -163,6 +163,17 @@ internal class KeypadLayer(
         ) {
             return false
         }
+        // Tab and Page Up/Down are borrowed bare (step/scroll) and
+        // with Ctrl alone (message jump, below); Alt or Meta held
+        // with them is the system switcher or a page chord, handed
+        // back untouched instead of stepping the highlight.
+        if ((code == KeyEvent.KEYCODE_TAB ||
+                code == KeyEvent.KEYCODE_PAGE_UP ||
+                code == KeyEvent.KEYCODE_PAGE_DOWN) &&
+            (event.isAltPressed || event.isMetaPressed)
+        ) {
+            return false
+        }
         if (code !in HANDLED_KEYS) return false
         // Consume the matching key-up so the WebView never sees half a press
         // (and Back does not also fire onBackPressed on release).
@@ -233,12 +244,35 @@ internal class KeypadLayer(
             // Tab still moves between sign-in fields. Dialogs are
             // separate windows and never reach this handler, so Tab
             // keeps its native button-to-button walk there.
+            // Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+Page Down / Up are
+            // the browser tab-cycling chords; there are no tabs
+            // here, so messages stand in for them and the chords
+            // jump to the next / previous message like the menu
+            // rows, guards included. Explicit chords, so they act
+            // while typing too, repeat-guarded so holding one
+            // cannot skip a run of messages.
             KeyEvent.KEYCODE_TAB ->
-                unlessEditing(event) {
-                    eval(if (event.isShiftPressed) "stepFocus(-1)" else "stepFocus(1)")
+                if (event.isCtrlPressed) {
+                    if (event.repeatCount == 0) {
+                        jumpMessage(next = !event.isShiftPressed)
+                    }
+                } else {
+                    unlessEditing(event) {
+                        eval(if (event.isShiftPressed) "stepFocus(-1)" else "stepFocus(1)")
+                    }
                 }
-            KeyEvent.KEYCODE_PAGE_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
-            KeyEvent.KEYCODE_PAGE_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            KeyEvent.KEYCODE_PAGE_UP ->
+                if (event.isCtrlPressed) {
+                    if (event.repeatCount == 0) jumpMessage(next = false)
+                } else {
+                    unlessEditing(event) { eval("scrollPage(-1)") }
+                }
+            KeyEvent.KEYCODE_PAGE_DOWN ->
+                if (event.isCtrlPressed) {
+                    if (event.repeatCount == 0) jumpMessage(next = true)
+                } else {
+                    unlessEditing(event) { eval("scrollPage(1)") }
+                }
             // Home alone jumps to the top of the page; Alt+Home is the
             // browser home chord and runs the menu Home row, guards
             // included (popup refusal, already-home said out loud).
