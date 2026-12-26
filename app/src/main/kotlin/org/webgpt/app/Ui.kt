@@ -491,13 +491,17 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
                 event.repeatCount == 0 &&
                 (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
                     keyCode == KeyEvent.KEYCODE_ESCAPE) -> {
-                cancel()
+                // A cancel that throws (window already gone) must not
+                // take the key press down with it.
+                runCatching { cancel() }
                 true
             }
             event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
                 index != null && index < count -> {
-                dismiss()
+                // Dismiss first, like a click does — but a dismiss
+                // that throws must not swallow the pick itself.
+                runCatching { dismiss() }
                 pick(index)
                 true
             }

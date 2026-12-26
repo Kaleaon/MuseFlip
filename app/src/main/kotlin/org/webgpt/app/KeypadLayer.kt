@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.print.PrintManager
 import android.text.InputType
+import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -1191,16 +1192,44 @@ internal class KeypadLayer(
         startRow: Int,
         onBack: (() -> Unit)? = null,
     ) {
-        val items = numberedListItems(entries.map { activity.getString(it.first) })
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(title)
-            .setItems(items) { _, which -> entries[which].second() }
-            .show()
-        if (onBack != null) {
-            dialog.setOnCancelListener { onBack?.invoke() }
+        // The menu is the way to everything on this phone, so it must
+        // fail soft at both ends: showing it can throw if the window
+        // went away under the softkey press (BadTokenException), and
+        // a row action that throws — Settings failing to start, a
+        // WebView call on a torn-down page — must say so and leave
+        // the user on the page, not close the app with the menu.
+        if (activity.isFinishing || activity.isDestroyed) return
+        fun pick(which: Int) {
+            val entry = entries.getOrNull(which) ?: return
+            try {
+                entry.second()
+            } catch (t: Throwable) {
+                Log.e(SiteConfig.LOG_TAG, "menu action failed", t)
+                toast(activity.getString(R.string.keypad_menu_failed))
+            }
         }
-        dialog.pickListRowByKey(entries.size) { which -> entries[which].second() }
-        dialog.focusListItem(startRow)
+        try {
+            val items = numberedListItems(entries.map { activity.getString(it.first) })
+            val dialog = MaterialAlertDialogBuilder(activity)
+                .setTitle(title)
+                .setItems(items) { _, which -> pick(which) }
+                .show()
+            if (onBack != null) {
+                dialog.setOnCancelListener {
+                    try {
+                        onBack.invoke()
+                    } catch (t: Throwable) {
+                        Log.e(SiteConfig.LOG_TAG, "menu return failed", t)
+                        toast(activity.getString(R.string.keypad_menu_failed))
+                    }
+                }
+            }
+            dialog.pickListRowByKey(entries.size) { which -> pick(which) }
+            dialog.focusListItem(startRow)
+        } catch (t: Throwable) {
+            Log.e(SiteConfig.LOG_TAG, "menu failed to open", t)
+            toast(activity.getString(R.string.keypad_menu_failed))
+        }
     }
 
     /**
@@ -2490,7 +2519,9 @@ internal class KeypadLayer(
     }
 
     private fun toast(message: String) {
-        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+        // A toast is how failures get reported; it must never become
+        // one itself (dead window token, torn-down context).
+        runCatching { Toast.makeText(activity, message, Toast.LENGTH_SHORT).show() }
     }
 
     /** evaluateJavascript hands back a JSON-encoded value ("null", "\"text\""). */
