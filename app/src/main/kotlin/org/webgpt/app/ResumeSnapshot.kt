@@ -36,6 +36,14 @@ internal class ResumeSnapshot private constructor(
     private val handler = Handler(Looper.getMainLooper())
     private var bitmap: Bitmap? = null
 
+    /**
+     * Which capture is current. PixelCopy answers asynchronously, and a
+     * quick focus loss/gain/loss can have two copies in flight; only the
+     * newest may show or restore visibility, or a stale answer could put
+     * an old picture back over the live page.
+     */
+    private var captureGeneration = 0
+
     private val fadeOut = Runnable { clear() }
 
     /** Copies the current window onto the overlay. Call it while the surface is still alive. */
@@ -51,11 +59,13 @@ internal class ResumeSnapshot private constructor(
         // Hide the overlay while copying so it does not capture itself.
         val previousVisibility = view.visibility
         view.visibility = View.GONE
+        val generation = ++captureGeneration
 
+        var copy: Bitmap? = null
         try {
-            val copy = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            copy = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                copyWithPixelCopy(copy, previousVisibility)
+                copyWithPixelCopy(copy, previousVisibility, generation)
             } else {
                 // Below API 26 there is no PixelCopy. A software draw is less
                 // reliable for GPU content but better than nothing.
@@ -64,7 +74,9 @@ internal class ResumeSnapshot private constructor(
             }
         } catch (t: Throwable) {
             Log.e(TAG, "snapshot capture failed", t)
-            view.visibility = previousVisibility
+            // The copy never reached the overlay, so nothing else owns it.
+            copy?.recycle()
+            restoreAfterFailedCapture(previousVisibility)
         }
     }
 
@@ -78,11 +90,15 @@ internal class ResumeSnapshot private constructor(
         handler.postDelayed(fadeOut, delayMs)
     }
 
-    private fun copyWithPixelCopy(target: Bitmap, previousVisibility: Int) {
+    private fun copyWithPixelCopy(target: Bitmap, previousVisibility: Int, generation: Int) {
         // PixelCopy is asynchronous. It only accepts a Surface, SurfaceView or
         // Window, so the whole window is captured. The callback runs on the main thread.
         PixelCopy.request(activity.window, target, { result ->
-            if (result == PixelCopy.SUCCESS && !activity.isDestroyed) {
+            if (generation != captureGeneration) {
+                // A newer capture owns the overlay now; this picture is
+                // stale and must not show or restore visibility over it.
+                target.recycle()
+            } else if (result == PixelCopy.SUCCESS && !activity.isDestroyed) {
                 show(target)
                 // The copy can finish after focus was regained. The focus callback has
                 // already come and gone then, so the fade-out must be scheduled here.
@@ -90,9 +106,27 @@ internal class ResumeSnapshot private constructor(
             } else {
                 Log.w(TAG, "snapshot PixelCopy failed, code=$result")
                 target.recycle()
-                view.visibility = previousVisibility
+                restoreAfterFailedCapture(previousVisibility)
             }
         }, handler)
+    }
+
+    /**
+     * Puts the overlay back as it was before a capture that produced no
+     * new picture. Restoring a visible old picture is only safe with a
+     * fade-out behind it: the copy can fail after focus was regained,
+     * when the focus callback already ran (and found the overlay hidden
+     * for the copy, so it scheduled nothing) — restoring visibility
+     * bare would leave the old picture covering the live page for good.
+     * With no picture to restore, stay hidden.
+     */
+    private fun restoreAfterFailedCapture(previousVisibility: Int) {
+        if (previousVisibility != View.VISIBLE || bitmap == null || activity.isDestroyed) {
+            view.visibility = View.GONE
+            return
+        }
+        view.visibility = View.VISIBLE
+        if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
     }
 
     private fun show(newBitmap: Bitmap) {
@@ -103,7 +137,9 @@ internal class ResumeSnapshot private constructor(
     }
 
     private fun clear() {
-        if (view.visibility != View.VISIBLE) return
+        // No early return on a hidden overlay: a capture hides the view
+        // while its picture is still held, and the bitmap must be
+        // released either way instead of lingering until the next show.
         view.visibility = View.GONE
         releaseBitmap()
     }
