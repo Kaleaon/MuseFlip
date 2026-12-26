@@ -523,9 +523,34 @@ private fun String?.isLongDialogMessage(): Boolean {
     return text.length > 280 || text.count { it == '\n' } > 5
 }
 
+/**
+ * Showing one of these dialogs can itself fail — the window token
+ * died between the finishing check and show(), the theme resources
+ * would not load. The page is blocked waiting for its answer, so a
+ * throw here both closes the app and leaves the call unanswered;
+ * null lets each caller answer the safe way instead (cancel, stay,
+ * do not resend), exactly as Back would have.
+ */
+private fun MaterialAlertDialogBuilder.showOrNull(): AlertDialog? =
+    try {
+        show()
+    } catch (t: Throwable) {
+        null
+    }
+
+/** Answering must not throw either: a result answered twice, or one
+ *  whose page is already gone, has nothing left to protect. */
+private fun JsResult.cancelQuietly() {
+    runCatching { cancel() }
+}
+
+private fun JsResult.confirmQuietly() {
+    runCatching { confirm() }
+}
+
 internal fun showJsAlert(activity: Activity, message: String?, result: JsResult): Boolean {
     if (activity.isFinishing || activity.isDestroyed) {
-        result.cancel()
+        result.cancelQuietly()
         return true
     }
     val scroll = if (message.isLongDialogMessage()) {
@@ -534,19 +559,20 @@ internal fun showJsAlert(activity: Activity, message: String?, result: JsResult)
         null
     }
     val builder = MaterialAlertDialogBuilder(activity)
-        .setPositiveButton(R.string.dialog_ok_first) { _, _ -> result.confirm() }
-        .setOnCancelListener { result.cancel() }
+        .setPositiveButton(R.string.dialog_ok_first) { _, _ -> result.confirmQuietly() }
+        .setOnCancelListener { result.cancelQuietly() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
     // 1 answers OK without reading to the end of a long alert;
     // right softkey still cancels, inside the same listener.
-    val dialog = builder.show().buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
+    val dialog = builder.showOrNull()?.buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
+        ?: run { result.cancelQuietly(); return true }
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
 
 internal fun showJsConfirm(activity: Activity, message: String?, result: JsResult): Boolean {
     if (activity.isFinishing || activity.isDestroyed) {
-        result.cancel()
+        result.cancelQuietly()
         return true
     }
     val scroll = if (message.isLongDialogMessage()) {
@@ -555,11 +581,12 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
         null
     }
     val builder = MaterialAlertDialogBuilder(activity)
-        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
-        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
-        .setOnCancelListener { result.cancel() }
+        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirmQuietly() }
+        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancelQuietly() }
+        .setOnCancelListener { result.cancelQuietly() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
-    val dialog = builder.show().cancelOnRightSoftkey()
+    val dialog = builder.showOrNull()?.cancelOnRightSoftkey()
+        ?: run { result.cancelQuietly(); return true }
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
     return true
 }
@@ -575,7 +602,7 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
  */
 internal fun showJsBeforeUnload(activity: Activity, message: String?, result: JsResult): Boolean {
     if (activity.isFinishing || activity.isDestroyed) {
-        result.cancel()
+        result.cancelQuietly()
         return true
     }
     val text = message?.takeIf { it.isNotBlank() }
@@ -587,11 +614,14 @@ internal fun showJsBeforeUnload(activity: Activity, message: String?, result: Js
     }
     val builder = MaterialAlertDialogBuilder(activity)
         .setTitle(R.string.before_unload_title)
-        .setPositiveButton(R.string.before_unload_leave) { _, _ -> result.confirm() }
-        .setNegativeButton(R.string.before_unload_stay) { _, _ -> result.cancel() }
-        .setOnCancelListener { result.cancel() }
+        .setPositiveButton(R.string.before_unload_leave) { _, _ -> result.confirmQuietly() }
+        .setNegativeButton(R.string.before_unload_stay) { _, _ -> result.cancelQuietly() }
+        .setOnCancelListener { result.cancelQuietly() }
     if (scroll != null) builder.setView(scroll) else builder.setMessage(text)
-    val dialog = builder.show().cancelOnRightSoftkey()
+    // Cannot open: stay here, the safe answer, rather than leave
+    // the page blocked or drop the draft by default.
+    val dialog = builder.showOrNull()?.cancelOnRightSoftkey()
+        ?: run { result.cancelQuietly(); return true }
     if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusNegativeButton()
     return true
 }
@@ -614,7 +644,7 @@ internal fun showFormResubmission(
     fun answer(message: Message) {
         if (!answered) {
             answered = true
-            message.sendToTarget()
+            runCatching { message.sendToTarget() }
         }
     }
     if (activity.isFinishing || activity.isDestroyed) {
@@ -627,7 +657,9 @@ internal fun showFormResubmission(
         .setPositiveButton(R.string.form_resubmit_resend) { _, _ -> answer(resend) }
         .setNegativeButton(R.string.form_resubmit_dont) { _, _ -> answer(dontResend) }
         .setOnCancelListener { answer(dontResend) }
-    val dialog = builder.show().cancelOnRightSoftkey()
+    // Cannot open: do not resend, the safe answer.
+    val dialog = builder.showOrNull()?.cancelOnRightSoftkey()
+        ?: run { answer(dontResend); return }
     dialog.focusNegativeButton()
 }
 
@@ -638,7 +670,7 @@ internal fun showJsPrompt(
     result: JsPromptResult,
 ): Boolean {
     if (activity.isFinishing || activity.isDestroyed) {
-        result.cancel()
+        result.cancelQuietly()
         return true
     }
     val input = EditText(activity).apply {
@@ -654,13 +686,13 @@ internal fun showJsPrompt(
     fun confirmOnce() {
         if (!answered) {
             answered = true
-            result.confirm(input.text.toString())
+            runCatching { result.confirm(input.text.toString()) }
         }
     }
     val builder = MaterialAlertDialogBuilder(activity)
         .setPositiveButton(android.R.string.ok) { _, _ -> confirmOnce() }
-        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
-        .setOnCancelListener { result.cancel() }
+        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancelQuietly() }
+        .setOnCancelListener { result.cancelQuietly() }
     if (message.isLongDialogMessage()) {
         // Scrollable message above the field: Up from the field reads it,
         // Down from the text returns to typing. Typing still starts focused.
@@ -687,10 +719,11 @@ internal fun showJsPrompt(
         builder.setMessage(message ?: "")
         builder.setView(input)
     }
-    val dialog = builder.show().cancelOnRightSoftkey()
+    val dialog = builder.showOrNull()?.cancelOnRightSoftkey()
+        ?: run { result.cancelQuietly(); return true }
     input.onEnterSubmit {
         confirmOnce()
-        dialog.dismiss()
+        runCatching { dialog.dismiss() }
     }
     // Typing is the point of a prompt: focus the field, not the button.
     input.post { input.requestFocus() }
