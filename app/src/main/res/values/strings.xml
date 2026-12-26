@@ -17,6 +17,7 @@
     <string name="refresh">Refresh</string>
     <string name="download">Download</string>
     <string name="unsupported">Unsupported</string>
+    <string name="webview_download_unsupported">%1$s cannot be used as this phone\'s WebView, so there is nothing to download for it here — pick another one</string>
     <string name="webview_optimize_title">Optimize WebView performance</string>
     <string name="webview_optimize_summary">Force-enable ignore-gpu-blocklist and WebViewSurfaceControl on the chosen WebView</string>
 
