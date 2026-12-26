@@ -131,7 +131,7 @@ internal class KeypadLayer(
         // below likewise stay unborrowed under Alt/Meta.
         val altChord = event.isAltPressed && !event.isCtrlPressed &&
             !event.isMetaPressed && !event.isShiftPressed
-        // Ctrl+F/G/L/R/T/N/W/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/K/E/R/T/N/W/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -286,7 +286,9 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) focusComposer()
             }
             // Browser Ctrl shortcuts, same reasoning: find, find
-            // next, address, reload, new chat. Ctrl+G steps the find
+            // next, address, reload, new chat. Ctrl+K and Ctrl+E are
+            // the other browser address/search chords, so they open
+            // Go to address exactly like Ctrl+L, guards included. Ctrl+G steps the find
             // highlights exactly like F3 (Shift for previous, repeats
             // count, opens Find when none are up on the visible
             // page); Ctrl+N is the other new-window chord and starts
@@ -297,7 +299,7 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) findInPage()
             }
             KeyEvent.KEYCODE_G -> stepFind(event)
-            KeyEvent.KEYCODE_L -> {
+            KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_E -> {
                 if (event.repeatCount == 0) goToAddress()
             }
             KeyEvent.KEYCODE_R -> {
@@ -2697,6 +2699,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
+            KeyEvent.KEYCODE_K,
+            KeyEvent.KEYCODE_E,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
             KeyEvent.KEYCODE_N,
@@ -2736,6 +2740,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
+            KeyEvent.KEYCODE_K,
+            KeyEvent.KEYCODE_E,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
             KeyEvent.KEYCODE_N,
