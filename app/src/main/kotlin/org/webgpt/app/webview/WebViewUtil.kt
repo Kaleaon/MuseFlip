@@ -93,9 +93,15 @@ object WebViewUtil {
     val currentProvider: PackageInfo?
         get() = customProvider ?: defaultProvider
 
+    /**
+     * A copy, never the live map: the picker walks this list while a
+     * Refresh can rescan underneath it, and handing out the map itself
+     * would let that walk hit a half-cleared list (or let a caller
+     * mutate the registry for everyone else).
+     */
     @JvmStatic
     val availableProviders: Map<String, PackageInfo>
-        get() = providers
+        get() = synchronized(this) { LinkedHashMap(providers) }
 
     /**
      * Captures the default provider, scans for installed alternatives, reads
@@ -126,14 +132,26 @@ object WebViewUtil {
             Log.e(TAG, "getCurrentWebViewPackage failed; switcher disabled", t)
             null
         }
-        if (default == null) {
-            Log.w(TAG, "WebView.getCurrentWebViewPackage() returned null")
+        if (default == null || default.packageName.isNullOrBlank()) {
+            // A broken or mid-update provider can answer with a package
+            // record that names nothing; keying the registry or the
+            // saved choice on a blank name would strand the switcher.
+            Log.w(TAG, "WebView.getCurrentWebViewPackage() returned no usable package")
             return
         }
         defaultProvider = default
         reloadProviderList(context)
 
-        var selected = context.appPrefs.prefString(PREF_WEBVIEW_IMPL, default.packageName)
+        // Opening the prefs file sits outside the fail-soft prefString
+        // read. An unreadable remembered choice costs the custom
+        // provider for this launch, not the launch: the phone's own
+        // WebView loads, and picking again in the manager retries.
+        var selected = try {
+            context.appPrefs.prefString(PREF_WEBVIEW_IMPL, default.packageName)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Remembered WebView choice unreadable; using the default", t)
+            default.packageName
+        }
         if (selected == "default") selected = default.packageName
 
         // An unknown or default selection needs no hook.
@@ -157,10 +175,22 @@ object WebViewUtil {
 
     /** Rescans installed providers. Call when the user may have installed or removed one. */
     @JvmStatic
+    @Synchronized
     @Suppress("DEPRECATION")
     fun reloadProviderList(context: Context) {
-        providers.clear()
-        defaultProvider?.let { providers[it.packageName] = it }
+        // Build the new list beside the old one and swap it in whole
+        // at the end. Clearing first meant a scan that died partway
+        // (the package-manager ask itself sits outside the per-package
+        // guards below) left the picker empty even though providers
+        // were already shown and still installed.
+        val found = LinkedHashMap<String, PackageInfo>()
+        defaultProvider?.let { found[it.packageName] = it }
+        val packageManager = try {
+            context.packageManager
+        } catch (t: Throwable) {
+            Log.w(TAG, "Package manager unreachable; keeping the provider list as shown", t)
+            return
+        }
         for (pkg in ALLOWED_PROVIDERS) {
             // Each package fails alone. Not-installed is the common case,
             // but a provider that is mid-update, disabled for this user,
@@ -168,7 +198,7 @@ object WebViewUtil {
             // errors; one of those must not stop the scan, empty the
             // picker, or crash the dialog that asked for a refresh.
             val info = try {
-                context.packageManager.getPackageInfo(pkg, PROVIDER_QUERY_FLAGS)
+                packageManager.getPackageInfo(pkg, PROVIDER_QUERY_FLAGS)
             } catch (e: PackageManager.NameNotFoundException) {
                 continue // not installed
             } catch (t: Throwable) {
@@ -184,8 +214,10 @@ object WebViewUtil {
                 null
             }
             if (library == null) continue
-            providers[pkg] = info
+            found[pkg] = info
         }
+        providers.clear()
+        providers.putAll(found)
     }
 
     /** True if the current WebView supports DOCUMENT_START_SCRIPT (a proxy for "new enough"). */
@@ -205,5 +237,8 @@ object WebViewUtil {
     @JvmStatic
     fun label(context: Context, info: PackageInfo): CharSequence =
         runCatching { info.applicationInfo?.let { context.packageManager.getApplicationLabel(it) } }
-            .getOrNull()?.takeIf { it.isNotBlank() } ?: info.packageName
+            .getOrNull()?.takeIf { it.isNotBlank() }
+            ?: info.packageName?.takeIf { it.isNotBlank() }
+            ?: runCatching { context.getString(R.string.webview_unnamed) }.getOrNull()
+            ?: "WebView"
 }

@@ -39,10 +39,19 @@ class DeveloperModeContentProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor {
-        val cursor = MatrixCursor(arrayOf("flagName", "flagState"), FLAGS.size)
-        FLAGS.forEach { (name, enabled) -> cursor.addRow(arrayOf<Any>(name, if (enabled) 1 else 0)) }
-        Log.i(TAG, "Returning flags: $FLAGS")
-        return cursor
+        // Answer with the flags, or with an empty cursor of the same
+        // shape if building the rows somehow fails: an exception out
+        // of query surfaces inside the Chromium code that asked, and
+        // no flag overrides is a safe answer where a crash is not.
+        return try {
+            val cursor = MatrixCursor(arrayOf("flagName", "flagState"), FLAGS.size)
+            FLAGS.forEach { (name, enabled) -> cursor.addRow(arrayOf<Any>(name, if (enabled) 1 else 0)) }
+            runCatching { Log.i(TAG, "Returning flags: $FLAGS") }
+            cursor
+        } catch (t: Throwable) {
+            runCatching { Log.e(TAG, "Flag query failed; answering with no overrides", t) }
+            MatrixCursor(arrayOf("flagName", "flagState"), 0)
+        }
     }
 
     override fun getType(uri: Uri): String = "content"

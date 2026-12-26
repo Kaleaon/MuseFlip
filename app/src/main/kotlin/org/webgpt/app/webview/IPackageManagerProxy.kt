@@ -25,14 +25,22 @@ class IPackageManagerProxy(
 ) : InvocationHandler {
 
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
-        val firstArg = args?.firstOrNull()?.toString()
+        val identity = proxyIdentity(proxy, method, args, "MuseFlip package-manager proxy")
+        if (identity !== NotIdentityCall) return identity
+        // Only the two lied-about calls look at their first argument,
+        // and only through a guard: stringifying every argument of
+        // every package-manager call Chromium makes is wasted work,
+        // and one argument whose toString throws must not break a
+        // query the real package manager could have answered.
         when (method.name) {
             "hasSystemFeature" ->
-                if (firstArg == FEATURE_LOW_LATENCY_AUDIO) return true
-            "getComponentEnabledSetting" ->
+                if (args?.firstOrNull() as? String == FEATURE_LOW_LATENCY_AUDIO) return true
+            "getComponentEnabledSetting" -> {
+                val firstArg = runCatching { args?.firstOrNull()?.toString() }.getOrNull()
                 if (firstArg != null && DEVELOPER_MODE_STATE in firstArg && isOptimizeEnabled()) {
                     return PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 }
+            }
         }
         return method.invokeOn(packageManager, args)
     }

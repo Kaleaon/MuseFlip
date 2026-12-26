@@ -130,6 +130,12 @@ object Hooker {
                 Log.w(TAG, "No current provider; not hooking provider")
                 return
             }
+            if (provider.packageName.isNullOrBlank()) {
+                // Installing under a blank authority would register a
+                // provider Chromium never asks for, at best.
+                Log.w(TAG, "Current provider names no package; not hooking provider")
+                return
+            }
             val authority = "${provider.packageName}.DeveloperModeContentProvider"
 
             activityThreadClass
@@ -144,8 +150,13 @@ object Hooker {
 
     /** True when [candidate] is a dynamic proxy already carrying one of our handlers. */
     private fun isOurProxy(candidate: Any, handlerType: Class<*>): Boolean =
-        Proxy.isProxyClass(candidate.javaClass) &&
-            handlerType.isInstance(Proxy.getInvocationHandler(candidate))
+        // Guarded: getInvocationHandler throws on anything that is not
+        // a proxy instance, and a candidate whose class merely looks
+        // like one must read as "not ours", not abort the hook.
+        runCatching {
+            Proxy.isProxyClass(candidate.javaClass) &&
+                handlerType.isInstance(Proxy.getInvocationHandler(candidate))
+        }.getOrDefault(false)
 
     private fun createProviderInfo(context: Context, authority: String) = ProviderInfo().apply {
         name = DeveloperModeContentProvider::class.java.name

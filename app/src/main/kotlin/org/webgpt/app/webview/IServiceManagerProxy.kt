@@ -18,8 +18,10 @@ import java.lang.reflect.Proxy
 class IServiceManagerProxy(private val remoteBinder: IBinder) : InvocationHandler {
 
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
+        val identity = proxyIdentity(proxy, method, args, "MuseFlip webviewupdate binder proxy")
+        if (identity !== NotIdentityCall) return identity
         if (method.name == "queryLocalInterface" &&
-            args?.firstOrNull()?.toString() == UPDATE_SERVICE_INTERFACE
+            args?.firstOrNull() as? String == UPDATE_SERVICE_INTERFACE
         ) {
             try {
                 return Proxy.newProxyInstance(
