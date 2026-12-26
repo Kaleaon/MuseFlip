@@ -131,7 +131,7 @@ internal class KeypadLayer(
         // below likewise stay unborrowed under Alt/Meta.
         val altChord = event.isAltPressed && !event.isCtrlPressed &&
             !event.isMetaPressed && !event.isShiftPressed
-        // Ctrl+F/G/L/K/E/R/T/N/W/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -315,6 +315,9 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_W -> {
                 if (event.repeatCount == 0) closePopupChord()
             }
+            KeyEvent.KEYCODE_B -> {
+                if (event.repeatCount == 0) showSavedPages()
+            }
             // The rest of the browser chords, each the menu row
             // without the menu and with its guards: Ctrl+D saves the
             // page (or removes it, like the row) while Alt+D opens
@@ -322,7 +325,8 @@ internal class KeypadLayer(
             // history, Ctrl+J opens downloads, Ctrl+O opens Attach
             // file (the browser open-file chord) while Ctrl+Shift+O
             // lists Saved pages (the browser bookmark-manager
-            // chord), Ctrl+P prints the
+            // chord) and Ctrl+B lists them too (the browser
+            // bookmarks chord, Shift or not), Ctrl+P prints the
             // page or saves it as a PDF, and Ctrl+S saves this page
             // without the toggle: an already-saved page stays saved
             // and says so, since a save chord must never remove.
@@ -2705,6 +2709,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_T,
             KeyEvent.KEYCODE_N,
             KeyEvent.KEYCODE_W,
+            KeyEvent.KEYCODE_B,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
@@ -2746,6 +2751,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_T,
             KeyEvent.KEYCODE_N,
             KeyEvent.KEYCODE_W,
+            KeyEvent.KEYCODE_B,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
