@@ -468,7 +468,13 @@ internal class WebClients(private val activity: MainActivity) {
             // only tick under the dialog; hideForDialog also cancels
             // any fade so its end cannot hide the Retry overlay.
             loadingScreen.hideForDialog()
-            offlineDialog = MaterialAlertDialogBuilder(activity)
+            // Showing can fail on a window that just went away.
+            // That must not close the app over a page that already
+            // failed to load, nor strand offlineDialog holding a
+            // dialog that is not on screen (every later failure
+            // would then stay silent): say so, leave the reference
+            // clear, and the next failure can ask again.
+            val dialog = MaterialAlertDialogBuilder(activity)
                 .setTitle(titleRes)
                 .setMessage(message)
                 .setCancelable(false)
@@ -485,7 +491,16 @@ internal class WebClients(private val activity: MainActivity) {
                     offlineDialog = null
                     activity.finishAffinity()
                 }
-                .show()
+                .showOrNull()
+            if (dialog == null) {
+                runCatching {
+                    Toast.makeText(
+                        activity, R.string.load_failure_dialog_failed, Toast.LENGTH_LONG
+                    ).show()
+                }
+                return@runOnUiThread
+            }
+            offlineDialog = dialog
                 // 1 retries and 2 closes, matching the numbers in
                 // the button labels. Right softkey must NOT cancel
                 // here (see buttonsByNumber): this dialog is

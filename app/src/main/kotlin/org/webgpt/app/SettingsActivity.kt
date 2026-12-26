@@ -254,7 +254,7 @@ class SettingsActivity : Activity() {
                 // Newer release but no APK asset to self-update with: the
                 // release page is the honest fallback.
                 updateStatus.text = getString(R.string.update_available, info.version)
-                showFocusedDialog(
+                val shown = showFocusedDialog(
                     MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.update_available_title)
                         .setMessage(
@@ -267,6 +267,7 @@ class SettingsActivity : Activity() {
                     DialogInterface.BUTTON_POSITIVE,
                     DialogInterface.BUTTON_NEGATIVE,
                 )
+                if (!shown) updateStatus.setText(R.string.update_dialog_failed)
             }
             else -> {
                 updateStatus.text = getString(R.string.update_available, info.version)
@@ -275,7 +276,7 @@ class SettingsActivity : Activity() {
                 } else {
                     ""
                 }
-                showFocusedDialog(
+                val shown = showFocusedDialog(
                     MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.update_available_title)
                         .setMessage(
@@ -292,6 +293,7 @@ class SettingsActivity : Activity() {
                     DialogInterface.BUTTON_NEUTRAL,
                     DialogInterface.BUTTON_NEGATIVE,
                 )
+                if (!shown) updateStatus.setText(R.string.update_dialog_failed)
             }
         }
     }
@@ -327,7 +329,7 @@ class SettingsActivity : Activity() {
 
     private fun askInstall(file: File) {
         pendingInstall = file
-        showFocusedDialog(
+        val shown = showFocusedDialog(
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.update_ready_title)
                 .setMessage(R.string.update_install_body)
@@ -340,6 +342,9 @@ class SettingsActivity : Activity() {
             DialogInterface.BUTTON_POSITIVE,
             DialogInterface.BUTTON_NEGATIVE,
         )
+        // The verified file stays pending either way; the status
+        // line is where a prompt that could not open is said.
+        if (!shown) updateStatus.setText(R.string.update_dialog_failed)
     }
 
     private fun installUpdate(file: File) {
@@ -347,7 +352,7 @@ class SettingsActivity : Activity() {
             // Android 8+ gate: the user must allow MuseFlip to install apps.
             // Send them to that exact settings screen; onResume re-asks.
             awaitingInstallPermission = true
-            showFocusedDialog(
+            val shown = showFocusedDialog(
                 MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.update_permission_title)
                     .setMessage(R.string.update_permission_body)
@@ -373,6 +378,12 @@ class SettingsActivity : Activity() {
                 DialogInterface.BUTTON_POSITIVE,
                 DialogInterface.BUTTON_NEGATIVE,
             )
+            if (!shown) {
+                // Nothing is being awaited if the prompt never
+                // opened; a stray onResume must not re-ask cold.
+                awaitingInstallPermission = false
+                updateStatus.setText(R.string.update_dialog_failed)
+            }
             return
         }
         pendingInstall = null
@@ -411,8 +422,17 @@ class SettingsActivity : Activity() {
     private fun showFocusedDialog(
         builder: MaterialAlertDialogBuilder,
         vararg buttons: Int,
-    ) {
-        builder.show().buttonsByNumber(*buttons).focusPositiveButton()
+    ): Boolean {
+        // These prompts arrive after a network check or download,
+        // so Settings may already be finishing, and showing can
+        // fail on a dead window besides. Either way the prompt
+        // must not close Settings: false lets the caller put the
+        // word in the status line and clear any waiting state, so
+        // checking again can ask afresh.
+        if (isFinishing || isDestroyed) return false
+        val dialog = builder.showOrNull() ?: return false
+        dialog.buttonsByNumber(*buttons).focusPositiveButton()
+        return true
     }
 
     private val appVersion: String

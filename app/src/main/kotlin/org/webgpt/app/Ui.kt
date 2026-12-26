@@ -524,14 +524,17 @@ private fun String?.isLongDialogMessage(): Boolean {
 }
 
 /**
- * Showing one of these dialogs can itself fail — the window token
- * died between the finishing check and show(), the theme resources
- * would not load. The page is blocked waiting for its answer, so a
- * throw here both closes the app and leaves the call unanswered;
- * null lets each caller answer the safe way instead (cancel, stay,
- * do not resend), exactly as Back would have.
+ * Showing a dialog can itself fail — the window token died between
+ * the finishing check and show(), the theme resources would not
+ * load. For a page question the page is blocked waiting for its
+ * answer, so a throw there both closes the app and leaves the call
+ * unanswered; null lets each caller answer the safe way instead
+ * (cancel, stay, do not resend), exactly as Back would have. The
+ * same guard serves the app's own dialogs (image actions, update
+ * prompts, load failures): null lets them say so and stay alive
+ * instead of closing on the press that opened them.
  */
-private fun MaterialAlertDialogBuilder.showOrNull(): AlertDialog? =
+internal fun MaterialAlertDialogBuilder.showOrNull(): AlertDialog? =
     try {
         show()
     } catch (t: Throwable) {

@@ -55,19 +55,35 @@ internal class ImageActions(private val activity: MainActivity) {
 
     /** Also opened from the D-pad menu (no long-press on a keypad phone). */
     internal fun showDialog(imageUrl: String) {
-        val view = activity.layoutInflater.inflate(R.layout.dialog_image_actions, null)
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.image_actions_title)
-            .setView(view)
-            .create()
+        // Building or showing this dialog can fail on a window that
+        // just went away; that must say so and leave the page up,
+        // not close the app on the Center press that opened it.
+        if (activity.isFinishing || activity.isDestroyed) return
+        val view = try {
+            activity.layoutInflater.inflate(R.layout.dialog_image_actions, null)
+        } catch (t: Throwable) {
+            Log.e(TAG, "image actions dialog failed to build", t)
+            toast(activity.getString(R.string.image_actions_failed), long = true)
+            return
+        }
+        val dialog = try {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.image_actions_title)
+                .setView(view)
+                .create()
+        } catch (t: Throwable) {
+            Log.e(TAG, "image actions dialog failed to build", t)
+            toast(activity.getString(R.string.image_actions_failed), long = true)
+            return
+        }
 
         fun share() {
-            dialog.dismiss()
+            runCatching { dialog.dismiss() }
             toast(activity.getString(R.string.image_loading_share))
             shareImage(imageUrl)
         }
         fun download() {
-            dialog.dismiss()
+            runCatching { dialog.dismiss() }
             toast(activity.getString(R.string.image_downloading))
             downloadImage(imageUrl)
         }
@@ -75,7 +91,13 @@ internal class ImageActions(private val activity: MainActivity) {
         val downloadButton = view.findViewById<View>(R.id.action_download)
         shareButton?.setOnClickListener { share() }
         downloadButton?.setOnClickListener { download() }
-        dialog.show()
+        try {
+            dialog.show()
+        } catch (t: Throwable) {
+            Log.e(TAG, "image actions dialog failed to show", t)
+            toast(activity.getString(R.string.image_actions_failed), long = true)
+            return
+        }
         // One combined key listener (a second setOnKeyListener would
         // replace the first): 1 shares and 2 saves, matching the
         // numbers in the row labels and the number keys Settings
@@ -97,7 +119,7 @@ internal class ImageActions(private val activity: MainActivity) {
                 KeyEvent.KEYCODE_1 -> { share(); true }
                 KeyEvent.KEYCODE_2 -> { download(); true }
                 KeyEvent.KEYCODE_SOFT_RIGHT,
-                KeyEvent.KEYCODE_ESCAPE -> { dialog.cancel(); true }
+                KeyEvent.KEYCODE_ESCAPE -> { runCatching { dialog.cancel() }; true }
                 else -> false
             }
         }
@@ -349,10 +371,14 @@ internal class ImageActions(private val activity: MainActivity) {
         }
     }
 
-    /** Shows a toast from any thread. */
+    /** Shows a toast from any thread; the word must not crash the work. */
     private fun toast(message: String, long: Boolean = false) {
         activity.runOnUiThread {
-            Toast.makeText(activity, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            runCatching {
+                Toast.makeText(
+                    activity, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
