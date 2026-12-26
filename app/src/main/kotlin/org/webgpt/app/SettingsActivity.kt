@@ -32,6 +32,17 @@ class SettingsActivity : Activity() {
     private var pendingInstall: File? = null
     private var awaitingInstallPermission = false
 
+    // True while an update check or download is running. The button
+    // itself is never disabled to show it: a disabled button cannot
+    // hold D-pad focus, so disabling the very control Center was just
+    // pressed on dropped focus off the chain entirely, number 4 could
+    // not land on it either, and re-enabling afterwards restored
+    // nothing — the walk had to be found again from wherever focus
+    // fell. Keeping it enabled and guarding re-entry here leaves the
+    // five-control chain intact throughout; pressing it again while
+    // busy explains instead of starting a second check/download.
+    private var updateBusy = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.AppTheme)
         super.onCreate(savedInstanceState)
@@ -138,8 +149,10 @@ class SettingsActivity : Activity() {
                     R.id.check_update_button,
                     R.id.apply_button,
                 )
-                // A disabled control (Check for updates mid-check)
-                // refuses focus and focus simply stays where it was.
+                // Every control stays focusable, Check for updates
+                // included while a check/download runs (updateBusy
+                // guards the press, not the focus), so a number
+                // always lands where it says.
                 findViewById<View>(ids[event.keyCode - KeyEvent.KEYCODE_1])
                     ?.requestFocus()
             }
@@ -200,15 +213,19 @@ class SettingsActivity : Activity() {
     // without touch; nothing downloads or installs without a keypress.
 
     private fun checkForUpdates() {
+        if (updateBusy) {
+            Toast.makeText(this, R.string.update_busy, Toast.LENGTH_LONG).show()
+            return
+        }
+        updateBusy = true
         updateStatus.setText(R.string.update_checking)
-        checkUpdateButton.isEnabled = false
         UpdateChecker.checkForUpdates(appVersion) { info, errorMessage ->
             runOnUiThread { showUpdateResult(info, errorMessage) }
         }
     }
 
     private fun showUpdateResult(info: UpdateChecker.ReleaseInfo?, errorMessage: String?) {
-        checkUpdateButton.isEnabled = true
+        updateBusy = false
         when {
             errorMessage != null || info == null ->
                 updateStatus.text = getString(
@@ -263,14 +280,18 @@ class SettingsActivity : Activity() {
     }
 
     private fun downloadUpdate(info: UpdateChecker.ReleaseInfo) {
-        checkUpdateButton.isEnabled = false
+        if (updateBusy) {
+            Toast.makeText(this, R.string.update_busy, Toast.LENGTH_LONG).show()
+            return
+        }
+        updateBusy = true
         updateStatus.text = getString(R.string.update_downloading, info.version)
         UpdateChecker.downloadAndVerify(
             this, info,
             onStatus = { status -> runOnUiThread { updateStatus.text = status } },
             onDone = { file, problem ->
                 runOnUiThread {
-                    checkUpdateButton.isEnabled = true
+                    updateBusy = false
                     if (file == null) {
                         updateStatus.text = getString(
                             R.string.update_verify_failed,
