@@ -188,14 +188,31 @@ class SettingsActivity : Activity() {
     }
 
     private fun showWebViewManager() {
-        lateinit var dialog: WebViewManagerDialog
-        dialog = WebViewManagerDialog(this, DialogInterface.OnDismissListener {
-            if (dialog.changedWebView()) {
-                Toast.makeText(this, R.string.webview_restart_required, Toast.LENGTH_LONG).show()
-                restartApp()
+        // Building the manager scans providers and inflates the
+        // picker, and showing it needs a live window; either throwing
+        // here would close Settings (and the app behind it) on the
+        // very press meant to fix a broken WebView. Say so and stay.
+        try {
+            lateinit var dialog: WebViewManagerDialog
+            dialog = WebViewManagerDialog(this, DialogInterface.OnDismissListener {
+                if (dialog.changedWebView()) {
+                    try {
+                        Toast.makeText(this, R.string.webview_restart_required, Toast.LENGTH_LONG).show()
+                    } catch (t: Throwable) {
+                        // The restart below is the point; the word is not.
+                    }
+                    restartApp()
+                }
+            })
+            dialog.show()
+        } catch (t: Throwable) {
+            Log.e(TAG, "WebView manager failed to open", t)
+            try {
+                Toast.makeText(this, R.string.webview_manager_failed, Toast.LENGTH_LONG).show()
+            } catch (ignored: Throwable) {
+                // Even the word must not crash Settings.
             }
-        })
-        dialog.show()
+        }
     }
 
     private fun bindPrefSwitch(@IdRes id: Int, key: String, label: String) {

@@ -359,23 +359,67 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
 
         if (!WebViewUtil.isSupported()) {
-            lateinit var dialog: WebViewManagerDialog
-            dialog = WebViewManagerDialog(this) {
-                // No page behind this gate: if the relaunch cannot start,
-                // finish with the restart_failed word already shown
-                // instead of sitting on a blank screen.
-                if (!dialog.changedWebView() || !restartApp()) finish()
+            // The gate is the only way out of an unsupported WebView, so
+            // it must not itself be the crash: building it scans
+            // providers and inflates the picker, and showing it needs a
+            // live window. If either throws, carrying on with the
+            // current WebView (degraded, but the page may still work
+            // and Settings can retry the manager) beats closing on
+            // every launch before the crash bounce below can help.
+            val shown = try {
+                lateinit var dialog: WebViewManagerDialog
+                dialog = WebViewManagerDialog(this) {
+                    // No page behind this gate: if the relaunch cannot start,
+                    // finish with the restart_failed word already shown
+                    // instead of sitting on a blank screen.
+                    if (!dialog.changedWebView() || !restartApp()) finish()
+                }
+                dialog.setCancelable(false)
+                dialog.show()
+                true
+            } catch (t: Throwable) {
+                Log.e(TAG, "WebView gate dialog failed to open", t)
+                false
             }
-            dialog.setCancelable(false)
-            dialog.show()
-            return false
+            if (shown) return false
+            try {
+                Toast.makeText(this, R.string.webview_manager_failed, Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                // Even the word must not crash the launch.
+            }
+            return true
         }
 
         if (CrashTracker.hasCrashes()) {
             Log.w(TAG, "Crash threshold reached; bouncing to WebView Manager")
-            Toast.makeText(this, R.string.webview_pick_another, Toast.LENGTH_LONG).show()
+            try {
+                Toast.makeText(this, R.string.webview_pick_another, Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                // A dead window token must not stop the bounce itself.
+            }
+            // Reset only once Settings has actually started: resetting
+            // first and then failing to start would both throw out of
+            // onCreate and erase the count, so the next launch would
+            // walk straight back into the crashing WebView. On failure
+            // the count stands, the next launch tries the bounce
+            // again, and this launch carries on as the only chance
+            // the current WebView works after all.
+            val started = try {
+                startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (t: Throwable) {
+                Log.e(TAG, "crash bounce to Settings failed to start", t)
+                false
+            }
+            if (!started) {
+                try {
+                    Toast.makeText(this, R.string.webview_manager_failed, Toast.LENGTH_LONG).show()
+                } catch (t: Throwable) {
+                    // Even the word must not crash the launch.
+                }
+                return true
+            }
             CrashTracker.reset()
-            startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return false
         }

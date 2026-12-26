@@ -181,8 +181,20 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // stays. (The forced-picker gate is non-cancelable, so OK is still
         // its only way through.)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-            installedAdapter.commitSelection()
-            dialog.dismiss()
+            // A save that threw must not dismiss into a restart that
+            // changes nothing: keep the picker up, say so, and let OK
+            // retry or Back keep the provider in use.
+            if (installedAdapter.commitSelection()) {
+                dialog.dismiss()
+            } else {
+                try {
+                    Toast.makeText(
+                        activity, R.string.webview_choice_save_failed, Toast.LENGTH_LONG
+                    ).show()
+                } catch (t: Throwable) {
+                    // Even the word must not crash the picker.
+                }
+            }
         }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { showInfoDialog() }
         // Keypad: land focus on the checked tab so D-pad Down walks the
@@ -219,21 +231,34 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // lands on the text; Down past the end reaches Understood, and
         // Center there returns to the manager. Back still cancels (and
         // dismisses the manager too, when it is cancelable).
-        val scroll = scrollableDialogMessage(
-            activity, activity.getString(R.string.webview_info_body)
-        )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.webview_info_title)
-            .setView(scroll)
-            .setPositiveButton(R.string.understood, null)
-            .setOnCancelListener {
-                if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
+        // The explanation must not crash the picker it explains: if
+        // building or showing it throws (window gone, body unbuildable),
+        // say so and leave the manager up.
+        try {
+            val scroll = scrollableDialogMessage(
+                activity, activity.getString(R.string.webview_info_body)
+            )
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.webview_info_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.understood, null)
+                .setOnCancelListener {
+                    if (managerCancelable) managerDialog?.takeIf { it.isShowing }?.dismiss()
+                }
+                .show()
+                // 1 is Understood, matching its label; right softkey
+                // still cancels, inside the same listener.
+                .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
+            scroll.post { scroll.requestFocus() }
+        } catch (t: Throwable) {
+            try {
+                Toast.makeText(
+                    activity, R.string.webview_manager_failed, Toast.LENGTH_LONG
+                ).show()
+            } catch (ignored: Throwable) {
+                // Even the word must not crash the picker.
             }
-            .show()
-            // 1 is Understood, matching its label; right softkey
-            // still cancels, inside the same listener.
-            .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
-        scroll.post { scroll.requestFocus() }
+        }
     }
 
     private fun buildSources(): List<WebViewSource> = listOf(

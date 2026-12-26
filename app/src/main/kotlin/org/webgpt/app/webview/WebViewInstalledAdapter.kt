@@ -2,6 +2,7 @@ package org.webgpt.app.webview
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -68,10 +69,23 @@ class WebViewInstalledAdapter(
         return values.size
     }
 
-    /** Saves the marked provider; called only from the dialog's OK button. */
-    fun commitSelection() {
-        val info = selectedWebView ?: return
-        prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, info.packageName).apply()
+    /**
+     * Saves the marked provider; called only from the dialog's OK button.
+     *
+     * @return false when the save itself threw. Dismissing anyway would
+     * restart into the provider already running (the pick never landed)
+     * with no word about why, so the dialog stays open for a retry or
+     * a Back instead. Nothing marked is nothing to save, not a failure.
+     */
+    fun commitSelection(): Boolean {
+        val info = selectedWebView ?: return true
+        return try {
+            prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, info.packageName).apply()
+            true
+        } catch (t: Throwable) {
+            Log.e("WebViewInstalledAdapter", "provider choice save failed", t)
+            false
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
