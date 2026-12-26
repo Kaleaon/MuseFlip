@@ -46,9 +46,9 @@ object CrashTracker {
         try {
             prefs = context.appPrefs
             increase()
-            Log.i(TAG, "Crash count = $count")
+            logLine(Log.INFO, "Crash count = $count")
         } catch (t: Throwable) {
-            Log.e(TAG, "Crash tracker init failed", t)
+            logLine(Log.ERROR, "Crash tracker init failed", t)
         }
     }
 
@@ -67,7 +67,7 @@ object CrashTracker {
             // Application.onCreate on every launch.
             (prefs?.getInt(PREF_KEY, 0) ?: 0).coerceIn(0, MAX_CRASHES)
         } catch (t: Throwable) {
-            Log.e(TAG, "Crash count read failed", t)
+            logLine(Log.ERROR, "Crash count read failed", t)
             0
         }
 
@@ -85,15 +85,28 @@ object CrashTracker {
         store(0)
     }
 
+    /**
+     * A log line that cannot become the crash this tracker exists
+     * to count: several of these sit in failure handlers on the
+     * Application.onCreate path, where a throw would take down
+     * every launch before any activity could offer the picker.
+     */
+    private fun logLine(priority: Int, message: String, error: Throwable? = null) {
+        runCatching {
+            if (error == null) Log.println(priority, TAG, message)
+            else Log.println(priority, TAG, message + "\n" + Log.getStackTraceString(error))
+        }
+    }
+
     /** Persists [value] synchronously; see the class doc for why not apply(). */
     private fun store(value: Int) {
         try {
             val editor = prefs?.edit() ?: return
             if (!editor.putInt(PREF_KEY, value).commit()) {
-                Log.w(TAG, "Crash count write did not reach disk")
+                logLine(Log.WARN, "Crash count write did not reach disk")
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "Crash count write failed", t)
+            logLine(Log.ERROR, "Crash count write failed", t)
         }
     }
 }

@@ -34,7 +34,7 @@ class App : Application() {
 
         // No-op below API 26: WebView.getCurrentWebViewPackage() does not exist there.
         runCatching { WebViewUtil.init(applicationContext) }
-            .onFailure { Log.e(TAG, "WebViewUtil.init failed", it) }
+            .onFailure { runCatching { Log.e(TAG, "WebViewUtil.init failed", it) } }
 
         Hooker.hookPackageManager(applicationContext)
 
@@ -46,7 +46,7 @@ class App : Application() {
         val optimize = try {
             appPrefs.prefBoolean(PREF_WEBVIEW_OPTIMIZE, false)
         } catch (t: Throwable) {
-            Log.e(TAG, "WebView optimize preference unreadable; starting without it", t)
+            runCatching { Log.e(TAG, "WebView optimize preference unreadable; starting without it", t) }
             false
         }
         if (optimize) {

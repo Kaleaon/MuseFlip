@@ -24,5 +24,10 @@ internal object CacheFiles {
      * @param ageMs now minus the file's last-modified time
      */
     fun shouldSweep(inSharedDir: Boolean, name: String, ageMs: Long): Boolean =
-        ageMs > MAX_AGE_MS && (inSharedDir || PREFIXES.any(name::startsWith))
+        // A file dated far in the future (clock set back, a copy
+        // that kept a sender's timestamp) would otherwise never
+        // age past the limit and would sit in the cache for good;
+        // past the same margin in that direction it is swept too.
+        (ageMs > MAX_AGE_MS || ageMs < -MAX_AGE_MS) &&
+            (inSharedDir || PREFIXES.any(name::startsWith))
 }

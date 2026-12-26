@@ -23,7 +23,17 @@ internal object CacheCleaner {
 
     /** The cache folder for files shared into or out of the app, created on demand. */
     fun sharedFilesDir(context: Context): File {
-        val dir = File(context.cacheDir, CacheFiles.SHARED_DIR)
+        // cacheDir itself can be unreadable (or null) on a dying
+        // storage mount; that must fail the one share, whose caller
+        // already answers a copy it cannot reserve, not the app.
+        // The bare relative folder names a place nothing can be
+        // reserved in, so the share fails soft instead of here.
+        val cacheDir = runCatching { context.cacheDir }.getOrNull()
+        if (cacheDir == null) {
+            logWarn("cache folder unreadable; shared files folder unavailable")
+            return File(CacheFiles.SHARED_DIR)
+        }
+        val dir = File(cacheDir, CacheFiles.SHARED_DIR)
         runCatching {
             // A plain file sitting where the folder belongs (a leftover
             // from a half-finished write) would make every later share
@@ -32,7 +42,7 @@ internal object CacheCleaner {
             // cache, so clear it and make the folder properly.
             if (dir.exists() && !dir.isDirectory) dir.delete()
             if (!dir.isDirectory) dir.mkdirs()
-        }.onFailure { Log.w(TAG, "shared files folder not ready", it) }
+        }.onFailure { logWarn("shared files folder not ready", it) }
         return dir
     }
 
@@ -44,12 +54,12 @@ internal object CacheCleaner {
                 // Each folder on its own: trouble listing the cache root
                 // must not skip the shared folder, or the other way round.
                 runCatching { sweepFolder(cacheDir, inSharedDir = false, now = now) }
-                    .onFailure { Log.w(TAG, "cache sweep failed", it) }
+                    .onFailure { logWarn("cache sweep failed", it) }
                 runCatching {
                     sweepFolder(File(cacheDir, CacheFiles.SHARED_DIR), inSharedDir = true, now = now)
-                }.onFailure { Log.w(TAG, "shared cache sweep failed", it) }
+                }.onFailure { logWarn("shared cache sweep failed", it) }
             }
-        }.onFailure { Log.w(TAG, "cache sweep did not start", it) }
+        }.onFailure { logWarn("cache sweep did not start", it) }
     }
 
     private fun sweepFolder(folder: File, inSharedDir: Boolean, now: Long) {
@@ -59,7 +69,7 @@ internal object CacheCleaner {
             // name the filesystem chokes on) is skipped, never fatal
             // to the entries after it.
             runCatching { sweepEntry(file, inSharedDir, now, depth = 0) }
-                .onFailure { Log.w(TAG, "cache sweep skipped ${file.name}", it) }
+                .onFailure { logWarn("cache sweep skipped ${file.name}", it) }
         }
     }
 
@@ -78,13 +88,13 @@ internal object CacheCleaner {
                 val children = runCatching { file.listFiles() }.getOrNull().orEmpty()
                 for (child in children) {
                     runCatching { sweepEntry(child, inSharedDir = true, now = now, depth = depth + 1) }
-                        .onFailure { Log.w(TAG, "cache sweep skipped ${child.name}", it) }
+                        .onFailure { logWarn("cache sweep skipped ${child.name}", it) }
                 }
             }
             if (!runCatching { file.listFiles() }.getOrNull().isNullOrEmpty()) return
         }
         if (file.exists() && !file.delete()) {
-            Log.w(TAG, "cache sweep could not delete ${file.name}")
+            logWarn("cache sweep could not delete ${file.name}")
         }
     }
 
@@ -94,6 +104,17 @@ internal object CacheCleaner {
      * canonical parent with the folder it was listed from keeps this
      * honest even where the cache path itself goes through a link.
      */
+    /**
+     * A log line that cannot take the sweep (or a share) down with
+     * it: several of these sit in failure handlers, where a throw
+     * would skip the folder still waiting its turn.
+     */
+    private fun logWarn(message: String, error: Throwable? = null) {
+        runCatching {
+            if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
+        }
+    }
+
     private fun isLinkElsewhere(file: File): Boolean = runCatching {
         val parent = file.absoluteFile.parentFile ?: return@runCatching true
         file.canonicalFile.parentFile != parent.canonicalFile
