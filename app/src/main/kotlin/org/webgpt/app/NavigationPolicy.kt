@@ -67,33 +67,70 @@ object NavigationPolicy {
      * site's own host (or a subdomain) and not one of its /auth/ pages.
      */
     fun isLoginFinishedUrl(url: String): Boolean {
-        val host = parse(url)?.host ?: return false
-        return hostIs(host, SiteConfig.HOME_HOST) && !url.contains("/auth/")
+        val uri = parse(url) ?: return false
+        val host = uri.safeHost() ?: return false
+        if (!uri.isHttps() || !hostIs(host, SiteConfig.HOME_HOST)) return false
+        // Only the path says whether this is still a sign-in page. The old
+        // whole-URL "/auth/" search also matched a query or fragment that
+        // merely mentioned it (a finished login then never closed its
+        // popup), and missed a bare "/auth" with no trailing slash (the
+        // popup closed mid-sign-in).
+        val path = try {
+            uri.path
+        } catch (t: Throwable) {
+            null
+        } ?: return true
+        return path != "/auth" && !path.startsWith("/auth/")
     }
 
     private fun hostIs(host: String, domain: String): Boolean {
-        val h = host.lowercase(Locale.ROOT)
+        // A trailing dot is the same host ("muse.ai." resolves exactly
+        // like "muse.ai"), so a sign-in hop spelled that way must not
+        // bounce to the browser or lose the camera/mic grant. Empty labels
+        // ("..muse.ai", ".muse.ai") are not real hosts and never match.
+        val h = host.lowercase(Locale.ROOT).removeSuffix(".")
+        if (h.isEmpty() || h.startsWith(".") || h.contains("..")) return false
         return h == domain || h.endsWith(".$domain")
     }
 
-    private fun parse(url: String?): Uri? =
-        if (url == null) null else runCatching { Uri.parse(url) }.getOrNull()
+    private fun parse(url: String?): Uri? {
+        if (url == null) return null
+        return try {
+            Uri.parse(url)
+        } catch (t: Throwable) {
+            null
+        }
+    }
 
-    private fun Uri.isHttps(): Boolean = "https".equals(scheme, ignoreCase = true)
+    // Uri getters re-parse lazily and can throw on a malformed authority;
+    // a navigation decision must answer, never crash the page load.
+    private fun Uri.safeHost(): String? = try {
+        host
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun Uri.safeScheme(): String? = try {
+        scheme
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun Uri.isHttps(): Boolean = "https".equals(safeScheme(), ignoreCase = true)
 
     /** True for the pages that mark a popup as a sign-in popup. */
     fun isLoginChainUrl(url: String?): Boolean {
         val uri = parse(url) ?: return false
-        val host = uri.host ?: return false
+        val host = uri.safeHost() ?: return false
         return uri.isHttps() && SiteConfig.SIGN_IN_CHAIN_HOSTS.any { hostIs(host, it) }
     }
 
     /** True for an https URL on a [SiteConfig.LOGIN_HOP_HOSTS] host or on accounts.google.<country>. */
     private fun isLoginHopUrl(uri: Uri): Boolean {
-        val host = uri.host ?: return false
+        val host = uri.safeHost() ?: return false
         if (!uri.isHttps()) return false
         if (SiteConfig.LOGIN_HOP_HOSTS.any { hostIs(host, it) }) return true
-        val h = host.lowercase(Locale.ROOT)
+        val h = host.lowercase(Locale.ROOT).removeSuffix(".")
         return h.startsWith(GOOGLE_ACCOUNTS_PREFIX) &&
             h.removePrefix(GOOGLE_ACCOUNTS_PREFIX) in GOOGLE_COUNTRY_SUFFIXES
     }
@@ -118,7 +155,7 @@ object NavigationPolicy {
      * (see [decideFrame]) so embedded Google widgets work.
      */
     private fun isMainFrameHostAllowed(uri: Uri, signInContext: Boolean): Boolean {
-        val host = uri.host ?: return false
+        val host = uri.safeHost() ?: return false
         if (SiteConfig.MAIN_FRAME_HOSTS.any { hostIs(host, it) } || isLoginHopUrl(uri)) return true
         return signInContext && isAllowedHost(host)
     }
@@ -133,9 +170,9 @@ object NavigationPolicy {
      */
     fun decideMainFrame(url: String?, signInContext: Boolean): Decision {
         val uri = parse(url) ?: return Decision.LOAD
-        return when (uri.scheme?.lowercase(Locale.ROOT)) {
+        return when (uri.safeScheme()?.lowercase(Locale.ROOT)) {
             "http", "https" ->
-                if (uri.host != null && !isMainFrameHostAllowed(uri, signInContext)) {
+                if (uri.safeHost() != null && !isMainFrameHostAllowed(uri, signInContext)) {
                     Decision.OPEN_EXTERNALLY
                 } else {
                     Decision.LOAD
@@ -161,7 +198,17 @@ object NavigationPolicy {
      */
     fun decideFrame(url: String?): Decision {
         val uri = parse(url) ?: return Decision.LOAD
-        val host = uri.host ?: return Decision.LOAD
+        // Scheme first: the host check below waves through every hostless
+        // URL, which used to include file:/content: (local files the main
+        // frame already blocks) and intent:/market:/mailto: and friends
+        // (an embedded frame launching another app). Only the generated-
+        // content schemes a frame legitimately navigates to — blob:,
+        // data:, about:, javascript: — keep the hostless pass.
+        when (uri.safeScheme()?.lowercase(Locale.ROOT)) {
+            "file", "content", "intent", "market", "mailto", "tel", "sms", "geo" ->
+                return Decision.BLOCK
+        }
+        val host = uri.safeHost() ?: return Decision.LOAD
         return if (!isAllowedHost(host) && !isLoginHopUrl(uri)) Decision.BLOCK else Decision.LOAD
     }
 }
