@@ -38,6 +38,9 @@ internal class WebClients(private val activity: MainActivity) {
 
     private var offlineDialog: AlertDialog? = null
 
+    /** The page-asked-to-close question, while it is up, so a page asking again cannot stack a second one. */
+    private var closeDialog: AlertDialog? = null
+
     /**
      * The last page of the site (not a sign-in page) the main WebView showed, kept so a
      * dead renderer can reopen the chat the user had instead of the home page. Written
@@ -52,10 +55,12 @@ internal class WebClients(private val activity: MainActivity) {
         if (url != null && NavigationPolicy.isLoginFinishedUrl(url)) lastSiteUrl = url
     }
 
-    /** Dismisses the offline dialog if it is up (the activity is being destroyed). */
+    /** Dismisses the offline and page-close dialogs if either is up (the activity is being destroyed). */
     fun dismissOfflineDialog() {
         offlineDialog?.dismiss()
         offlineDialog = null
+        closeDialog?.dismiss()
+        closeDialog = null
     }
 
     /** Installs both clients on [webView] (the initial instance or the one rebuilt after a renderer crash). */
@@ -148,6 +153,17 @@ internal class WebClients(private val activity: MainActivity) {
             // Routing happens in the popup's own shouldOverrideUrlLoading:
             // internal pages load in the popup, external hosts go to the browser.
             return activity.popups.create(resultMsg)
+        }
+
+        override fun onCloseWindow(window: WebView?) {
+            // A popup closing itself is PopupManager's; the main
+            // page asking to close its window had no handler, so
+            // the default did nothing and a finished sign-in
+            // callback (or any page that meant to hand back and
+            // vanish) sat there dead with no word. Here that
+            // window is the whole app, so ask instead of either
+            // ignoring the page or closing over a draft.
+            showPageCloseQuestion(window)
         }
 
         override fun onShowCustomView(
@@ -422,6 +438,57 @@ internal class WebClients(private val activity: MainActivity) {
         if (view === activity.webViewOrNull) {
             PageScripts.pageReadyWatcher(activity)?.let { view.evaluateJavascript(it, null) }
         }
+    }
+
+    /**
+     * The main page asked to close its window. Focus starts on
+     * Stay here, Back and the right softkey stay too, and no
+     * number key answers it: closing the app is the destructive
+     * side, so it takes a deliberate move to Close app and
+     * Center, like the clear and sign-out questions. A stale
+     * WebView (rebuilt after a renderer crash) asking late is
+     * ignored, a second ask while the question is up does not
+     * stack another, and an ask from behind a sign-in popup is
+     * only said aloud — a question over that popup would read
+     * as part of signing in, and closing then would throw the
+     * sign-in away with it.
+     */
+    private fun showPageCloseQuestion(window: WebView?) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (window != null && window !== activity.webViewOrNull) return
+        if (closeDialog != null) return
+        if (activity.popups.hasOpenPopup()) {
+            activity.longToast(R.string.page_close_behind_popup)
+            return
+        }
+        val host = try {
+            Uri.parse(window?.url ?: activity.webViewOrNull?.url).host
+        } catch (_: Exception) {
+            null
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.page_close_title)
+            .setMessage(
+                activity.getString(
+                    R.string.page_close_message,
+                    host ?: SiteConfig.HOME_HOST,
+                )
+            )
+            .setPositiveButton(R.string.page_close_close) { _, _ ->
+                activity.finishAffinity()
+            }
+            .setNegativeButton(R.string.page_close_stay, null)
+            .setOnDismissListener { closeDialog = null }
+            .showOrNull()
+            ?.cancelOnRightSoftkey()
+        if (dialog == null) {
+            // Cannot open: stay open, the safe answer, and say
+            // so instead of leaving the page's ask unanswered.
+            activity.longToast(R.string.page_close_dialog_failed)
+            return
+        }
+        closeDialog = dialog
+        dialog.focusNegativeButton()
     }
 
     /** Offline dialog with retry, shown for main-frame load failures. */
