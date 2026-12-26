@@ -1,7 +1,6 @@
 package org.webgpt.app.webview
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.os.IBinder
 import android.util.Log
@@ -42,6 +41,12 @@ object Hooker {
                 Log.w(TAG, "getService($WEBVIEW_UPDATE_SERVICE_NAME) returned null; not hooking")
                 return
             }
+            if (isOurProxy(originalBinder, IServiceManagerProxy::class.java)) {
+                // Already hooked in this process: wrapping our own proxy
+                // again would stack a second swap layer for no gain.
+                Log.i(TAG, "ServiceManager already hooked; not wrapping twice")
+                return
+            }
             val binderProxy = Proxy.newProxyInstance(
                 serviceManager.classLoader,
                 arrayOf(IBinder::class.java),
@@ -76,20 +81,30 @@ object Hooker {
             }
 
             val iPackageManager = Class.forName("android.content.pm.IPackageManager")
-            val pmProxy = Proxy.newProxyInstance(
-                iPackageManager.classLoader,
-                arrayOf(iPackageManager),
-                IPackageManagerProxy(context, originalPM)
-            )
+            // Reuse our own proxy if a previous install left one in place;
+            // wrapping it again would answer the two lied-about calls
+            // through two layers and delegate everything else twice over.
+            val pmProxy = if (isOurProxy(originalPM, IPackageManagerProxy::class.java)) {
+                originalPM
+            } else {
+                Proxy.newProxyInstance(
+                    iPackageManager.classLoader,
+                    arrayOf(iPackageManager),
+                    IPackageManagerProxy(context, originalPM)
+                )
+            }
             sPackageManager.set(activityThread, pmProxy)
 
             // Also overwrite mPM on the ApplicationPackageManager held by `context`.
             val pm = context.packageManager
             try {
                 pm.javaClass.getDeclaredField("mPM").apply { isAccessible = true }.set(pm, pmProxy)
-            } catch (e: NoSuchFieldException) {
-                // Some Android versions rename this field. Best effort, not fatal.
-                Log.w(TAG, "mPM field not found on ${pm.javaClass.name}", e)
+            } catch (t: Throwable) {
+                // Some Android versions rename this field, and the set can
+                // also be refused outright. Best effort either way: the
+                // sPackageManager swap above already stands, so this must
+                // not report the whole hook as failed.
+                Log.w(TAG, "mPM overwrite failed on ${pm.javaClass.name}", t)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "hookPackageManager failed", t)
@@ -127,15 +142,22 @@ object Hooker {
         }
     }
 
+    /** True when [candidate] is a dynamic proxy already carrying one of our handlers. */
+    private fun isOurProxy(candidate: Any, handlerType: Class<*>): Boolean =
+        Proxy.isProxyClass(candidate.javaClass) &&
+            handlerType.isInstance(Proxy.getInvocationHandler(candidate))
+
     private fun createProviderInfo(context: Context, authority: String) = ProviderInfo().apply {
         name = DeveloperModeContentProvider::class.java.name
         packageName = BuildConfig.APPLICATION_ID
         this.authority = authority
         applicationInfo = try {
             context.packageManager.getApplicationInfo(context.packageName, 0)
-        } catch (e: PackageManager.NameNotFoundException) {
-            // Should never happen: we are asking about our own package.
-            Log.wtf(TAG, "Our own package not found?", e)
+        } catch (t: Throwable) {
+            // Should never happen for our own package, but a dying package
+            // service can answer with more than NameNotFoundException, and
+            // the context already holds the same ApplicationInfo.
+            Log.w(TAG, "Own ApplicationInfo lookup failed; using the context copy", t)
             context.applicationInfo
         }
     }

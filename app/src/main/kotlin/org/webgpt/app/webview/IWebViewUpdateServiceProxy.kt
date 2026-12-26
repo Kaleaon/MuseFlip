@@ -16,12 +16,14 @@ import java.lang.reflect.Method
  */
 class IWebViewUpdateServiceProxy(remoteBinder: IBinder, stubClass: Class<*>) : InvocationHandler {
 
+    // No fallback to the raw IBinder here: this handler is invoked with
+    // IWebViewUpdateService methods, which an IBinder does not have, so
+    // delegating to it would throw on every call and break WebView
+    // creation. Failing construction instead lets the caller hand the
+    // real binder back, and the system default provider loads.
     private val remoteService: Any =
-        runCatching {
-            stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, remoteBinder)
-        }.onFailure {
-            Log.e(TAG, "asInterface failed; will delegate raw calls to the IBinder", it)
-        }.getOrNull() ?: remoteBinder
+        stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, remoteBinder)
+            ?: throw IllegalStateException("IWebViewUpdateService.asInterface returned null")
 
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
         // Pass `args` straight through: methods with parameters (equals, hashCode,

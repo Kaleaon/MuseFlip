@@ -1,6 +1,7 @@
 package org.webgpt.app.webview
 
 import android.os.IBinder
+import android.util.Log
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -20,17 +21,27 @@ class IServiceManagerProxy(private val remoteBinder: IBinder) : InvocationHandle
         if (method.name == "queryLocalInterface" &&
             args?.firstOrNull()?.toString() == UPDATE_SERVICE_INTERFACE
         ) {
-            return Proxy.newProxyInstance(
-                remoteBinder.javaClass.classLoader,
-                arrayOf(Class.forName(UPDATE_SERVICE_INTERFACE)),
-                IWebViewUpdateServiceProxy(remoteBinder, Class.forName("$UPDATE_SERVICE_INTERFACE\$Stub"))
-            )
+            try {
+                return Proxy.newProxyInstance(
+                    remoteBinder.javaClass.classLoader,
+                    arrayOf(Class.forName(UPDATE_SERVICE_INTERFACE)),
+                    IWebViewUpdateServiceProxy(remoteBinder, Class.forName("$UPDATE_SERVICE_INTERFACE\$Stub"))
+                )
+            } catch (t: Throwable) {
+                // The interface or its Stub is not shaped as expected on
+                // this Android build. Handing the real binder's own answer
+                // back loads the system default provider; letting the
+                // failure escape would surface inside WebViewFactory as an
+                // undeclared error and take WebView creation down with it.
+                Log.e(TAG, "update-service proxy failed; using system default provider", t)
+            }
         }
         // transact, pingInterface, getInterfaceDescriptor, asBinder, isBinderAlive, ...
         return method.invokeOn(remoteBinder, args)
     }
 
     private companion object {
+        const val TAG = "IServiceManagerProxy"
         const val UPDATE_SERVICE_INTERFACE = "android.webkit.IWebViewUpdateService"
     }
 }
