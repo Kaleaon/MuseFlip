@@ -5,9 +5,33 @@
       if (b && b.debugLog) b.debugLog(String(m));
     } catch (e) {}
   }
-  /* 1. navigator.share -> system share sheet / clipboard */ try {
+  /* 1. navigator.share -> system share sheet / clipboard.
+   * canShare must answer for what share can really do here: the
+   * bridge is absent on pages the app does not serve, a file past
+   * the native 64 MiB share cap is refused before it is read into
+   * memory as a data URL, and a title on its own is shareable text
+   * (it used to pass canShare and then reject as nothing to share). */ try {
     if (!window._shareOverridden) {
       window._shareOverridden = true;
+      var MAX_SHARE_FILE_BYTES = 64 * 1024 * 1024;
+      function shareWords(b, d) {
+        // Text/url/title through the sheet, else the clipboard.
+        // Returns true only when a bridge call really went out.
+        try {
+          if ((d.text || d.url || d.title) && b.shareText) {
+            b.shareText(String(d.text || d.title || ''), String(d.url || ''));
+            return true;
+          }
+        } catch (e) {}
+        try {
+          var words = d.text || d.title || d.url;
+          if (words && b.copyToClipboard) {
+            b.copyToClipboard(String(words));
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      }
       navigator.share = function (data) {
         try {
           var b = window.AndroidBridge;
@@ -30,42 +54,47 @@
               bm,
           );
           if (!b) return Promise.reject(new Error('No share support'));
-          if (files && files.length === 1 && b.shareFile) {
-            dbg('dispatching shareFile');
-            var f = files[0];
-            var fr = new FileReader();
-            fr.onloadend = function () {
-              try {
-                b.shareFile(
-                  String(d.title || d.text || f.name || ''),
-                  String(fr.result),
-                  String(f.name || 'file'),
-                  String(f.type || ''),
-                );
-              } catch (e) {}
-            };
-            fr.onerror = function () {
-              try {
-                dbg('share: file read failed');
-              } catch (e) {}
-              try {
-                if (d.text) b.copyToClipboard(String(d.text));
-              } catch (e) {}
-            };
-            fr.readAsDataURL(f);
-            return Promise.resolve();
-          }
           if (files && files.length > 1)
             return Promise.reject(new Error('Multiple files not supported'));
-          if ((d.text || d.url) && b.shareText) {
-            dbg('dispatching shareText');
-            b.shareText(String(d.text || ''), String(d.url || ''));
-            return Promise.resolve();
+          if (files && files.length === 1) {
+            var f = files[0];
+            if (!b.shareFile || (f.size && f.size > MAX_SHARE_FILE_BYTES)) {
+              // Too large (or no file route): the words, if any,
+              // still share; with none, say no before any read.
+              if (shareWords(b, d)) return Promise.resolve();
+              return Promise.reject(new Error('File too large to share'));
+            }
+            dbg('dispatching shareFile');
+            return new Promise(function (resolve, reject) {
+              var fr = new FileReader();
+              fr.onloadend = function () {
+                try {
+                  b.shareFile(
+                    String(d.title || d.text || f.name || ''),
+                    String(fr.result),
+                    String(f.name || 'file'),
+                    String(f.type || ''),
+                  );
+                  resolve();
+                } catch (e) {
+                  if (shareWords(b, d)) resolve();
+                  else reject(e);
+                }
+              };
+              fr.onerror = function () {
+                dbg('share: file read failed');
+                if (shareWords(b, d)) resolve();
+                else reject(new Error('Share file could not be read'));
+              };
+              try {
+                fr.readAsDataURL(f);
+              } catch (e) {
+                if (shareWords(b, d)) resolve();
+                else reject(e);
+              }
+            });
           }
-          if (d.text && b.copyToClipboard) {
-            b.copyToClipboard(String(d.text));
-            return Promise.resolve();
-          }
+          if (shareWords(b, d)) return Promise.resolve();
           return Promise.reject(new Error('Nothing to share'));
         } catch (e) {
           return Promise.reject(e);
@@ -73,9 +102,17 @@
       };
       navigator.canShare = function (data) {
         try {
+          var b = window.AndroidBridge;
+          if (!b) return false;
           var d = data || {};
-          if (d.files && d.files.length) return d.files.length === 1;
-          return !!(d.text || d.url || d.title);
+          if (d.files && d.files.length) {
+            if (d.files.length !== 1 || !b.shareFile) return false;
+            var f = d.files[0];
+            return !(f && f.size && f.size > MAX_SHARE_FILE_BYTES);
+          }
+          if (d.text || d.url || d.title)
+            return !!(b.shareText || b.copyToClipboard);
+          return false;
         } catch (e) {
           return false;
         }
@@ -92,70 +129,135 @@
       } catch (e) {}
     }
   } catch (e) {}
-  /* 2. document.execCommand('copy') fallback */ try {
+  /* 2. document.execCommand('copy') fallback. Only claim the copy
+   * when the bridge really took it: no bridge, a bridge throw, or a
+   * selection past the native 200,000-character clipboard cap (which
+   * the native side refuses whole) all fall through to the page's
+   * own command instead of reporting a copy that never landed. */ try {
     if (!window._execOverridden) {
       window._execOverridden = true;
       var origExec = document.execCommand.bind(document);
       document.execCommand = function (cmd, showUI, value) {
-        if (cmd === 'copy') {
+        if (String(cmd).toLowerCase() === 'copy') {
           var sel = window.getSelection();
-          if (sel && sel.toString()) {
+          var text = sel ? sel.toString() : '';
+          var b = window.AndroidBridge;
+          if (text && text.length <= 200000 && b && b.copyToClipboard) {
             try {
-              if (window.AndroidBridge) window.AndroidBridge.copyToClipboard(sel.toString());
+              b.copyToClipboard(text);
+              return true;
             } catch (e) {}
-            return true;
           }
         }
         return origExec(cmd, showUI, value);
       };
     }
   } catch (e) {}
-  /* 3. blob lifetime keeper (capped: 16 blobs / 128MB) */ try {
+  /* 3. blob lifetime keeper (capped: 16 blobs / 128MB).
+   * Only real Blobs are kept: a MediaSource URL (streaming video)
+   * is not a download waiting to happen, and evicting it would
+   * break playback. A revoked blob stops counting against the cap
+   * at once (its bytes are still findable for the download race,
+   * and the real revoke still waits), so dead blobs cannot push
+   * live ones out; eviction takes revoked entries first and never
+   * the last remaining blob, however large it is. */ try {
     if (!window._blobKeep) {
       window._blobKeep = true;
       var origCreate = URL.createObjectURL;
       var origRevoke = URL.revokeObjectURL;
       var store = {};
       var order = [];
+      var revoked = {};
       var total = 0;
+      function drop(u) {
+        var blob = store[u];
+        if (blob && blob.size && !revoked[u]) total -= blob.size;
+        delete store[u];
+        delete revoked[u];
+        var i = order.indexOf(u);
+        if (i >= 0) order.splice(i, 1);
+        try {
+          origRevoke.call(URL, u);
+        } catch (e) {}
+      }
       function evict() {
         try {
-          while (order.length > 16 || total > 134217728) {
-            var u = order.shift();
-            if (u === undefined) break;
-            var blob = store[u];
-            if (blob && blob.size) total -= blob.size;
-            delete store[u];
-            try {
-              origRevoke.call(URL, u);
-            } catch (e) {}
+          while (order.length > 1 && (order.length > 16 || total > 134217728)) {
+            var victim = null;
+            for (var i = 0; i < order.length; i++) {
+              if (revoked[order[i]]) {
+                victim = order[i];
+                break;
+              }
+            }
+            drop(victim === null ? order[0] : victim);
           }
         } catch (e) {}
       }
       URL.createObjectURL = function (blob) {
         var u = origCreate.call(URL, blob);
         try {
-          store[u] = blob;
-          order.push(u);
-          if (blob && blob.size) total += blob.size;
-          evict();
+          if (typeof Blob !== 'undefined' && blob instanceof Blob) {
+            store[u] = blob;
+            order.push(u);
+            if (blob.size) total += blob.size;
+            evict();
+          }
         } catch (e) {}
         return u;
       };
       URL.revokeObjectURL = function (u) {
+        try {
+          if (!store[u]) {
+            // Not a kept blob (a MediaSource, say): revoke now,
+            // as the page asked, with no download race to cover.
+            origRevoke.call(URL, u);
+            return;
+          }
+          if (!revoked[u]) {
+            revoked[u] = true;
+            if (store[u].size) total -= store[u].size;
+          }
+        } catch (e) {}
         setTimeout(function () {
           try {
-            delete store[u];
-            var i = order.indexOf(u);
-            if (i >= 0) order.splice(i, 1);
-            origRevoke.call(URL, u);
+            drop(u);
           } catch (e) {}
         }, 600000);
       };
       window.__webgptBlobs = store;
     }
   } catch (e) {}
-  /* 4. blob download interception: prototype click + capture listener */ function webgptSendChunks(
+  /* 4. blob download interception: prototype click + capture listener.
+   * The native chunk collector caps a transfer at 160M base64
+   * characters (about 120MB of file), so a blob past that is
+   * refused before it is read whole into memory, and the refusal
+   * is said through the same rejected-transfer word the native
+   * side uses. With no bridge route at all the click is left
+   * alone for the native download listener instead of being
+   * swallowed by a read that cannot deliver. */
+  var MAX_BLOB_BYTES = 120000000;
+  function webgptBridgeCanReceive() {
+    try {
+      var b = window.AndroidBridge;
+      return !!(b && (b.onBlobChunk || b.onBlobDownload));
+    } catch (e) {
+      return false;
+    }
+  }
+  function webgptRefuseOversized(name) {
+    try {
+      var b = window.AndroidBridge;
+      if (b && b.onBlobChunk) {
+        // A piece count no real file can have: the collector
+        // rejects the transfer whole and the user hears so.
+        b.onBlobChunk(String(name || 'download'), 'application/octet-stream', 0, 1000000, '');
+      } else if (b && b.onBlobFailed) {
+        b.onBlobFailed();
+      }
+    } catch (e) {}
+  }
+  function webgptSendChunks(
     name,
     mime,
     b64,
@@ -223,6 +325,10 @@
       var blobObj = webgptFindBlob(href);
       if (blobObj) {
         dbg('blob from store: ' + (blobObj.size || '?') + ' bytes');
+        if (blobObj.size && blobObj.size > MAX_BLOB_BYTES) {
+          webgptRefuseOversized(name);
+          return;
+        }
         var fr = new FileReader();
         fr.onloadend = function () {
           try {
@@ -244,6 +350,10 @@
         xhr.overrideMimeType('text/plain; charset=x-user-defined');
         xhr.send();
         var s = xhr.responseText || '';
+        if ((xhr.status === 200 || xhr.status === 0) && s.length > MAX_BLOB_BYTES) {
+          webgptRefuseOversized(name);
+          return;
+        }
         if ((xhr.status === 200 || xhr.status === 0) && s.length > 0) {
           var ct = xhr.getResponseHeader('Content-Type') || '';
           if (ct.indexOf(';') > 0) ct = ct.split(';')[0];
@@ -266,10 +376,15 @@
       }
       fetch(href)
         .then(function (r) {
+          if (r && r.ok === false) throw new Error('blob fetch status ' + r.status);
           return r.blob();
         })
         .then(function (b) {
           dbg('blob fetch ok: ' + b.size + ' bytes');
+          if (b.size && b.size > MAX_BLOB_BYTES) {
+            webgptRefuseOversized(name);
+            return;
+          }
           var fr = new FileReader();
           fr.onloadend = function () {
             try {
@@ -299,7 +414,11 @@
       HTMLAnchorElement.prototype.click = function () {
         try {
           var href = this.href || '';
-          if (href.indexOf('blob:') === 0 && this.hasAttribute('download')) {
+          if (
+            href.indexOf('blob:') === 0 &&
+            this.hasAttribute('download') &&
+            webgptBridgeCanReceive()
+          ) {
             var self = this,
               args = arguments;
             webgptFetchBlob(href, this.getAttribute('download') || 'download', function () {
@@ -319,14 +438,13 @@
             var t = ev && ev.target && ev.target.closest ? ev.target.closest('a[download]') : null;
             if (t) {
               var href = t.href || '';
-              if (href.indexOf('blob:') === 0) {
-                var b3 = window.AndroidBridge;
-                if (b3 && b3.onBlobChunk) {
-                  try {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                  } catch (e2) {}
-                }
+              if (href.indexOf('blob:') === 0 && webgptBridgeCanReceive()) {
+                // Either bridge route: stop the native download
+                // too, or the same file saves twice.
+                try {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                } catch (e2) {}
                 webgptFetchBlob(href, t.getAttribute('download') || 'download', null);
               }
             }
