@@ -9,7 +9,14 @@ import android.util.Log
  * The accumulator is bounded because the bridge is callable from web content:
  * without limits, a page could grow memory without end. The caps are the number
  * of concurrent transfers, the size of one chunk, the total size of a transfer,
- * and an idle timeout that drops abandoned transfers.
+ * how many pieces it may claim, and an idle timeout that drops abandoned
+ * transfers. The piece count matters on its own: empty pieces add nothing to
+ * the buffer, so a transfer claiming millions of them could refresh its idle
+ * timer piece by piece and hold one of the few transfer places for as long as
+ * the page cared to keep sending, and every real export behind it would be
+ * refused as one too many. The real sender cuts the base64 into full pieces,
+ * so a transfer at the size cap needs only [MAX_TOTAL_CHUNKS] of them, and an
+ * empty piece is real only as the sole piece of an empty file.
  *
  * Chunks must arrive in order, starting at 0, and every chunk must agree on
  * how many pieces the transfer has: a count that changes mid-transfer would
@@ -64,7 +71,9 @@ internal class BlobTransfers {
             val existing = transfers[name]
 
             val chunk = data
-            if (chunk == null || chunk.length > MAX_CHUNK_CHARS) {
+            if (chunk == null || chunk.length > MAX_CHUNK_CHARS ||
+                (chunk.isEmpty() && total != 1)
+            ) {
                 if (existing != null) transfers.remove(name)
                 return if (existing != null || index == 0) {
                     reject("bad chunk")
@@ -76,7 +85,9 @@ internal class BlobTransfers {
             val transfer: Transfer
             if (existing == null) {
                 if (index != 0) return Result.Pending
-                if (total < 1) return reject("bad chunk count")
+                if (total < 1 || total > MAX_TOTAL_CHUNKS) {
+                    return reject("bad chunk count")
+                }
                 if (transfers.size >= MAX_TRANSFERS) {
                     return reject("too many concurrent transfers")
                 }
@@ -106,7 +117,11 @@ internal class BlobTransfers {
     }
 
     private fun reject(reason: String): Result {
-        if (BuildConfig.EXPERIMENTAL) Log.d(TAG, "blob transfer dropped: $reason")
+        // The word back to the user is the point; a log line that cannot
+        // be written must not take the refusal down with it.
+        runCatching {
+            if (BuildConfig.EXPERIMENTAL) Log.d(TAG, "blob transfer dropped: $reason")
+        }
         return Result.Rejected
     }
 
@@ -122,6 +137,15 @@ internal class BlobTransfers {
 
         /** About 120 MB once decoded. */
         const val MAX_B64_CHARS = 160 * 1000 * 1000
+
+        /**
+         * The most pieces a transfer at the size cap can honestly have:
+         * every piece but the last arrives full. One more than this is a
+         * claim no real sender makes, refused at the first piece instead
+         * of being discovered millions of empty pieces later.
+         */
+        const val MAX_TOTAL_CHUNKS =
+            (MAX_B64_CHARS + MAX_CHUNK_CHARS - 1) / MAX_CHUNK_CHARS
         const val TRANSFER_IDLE_MS = 60_000L
     }
 }
