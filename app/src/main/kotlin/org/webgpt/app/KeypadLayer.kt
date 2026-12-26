@@ -131,7 +131,7 @@ internal class KeypadLayer(
         // below likewise stay unborrowed under Alt/Meta.
         val altChord = event.isAltPressed && !event.isCtrlPressed &&
             !event.isMetaPressed && !event.isShiftPressed
-        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S, Ctrl+comma and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S, Ctrl+comma/period/slash and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -409,6 +409,17 @@ internal class KeypadLayer(
             // still types (the Ctrl-shortcut guard hands it back).
             KeyEvent.KEYCODE_COMMA -> {
                 if (event.repeatCount == 0) openSettings()
+            }
+            // Ctrl+period stops a reply being written and Ctrl+slash
+            // opens this help, the chords chat and mail apps use for
+            // stop and shortcut help; plain period and slash still
+            // type (the Ctrl-shortcut guard hands them back), and
+            // both run the menu rows with their guards.
+            KeyEvent.KEYCODE_PERIOD -> {
+                if (event.repeatCount == 0) stopResponse()
+            }
+            KeyEvent.KEYCODE_SLASH -> {
+                if (event.repeatCount == 0) showHelp()
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -2787,6 +2798,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_S,
             KeyEvent.KEYCODE_COMMA,
+            KeyEvent.KEYCODE_PERIOD,
+            KeyEvent.KEYCODE_SLASH,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
@@ -2832,6 +2845,8 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_S,
             KeyEvent.KEYCODE_COMMA,
+            KeyEvent.KEYCODE_PERIOD,
+            KeyEvent.KEYCODE_SLASH,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
