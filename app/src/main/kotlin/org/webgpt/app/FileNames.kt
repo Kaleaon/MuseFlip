@@ -6,7 +6,18 @@ import android.webkit.URLUtil
 import java.net.URLDecoder
 import java.util.Locale
 
-/** File-name helpers shared by downloads and shared files. */
+/**
+ * File-name helpers shared by downloads and shared files.
+ *
+ * Every input here is site- or provider-supplied and its length is the
+ * sender's choice, so each entry point bounds what it copies before it
+ * copies it: a name, header or type far longer than any real one is
+ * refused or cut down first, never trimmed, regex-scanned or decoded
+ * whole. Reading the type off a data URL in particular must not copy
+ * the payload just to look at its first few characters. The platform
+ * guessers (URLUtil, MimeTypeMap) are guarded too: a throw from one
+ * falls back to a plain name instead of failing the save.
+ */
 object FileNames {
 
     private const val TAG = SiteConfig.LOG_TAG
@@ -14,6 +25,18 @@ object FileNames {
     const val DEFAULT_MIME = "application/octet-stream"
 
     private const val MAX_NAME_LENGTH = 200
+
+    /** Longest name worth cleaning up; beyond this only its extension is kept. */
+    private const val MAX_INPUT_NAME_CHARS = 4096
+
+    /** Longest Content-Disposition header worth scanning for a name. */
+    private const val MAX_DISPOSITION_CHARS = 8192
+
+    /** Longest download address handed to the platform name guesser. */
+    private const val MAX_URL_CHARS = 16384
+
+    /** Longest MIME type token worth matching; real types are far shorter. */
+    private const val MAX_MIME_CHARS = 128
 
     /**
      * The same cap in UTF-8 bytes: 200 CJK or emoji characters are far more
@@ -101,7 +124,7 @@ object FileNames {
      * the save outright.
      */
     fun sanitize(name: String): String {
-        var n = dropUnpairedSurrogates(name.replace(UNSAFE_NAME_CHARS, "_"))
+        var n = dropUnpairedSurrogates(boundedName(name).replace(UNSAFE_NAME_CHARS, "_"))
             .trim()
             .trimEnd('.', ' ')
         if (n.isEmpty()) return "download"
@@ -137,8 +160,29 @@ object FileNames {
 
     /** Sanitizes a provider-supplied display name for use inside the cache directory. */
     fun sanitizeShared(name: String): String {
-        if (name.trim().trim('.', ' ').isEmpty()) return "shared_file"
+        // Emptiness without trimming a copy of a sender-sized string:
+        // nothing but whitespace and dots means no name was supplied.
+        if (name.all { it.isWhitespace() || it == '.' }) return "shared_file"
         return sanitize(name)
+    }
+
+    /**
+     * A name short enough to clean up. An over-long name keeps only a
+     * plausible extension from its tail under a plain stem: copying and
+     * regex-cleaning the whole thing to save at most [MAX_NAME_LENGTH]
+     * characters of it would let the sender choose the memory spent.
+     */
+    private fun boundedName(name: String): String {
+        if (name.length <= MAX_INPUT_NAME_CHARS) return name
+        val dot = name.lastIndexOf('.')
+        val extension = if (dot >= 0 && name.length - dot - 1 in 1..MAX_EXTENSION_LENGTH &&
+            isExtension(name.substring(dot + 1))
+        ) {
+            name.substring(dot)
+        } else {
+            ""
+        }
+        return "download$extension"
     }
 
     private fun isExtension(suffix: String): Boolean =
@@ -188,9 +232,14 @@ object FileNames {
      */
     fun fromDisposition(contentDisposition: String?): String? {
         if (contentDisposition.isNullOrEmpty()) return null
+        // A header far longer than any real one is not scanned whole:
+        // the caller falls back to guessing from the address and type.
+        if (contentDisposition.length > MAX_DISPOSITION_CHARS) return null
         DISPOSITION_EXTENDED.find(contentDisposition)?.let { match ->
             decode(match.groupValues[1].trim().trim('"'))?.let { return it }
-            Log.w(TAG, "filename* would not decode; trying the plain filename")
+            runCatching {
+                Log.w(TAG, "filename* would not decode; trying the plain filename")
+            }
         }
         val plain = DISPOSITION_QUOTED.find(contentDisposition)
             ?: DISPOSITION_PLAIN.find(contentDisposition)
@@ -210,29 +259,62 @@ object FileNames {
     fun fromDownload(url: String?, contentDisposition: String?, mimeType: String?): String {
         val fromHeader = fromDisposition(contentDisposition)?.let(::sanitize)
         if (!fromHeader.isNullOrEmpty()) return fromHeader
-        return sanitize(URLUtil.guessFileName(url, contentDisposition, mimeType))
+        // The platform guesser gets bounded inputs and a guard: an
+        // over-long address or header is dropped from the guess (the
+        // type still gives an extension), and a throw from the guesser
+        // falls back to a plain name instead of failing the save.
+        val guessed = runCatching {
+            URLUtil.guessFileName(
+                url?.takeIf { it.length <= MAX_URL_CHARS },
+                contentDisposition?.takeIf { it.length <= MAX_DISPOSITION_CHARS },
+                mimeType?.takeIf { it.length <= MAX_MIME_CHARS * 2 },
+            )
+        }.getOrNull()
+        if (!guessed.isNullOrEmpty()) return sanitize(guessed)
+        val extension = extensionForMime(mimeType)
+        return if (extension != null) "download.$extension" else "download"
     }
 
     /** The MIME type in the header of a data URL ("data:image/png;base64,..."), or [DEFAULT_MIME]. */
     fun mimeOfDataUrl(dataUrl: String): String {
-        val trimmed = dataUrl.trimStart()
-        if (!trimmed.startsWith("data:", ignoreCase = true)) return DEFAULT_MIME
-        val comma = trimmed.indexOf(',').takeIf { it >= 0 } ?: trimmed.length
-        val mime = trimmed.substring("data:".length, comma)
-            .substringBefore(';')
+        // Scan by index, never by copying: trimming or cutting the
+        // string at its comma would copy the whole payload (tens of
+        // megabytes on a large share) just to read its type. The type
+        // token ends at the first ';' or ',' and is short, so only a
+        // bounded window after "data:" is ever looked at or copied.
+        var start = 0
+        while (start < dataUrl.length && dataUrl[start].isWhitespace()) start++
+        if (!dataUrl.startsWith("data:", start, ignoreCase = true)) return DEFAULT_MIME
+        val tokenStart = start + "data:".length
+        val windowEnd = minOf(dataUrl.length, tokenStart + MAX_MIME_CHARS * 2)
+        var tokenEnd = tokenStart
+        while (tokenEnd < windowEnd && dataUrl[tokenEnd] != ';' && dataUrl[tokenEnd] != ',') {
+            tokenEnd++
+        }
+        if (tokenEnd == windowEnd && windowEnd < dataUrl.length) return DEFAULT_MIME
+        val mime = dataUrl.substring(tokenStart, tokenEnd)
             .trim()
             .lowercase(Locale.ROOT)
             .replace(" ", "")
-        return if (MIME_SHAPE.matches(mime)) mime else DEFAULT_MIME
+        return if (mime.length <= MAX_MIME_CHARS && MIME_SHAPE.matches(mime)) mime else DEFAULT_MIME
     }
 
     /** File extension (without the dot) for [mime], or null if unknown. */
     fun extensionForMime(mime: String?): String? {
         if (mime == null) return null
-        val type = mime.substringBefore(';').trim().lowercase(Locale.ROOT).replace(" ", "")
-        if (!MIME_SHAPE.matches(type)) return null
+        // Bound the token before copying it: parameters after ';' may
+        // run long, but the type itself may not, and a sender-sized
+        // string is not trimmed and lowercased whole to learn that.
+        val semicolon = mime.indexOf(';')
+        val tokenLength = if (semicolon >= 0) semicolon else mime.length
+        if (tokenLength > MAX_MIME_CHARS * 2) return null
+        val type = mime.substring(0, tokenLength)
+            .trim().lowercase(Locale.ROOT).replace(" ", "")
+        if (type.length > MAX_MIME_CHARS || !MIME_SHAPE.matches(type)) return null
         val extension = MIME_EXTENSIONS[type]
-            ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+            ?: runCatching {
+                MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+            }.getOrNull()
         return extension?.trim()?.trimStart('.')?.takeIf { isExtension(it) }
     }
 }
