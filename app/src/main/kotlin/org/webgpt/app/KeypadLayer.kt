@@ -121,7 +121,7 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/G/L/R/T/N/W/D/H/J/P and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/R/T/N/W/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -304,8 +304,12 @@ internal class KeypadLayer(
             // The rest of the browser chords, each the menu row
             // without the menu and with its guards: Ctrl+D saves the
             // page (or removes it, like the row), Ctrl+H lists page
-            // history, Ctrl+J opens downloads, Ctrl+P prints the
-            // page or saves it as a PDF. Ctrl+plus/minus zoom
+            // history, Ctrl+J opens downloads, Ctrl+O opens Attach
+            // file (the browser open-file chord), Ctrl+P prints the
+            // page or saves it as a PDF, and Ctrl+S saves this page
+            // without the toggle: an already-saved page stays saved
+            // and says so, since a save chord must never remove.
+            // Ctrl+plus/minus zoom
             // the visible page like the menu rows — repeats count, so
             // holding the chord keeps zooming — and Ctrl+0 puts the
             // remembered text size back to normal, the one size this
@@ -319,8 +323,14 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_J -> {
                 if (event.repeatCount == 0) openDownloads()
             }
+            KeyEvent.KEYCODE_O -> {
+                if (event.repeatCount == 0) attachFile()
+            }
             KeyEvent.KEYCODE_P -> {
                 if (event.repeatCount == 0) printPage()
+            }
+            KeyEvent.KEYCODE_S -> {
+                if (event.repeatCount == 0) toggleSavedPage(removeIfSaved = false)
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -2349,13 +2359,15 @@ internal class KeypadLayer(
     }
 
     /**
-     * Menu Save this page / Remove saved page, acting on the main page:
+     * Menu Save this page / Remove saved page (and Ctrl+D, which
+     * toggles the same way; Ctrl+S passes removeIfSaved = false so a
+     * save chord can never remove), acting on the main page:
      * a popup is a sign-in hop or share sheet, never the page worth
      * keeping, so during one this explains instead of saving the hidden
      * page behind it. Only http/https addresses are saved — about: and
      * data: pages have nothing to reopen later.
      */
-    private fun toggleSavedPage() {
+    private fun toggleSavedPage(removeIfSaved: Boolean = true) {
         if (activity.popups.hasOpenPopup()) {
             toast(activity.getString(R.string.keypad_finish_popup_first))
             return
@@ -2369,8 +2381,12 @@ internal class KeypadLayer(
             return
         }
         if (SavedPages.contains(activity, url)) {
-            SavedPages.remove(activity, url)
-            toast(activity.getString(R.string.keypad_saved_removed))
+            if (removeIfSaved) {
+                SavedPages.remove(activity, url)
+                toast(activity.getString(R.string.keypad_saved_removed))
+            } else {
+                toast(activity.getString(R.string.keypad_saved_already))
+            }
         } else {
             val title = webView.title
                 ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
@@ -2668,7 +2684,9 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_O,
             KeyEvent.KEYCODE_P,
+            KeyEvent.KEYCODE_S,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
@@ -2704,7 +2722,9 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_O,
             KeyEvent.KEYCODE_P,
+            KeyEvent.KEYCODE_S,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
