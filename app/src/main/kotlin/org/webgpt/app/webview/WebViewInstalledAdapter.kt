@@ -34,7 +34,12 @@ class WebViewInstalledAdapter(
 ) : RecyclerView.Adapter<WebViewInstalledAdapter.ViewHolder>() {
 
     private val prefs = context.appPrefs
-    private val values = mutableListOf<PackageInfo>()
+
+    // Swapped whole on a rescan, never cleared in place: clearing
+    // first meant a failure partway through refilling left the
+    // picker showing a partial list (or none) while the providers
+    // were still installed.
+    private var values: List<PackageInfo> = emptyList()
 
     var selectedWebView: PackageInfo? = null
         private set
@@ -61,8 +66,7 @@ class WebViewInstalledAdapter(
             WebViewUtil.availableProviders.values.toList()
         }.getOrNull()
         if (scanned != null) {
-            values.clear()
-            values.addAll(scanned)
+            values = scanned
         }
 
         val saved = prefs.prefString(
@@ -92,11 +96,21 @@ class WebViewInstalledAdapter(
      */
     fun commitSelection(): Boolean {
         val info = selectedWebView ?: return true
+        // A marked row naming no package has nothing saveable:
+        // writing the blank would only be read back at startup as
+        // no choice, so refuse it here and let the dialog say the
+        // save failed instead of restarting into nothing changed.
+        val packageName = info.packageName?.takeIf { it.isNotBlank() } ?: return false
+        // Deliberately not prefPutString: its session-only override
+        // is for choices applied at once, and this one applies on
+        // restart, which would drop the override and silently lose
+        // the pick. A failed save must stay a failure the dialog
+        // can report, with OK left to retry.
         return try {
-            prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, info.packageName).apply()
+            prefs.edit().putString(WebViewUtil.PREF_WEBVIEW_IMPL, packageName).apply()
             true
         } catch (t: Throwable) {
-            Log.e("WebViewInstalledAdapter", "provider choice save failed", t)
+            runCatching { Log.e("WebViewInstalledAdapter", "provider choice save failed", t) }
             false
         }
     }
@@ -107,8 +121,7 @@ class WebViewInstalledAdapter(
         view.setOnClickListener {
             @Suppress("DEPRECATION")
             val pos = holder.adapterPosition
-            if (pos < 0 || pos >= values.size) return@setOnClickListener
-            val info = values[pos]
+            val info = values.getOrNull(pos) ?: return@setOnClickListener
             selectedWebView = info
             // The mark has landed; the redraw and the word about it
             // fail alone, so a throw there cannot close the picker
@@ -132,11 +145,18 @@ class WebViewInstalledAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val info = values[position]
+        // A stale position binds nothing rather than closing the
+        // picker; the next bind of a real row fills it in. (The
+        // Downloader tab already binds this way.)
+        val info = values.getOrNull(position) ?: return
         holder.txtName.text = WebViewUtil.label(context, info)
-        holder.txtPackage.text = info.packageName
+        holder.txtPackage.text = info.packageName.orEmpty()
+        // A provider with no readable version name shows its code
+        // alone, never the word null.
         @Suppress("DEPRECATION")
-        holder.txtVersion.text = "${info.versionName} (${info.versionCode})"
+        val versionCode = info.versionCode
+        holder.txtVersion.text = info.versionName?.takeIf { it.isNotBlank() }
+            ?.let { "$it ($versionCode)" } ?: versionCode.toString()
         holder.imgIcon.setImageDrawable(
             runCatching { info.applicationInfo?.let { context.packageManager.getApplicationIcon(it) } }.getOrNull()
         )
@@ -151,7 +171,7 @@ class WebViewInstalledAdapter(
                 if (checked) R.string.webview_row_marked else R.string.webview_row_unmarked,
                 holder.txtName.text, info.packageName, holder.txtVersion.text,
             )
-        }.getOrDefault("${holder.txtName.text}, ${info.packageName}")
+        }.getOrDefault("${holder.txtName.text}, ${info.packageName.orEmpty()}")
     }
 
     override fun getItemCount(): Int = values.size
