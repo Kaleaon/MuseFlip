@@ -18,7 +18,13 @@ internal class WebPermissions(private val activity: MainActivity) {
 
     fun handle(request: PermissionRequest) {
         activity.runOnUiThread {
-            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            // Every request must be answered exactly once: a request
+            // left hanging leaves the page's voice or camera button
+            // dead with no word, even when the app is on its way out.
+            if (activity.isFinishing || activity.isDestroyed) {
+                request.denyQuietly()
+                return@runOnUiThread
+            }
             try {
                 if (!NavigationPolicy.isSiteHost(request.origin?.host)) {
                     request.denyQuietly()
@@ -33,10 +39,28 @@ internal class WebPermissions(private val activity: MainActivity) {
                 } else {
                     pending?.denyQuietly()
                     pending = request
-                    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), RequestCodes.MEDIA_FOR_WEB)
+                    try {
+                        ActivityCompat.requestPermissions(activity, missing.toTypedArray(), RequestCodes.MEDIA_FOR_WEB)
+                    } catch (t: Throwable) {
+                        // The Android dialog never opened, so no
+                        // result will ever arrive for this request:
+                        // drop the pending copy before the outer
+                        // catch answers the page and says so.
+                        if (pending === request) pending = null
+                        throw t
+                    }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "onPermissionRequest failed", t)
+                if (pending === request) pending = null
+                request.denyQuietly()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(
+                        activity,
+                        R.string.media_permission_failed,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
         }
     }
@@ -45,6 +69,12 @@ internal class WebPermissions(private val activity: MainActivity) {
         if (requestCode != RequestCodes.MEDIA_FOR_WEB) return
         val request = pending ?: return
         pending = null
+        // The dialog answered after the app started closing: turn
+        // the page down instead of granting a dead request.
+        if (activity.isFinishing || activity.isDestroyed) {
+            request.denyQuietly()
+            return
+        }
         grant(request, explainDenial = true)
     }
 
@@ -90,8 +120,19 @@ internal class WebPermissions(private val activity: MainActivity) {
                 activity.getString(R.string.media_permission_denied, what),
                 Toast.LENGTH_LONG,
             ).show()
-        } else if (granted.isEmpty() && request.resources.none { androidPermissionFor(it) != null }) {
-            Toast.makeText(activity, R.string.media_permission_unsupported, Toast.LENGTH_LONG).show()
+        } else if (request.resources.any { androidPermissionFor(it) == null }) {
+            // Something in the ask is never shared. When nothing
+            // was granted that is the whole story; when the
+            // microphone or camera was granted beside it, say the
+            // rest was turned down instead of leaving that part
+            // silently missing. An ask for nothing at all gets no
+            // toast: there is nothing to explain.
+            val message = if (granted.isEmpty()) {
+                R.string.media_permission_unsupported
+            } else {
+                R.string.media_permission_partly_unsupported
+            }
+            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
         }
     }
 
