@@ -12,6 +12,14 @@ import java.util.Locale
  * Every call comes from web content, so every argument is untrusted and may be
  * null. Methods reject bad input instead of throwing.
  *
+ * Fail-soft at the boundary too: a page can call in while its WebView or the
+ * activity is being torn down, and the work a call posts to the UI thread can
+ * land after that teardown. Posting and the posted work are both guarded, so
+ * one late share, copy or download callback drops that request instead of
+ * throwing out of the bridge or out of the UI thread. A chunk that cannot be
+ * collected (memory pressure on a small phone) is reported as a rejected
+ * transfer, the same word a refused piece gets, rather than crashing.
+ *
  * Origin gate ([hostAllowed]): the bridge serves only pages on allowlisted hosts.
  * - Main WebView: allowed while its top-level URL is allowlisted. addJavascriptInterface
  *   does not tell the Java side which frame is calling, so this checks the top-level page only.
@@ -40,8 +48,31 @@ internal class WebAppBridge(
 
     /** Called from the popup's onPageStarted once its top frame is on a foreign origin. */
     fun revokeTrust() {
+        // Set the flag before anything that could throw, and do not read the
+        // WebView back for the log line: a torn-down WebView throws on url,
+        // and that must not keep the revocation from standing.
         trustRevoked = true
-        debugLog("bridge trust revoked for ${hostWebView.url}")
+        debugLog("bridge trust revoked")
+    }
+
+    /**
+     * Hands work to the UI thread, guarded at both ends. runOnUiThread runs
+     * the block at once when already on that thread and posts it otherwise;
+     * either way a throw is logged and dropped, never propagated to the page
+     * or left to close the app over a late callback.
+     */
+    private fun postToUi(work: () -> Unit) {
+        try {
+            activity.runOnUiThread {
+                try {
+                    work()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "bridge work dropped", t)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "bridge post dropped", t)
+        }
     }
 
     private fun hostAllowed(): Boolean = try {
@@ -66,7 +97,7 @@ internal class WebAppBridge(
     @JavascriptInterface
     fun pageReady() {
         // hostAllowed() reads WebView state, which belongs to the UI thread.
-        activity.runOnUiThread {
+        postToUi {
             if (hostAllowed()) activity.loadingScreen.onDomReady()
         }
     }
@@ -76,42 +107,42 @@ internal class WebAppBridge(
     fun copyToClipboard(text: String?) {
         if (text == null) return
         // hostAllowed() reads WebView state, so the check runs on the UI thread.
-        activity.runOnUiThread { if (hostAllowed()) activity.copyText(text) }
+        postToUi { if (hostAllowed()) activity.copyText(text) }
     }
 
     /** navigator.share({ text, url }): opens the system share sheet. */
     @JavascriptInterface
     fun shareText(text: String?, url: String?) {
         debugLog("shareText invoked")
-        activity.runOnUiThread { activity.shareText(text, url) }
+        postToUi { activity.shareText(text, url) }
     }
 
     /** navigator.share({ files }): shares one file, given as a data URL. */
     @JavascriptInterface
     fun shareFile(title: String?, dataUrl: String?, fileName: String?, mime: String?) {
         debugLog("shareFile invoked: $fileName")
-        activity.runOnUiThread { activity.shareFile(title, dataUrl, fileName, mime) }
+        postToUi { activity.shareFile(title, dataUrl, fileName, mime) }
     }
 
     /** Blob-download callback: the in-page read finished and delivers a data URL. */
     @JavascriptInterface
     fun onBlobResult(dataUrl: String?) {
         if (dataUrl == null) return
-        activity.runOnUiThread { if (hostAllowed()) activity.downloads.handleBlobResult(dataUrl) }
+        postToUi { if (hostAllowed()) activity.downloads.handleBlobResult(dataUrl) }
     }
 
     /** Blob-download callback: the in-page fetch or read failed. */
     @JavascriptInterface
     fun onBlobFailed() {
         // Gated because it changes shared download state. The gate runs on the UI thread.
-        activity.runOnUiThread { if (hostAllowed()) activity.downloads.handleBlobFailed() }
+        postToUi { if (hostAllowed()) activity.downloads.handleBlobFailed() }
     }
 
     /** Direct blob download from the anchor-click hook, while the blob URL is still alive. */
     @JavascriptInterface
     fun onBlobDownload(name: String?, dataUrl: String?) {
         if (name == null || dataUrl == null) return
-        activity.runOnUiThread { if (hostAllowed()) activity.downloads.handleBlobDownload(name, dataUrl) }
+        postToUi { if (hostAllowed()) activity.downloads.handleBlobDownload(name, dataUrl) }
     }
 
     /** One piece of a large export. The last piece assembles and saves the file. */
@@ -124,18 +155,29 @@ internal class WebAppBridge(
         // A rejected transfer crosses too, so the user hears the download did not
         // finish instead of waiting for a file that is never coming; the gate
         // keeps a foreign page from raising that message.
-        when (val result = activity.downloads.blobTransfers.append(name, index, total, data)) {
-            is BlobTransfers.Result.Complete -> {
-                val dataUrl = "data:${safeMime(mime)};base64,${result.payload}"
-                val fileName = name.orEmpty()
-                activity.runOnUiThread {
-                    if (hostAllowed()) activity.downloads.handleBlobDownload(fileName, dataUrl)
+        try {
+            when (val result = activity.downloads.blobTransfers.append(name, index, total, data)) {
+                is BlobTransfers.Result.Complete -> {
+                    val dataUrl = "data:${safeMime(mime)};base64,${result.payload}"
+                    val fileName = name.orEmpty()
+                    postToUi {
+                        if (hostAllowed()) activity.downloads.handleBlobDownload(fileName, dataUrl)
+                    }
                 }
+                BlobTransfers.Result.Rejected -> postToUi {
+                    if (hostAllowed()) activity.downloads.handleBlobTransferRejected()
+                }
+                BlobTransfers.Result.Pending -> Unit
             }
-            BlobTransfers.Result.Rejected -> activity.runOnUiThread {
+        } catch (t: Throwable) {
+            // Collecting or assembling the pieces ran out of room or hit a
+            // torn-down downloads owner. The transfer is over either way, so
+            // give the same word a rejected piece gets instead of crashing
+            // on the bridge thread; the host gate still applies.
+            Log.w(TAG, "bridge chunk dropped", t)
+            postToUi {
                 if (hostAllowed()) activity.downloads.handleBlobTransferRejected()
             }
-            BlobTransfers.Result.Pending -> Unit
         }
     }
 
@@ -144,13 +186,18 @@ internal class WebAppBridge(
     fun onFileDropResult(ok: Boolean, detail: String?) {
         // Gated so an unserved frame cannot confirm or cancel the user's pending share.
         // The gate reads WebView state, so it runs on the UI thread, not the JavaBridge thread.
-        activity.runOnUiThread { if (hostAllowed()) activity.share.handleFileDropResult(ok, detail) }
+        postToUi { if (hostAllowed()) activity.share.handleFileDropResult(ok, detail) }
     }
 
     /** Page-side diagnostics. Logcat only, in experimental builds. Never a toast. */
     @JavascriptInterface
     fun debugLog(msg: String?) {
-        if (BuildConfig.EXPERIMENTAL) Log.d(TAG, "bridge: $msg")
+        if (!BuildConfig.EXPERIMENTAL) return
+        try {
+            Log.d(TAG, "bridge: $msg")
+        } catch (t: Throwable) {
+            // Diagnostics never take the bridge down with them.
+        }
     }
 
     companion object {
@@ -166,15 +213,21 @@ internal class WebAppBridge(
          * token. Anything else becomes a generic type.
          */
         private fun safeMime(mime: String?): String {
-            val m = mime?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            // Length first: trim/lowercase copy the string, and the page
+            // chooses how long it is. A real type with a little padding
+            // still fits; anything longer is not a type worth keeping.
+            if (mime == null || mime.length > MAX_MIME_LENGTH * 2) return FileNames.DEFAULT_MIME
+            val m = mime.trim().lowercase(Locale.ROOT)
             return if (m.length <= MAX_MIME_LENGTH && MIME_SHAPE.matches(m)) m else FileNames.DEFAULT_MIME
         }
 
         private fun isAllowedPageUrl(url: String?): Boolean {
             if (url == null) return false
-            val uri = Uri.parse(url)
-            val scheme = uri.scheme?.lowercase(Locale.ROOT)
-            return (scheme == "https" || scheme == "http") && NavigationPolicy.isAllowedHost(uri.host)
+            return runCatching {
+                val uri = Uri.parse(url)
+                val scheme = uri.scheme?.lowercase(Locale.ROOT)
+                (scheme == "https" || scheme == "http") && NavigationPolicy.isAllowedHost(uri.host)
+            }.getOrDefault(false)
         }
 
         /**
