@@ -6,9 +6,24 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 private const val TAG = SiteConfig.LOG_TAG
+
+/**
+ * Largest file the page may hand over for sharing out. The data URL
+ * arrives whole in memory and is decoded whole, so without a cap a
+ * page could fill the phone (or kill the app with an out-of-memory
+ * error) by sharing something enormous. Same ceiling the image
+ * share/save path uses.
+ */
+private const val MAX_SHARE_FILE_BYTES = 64L * 1024 * 1024
+
+/** Toast whose wording is read inside the guard, so a failed read cannot crash the caller. */
+private fun Activity.toastRes(resId: Int, vararg args: Any) {
+    runCatching { longToast(getString(resId, *args)) }
+}
 
 /** Opens the system share sheet with [text] and/or [url]. */
 internal fun Activity.shareText(text: String?, url: String?) {
@@ -17,7 +32,7 @@ internal fun Activity.shareText(text: String?, url: String?) {
         url?.takeIf { it.isNotEmpty() },
     ).joinToString("\n")
     if (message.isEmpty()) {
-        longToast(getString(R.string.share_nothing))
+        toastRes(R.string.share_nothing)
         return
     }
     try {
@@ -30,8 +45,8 @@ internal fun Activity.shareText(text: String?, url: String?) {
     } catch (t: Throwable) {
         // No app can take the share (or the sheet died): say so and stay
         // alive/D-pad-movable instead of crashing or vanishing silently.
-        Log.e(TAG, "shareText failed", t)
-        longToast(getString(R.string.share_failed))
+        runCatching { Log.e(TAG, "shareText failed", t) }
+        toastRes(R.string.share_failed)
     }
 }
 
@@ -44,6 +59,8 @@ private val shareFileLock = Any()
  * still be open in the app that received it, and replacing its bytes
  * under it would hand that app the wrong file. createNewFile makes
  * the reservation atomic, so two shares at once cannot pick one name.
+ * The numbering is capped: a folder that refuses every name must
+ * fail the share, not spin this thread forever.
  */
 private fun reserveShareFile(dir: File, name: String): File =
     synchronized(shareFileLock) {
@@ -53,6 +70,7 @@ private fun reserveShareFile(dir: File, name: String): File =
         var candidate = File(dir, name)
         var clash = 1
         while (!candidate.createNewFile()) {
+            if (clash > 1000) throw IOException("no free share file name for $name")
             candidate = File(dir, "$stem ($clash)$extension")
             clash++
         }
@@ -65,21 +83,32 @@ private fun reserveShareFile(dir: File, name: String): File =
  * root under whatever name the page sent, where the sweep only
  * removes the app's own prefixed files — so every shared file stayed
  * forever, and sharing the same name twice overwrote the first copy.
- * The decoding runs on a background thread.
+ * The decoding runs on a background thread. Every step fails alone:
+ * an oversized or unreadable file, a worker that cannot start, or a
+ * share sheet that cannot open is said out loud and the app stays
+ * on the page instead of closing or filling the phone.
  */
 internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: String?, mime: String?) {
-    Log.i(TAG, "shareFile reached: $fileName")
+    runCatching { Log.i(TAG, "shareFile reached: $fileName") }
     if (dataUrl == null || !dataUrl.startsWith("data:")) {
-        longToast(getString(R.string.share_nothing))
+        toastRes(R.string.share_nothing)
         return
     }
     val comma = dataUrl.indexOf(',')
     if (comma < 0) {
-        longToast(getString(R.string.share_nothing))
+        toastRes(R.string.share_nothing)
+        return
+    }
+    // Refuse by encoded length before decoding: Base64 grows the
+    // payload by about a third, so anything past that ratio of the
+    // ceiling cannot decode to something shareable here.
+    val encodedLength = dataUrl.length - comma - 1
+    if (encodedLength > MAX_SHARE_FILE_BYTES / 3 * 4 + 4) {
+        toastRes(R.string.share_file_too_large)
         return
     }
 
-    Thread {
+    val worker = Thread {
         try {
             val realMime = if (mime != null && mime.contains('/')) mime else FileNames.mimeOfDataUrl(dataUrl)
             val extension = FileNames.extensionForMime(realMime)
@@ -91,37 +120,55 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 name = FileNames.sanitizeShared("$name.$extension")
             }
             val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+            if (bytes.size > MAX_SHARE_FILE_BYTES) {
+                runCatching { runOnUiThread { toastRes(R.string.share_file_too_large) } }
+                return@Thread
+            }
             val file = reserveShareFile(CacheCleaner.sharedFilesDir(this), name)
             try {
                 file.writeBytes(bytes)
             } catch (t: Throwable) {
                 // A half-written copy is never shared; do not leave
-                // it behind for the sweep to find days later.
-                file.delete()
+                // it behind for the sweep to find days later. The
+                // delete itself is guarded so it cannot mask the
+                // failure that brought us here.
+                runCatching { file.delete() }
                 throw t
             }
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            runOnUiThread {
-                try {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = realMime
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        if (!title.isNullOrEmpty()) putExtra(Intent.EXTRA_TEXT, title)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching {
+                runOnUiThread {
+                    try {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = realMime
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            if (!title.isNullOrEmpty()) putExtra(Intent.EXTRA_TEXT, title)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(
+                            Intent.createChooser(send, getString(R.string.share_title))
+                        )
+                    } catch (t: Throwable) {
+                        runCatching { Log.e(TAG, "shareFile intent failed", t) }
+                        toastRes(R.string.share_failed)
                     }
-                    startActivity(
-                        Intent.createChooser(send, getString(R.string.share_title))
-                    )
-                } catch (t: Throwable) {
-                    Log.e(TAG, "shareFile intent failed", t)
-                    longToast(getString(R.string.share_failed))
                 }
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "shareFile failed", t)
-            runOnUiThread {
-                longToast(getString(R.string.share_failed_detail, t.message ?: "unknown error"))
+            runCatching { Log.e(TAG, "shareFile failed", t) }
+            runCatching {
+                runOnUiThread {
+                    toastRes(R.string.share_failed_detail, t.message ?: "unknown error")
+                }
             }
         }
-    }.start()
+    }
+    try {
+        worker.start()
+    } catch (t: Throwable) {
+        // A worker that cannot start must not leave the share
+        // silently undone (or take the caller down with it).
+        runCatching { Log.e(TAG, "shareFile worker failed to start", t) }
+        toastRes(R.string.share_failed)
+    }
 }
