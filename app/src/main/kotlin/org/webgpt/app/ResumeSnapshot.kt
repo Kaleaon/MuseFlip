@@ -28,6 +28,11 @@ import android.widget.ImageView
  *
  * The window background colors set in [MainActivity] are the reliable first
  * defense. This overlay is the stronger mask when PixelCopy finishes in time.
+ *
+ * The mask is decoration, so every step fails alone and fails toward the
+ * live page: a capture, a late PixelCopy answer, or a fade-out that
+ * cannot run drops the picture instead of throwing out of a focus
+ * callback or leaving a stale picture covering the page for good.
  */
 internal class ResumeSnapshot private constructor(
     private val activity: Activity,
@@ -48,65 +53,92 @@ internal class ResumeSnapshot private constructor(
 
     /** Copies the current window onto the overlay. Call it while the surface is still alive. */
     fun capture() {
-        val decor = activity.window?.decorView ?: return
-        val width = decor.width
-        val height = decor.height
-        if (width <= 0 || height <= 0) return
-
-        // A fade-out scheduled by an earlier focus gain must not hide the new picture.
-        handler.removeCallbacks(fadeOut)
-
-        // Hide the overlay while copying so it does not capture itself.
-        val previousVisibility = view.visibility
-        view.visibility = View.GONE
-        val generation = ++captureGeneration
-
-        var copy: Bitmap? = null
+        var previousVisibility = View.GONE
         try {
-            copy = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                copyWithPixelCopy(copy, previousVisibility, generation)
-            } else {
-                // Below API 26 there is no PixelCopy. A software draw is less
-                // reliable for GPU content but better than nothing.
-                decor.draw(Canvas(copy))
-                show(copy)
+            val decor = activity.window?.decorView ?: return
+            val width = decor.width
+            val height = decor.height
+            if (width <= 0 || height <= 0) return
+
+            // A fade-out scheduled by an earlier focus gain must not hide the new picture.
+            handler.removeCallbacks(fadeOut)
+
+            // Hide the overlay while copying so it does not capture itself.
+            previousVisibility = view.visibility
+            view.visibility = View.GONE
+            val generation = ++captureGeneration
+
+            var copy: Bitmap? = null
+            try {
+                copy = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    copyWithPixelCopy(copy, previousVisibility, generation)
+                } else {
+                    // Below API 26 there is no PixelCopy. A software draw is less
+                    // reliable for GPU content but better than nothing.
+                    decor.draw(Canvas(copy))
+                    show(copy)
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "snapshot capture failed", t)
+                // The copy never reached the overlay, so nothing else owns it.
+                runCatching { copy?.recycle() }
+                restoreAfterFailedCapture(previousVisibility)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "snapshot capture failed", t)
-            // The copy never reached the overlay, so nothing else owns it.
-            copy?.recycle()
+            // Even reading the window or hiding the overlay can throw
+            // while the activity is being torn down; that must not
+            // escape into the focus callback that asked for a picture.
+            Log.e(TAG, "snapshot capture could not start", t)
             restoreAfterFailedCapture(previousVisibility)
         }
     }
 
     /**
      * Removes the overlay after [delayMs]. A newer call replaces a pending one.
-     * Does nothing while the overlay is hidden.
+     * Does nothing while the overlay is hidden. A fade that cannot be
+     * scheduled takes the picture away at once instead: leaving it up
+     * with nothing behind it would cover the live page for good.
      */
     fun scheduleFadeOut(delayMs: Long) {
-        if (view.visibility != View.VISIBLE) return
-        handler.removeCallbacks(fadeOut)
-        handler.postDelayed(fadeOut, delayMs)
+        try {
+            if (view.visibility != View.VISIBLE) return
+            handler.removeCallbacks(fadeOut)
+            if (!handler.postDelayed(fadeOut, delayMs)) clear()
+        } catch (t: Throwable) {
+            Log.e(TAG, "snapshot fade-out could not be scheduled", t)
+            clear()
+        }
     }
 
     private fun copyWithPixelCopy(target: Bitmap, previousVisibility: Int, generation: Int) {
         // PixelCopy is asynchronous. It only accepts a Surface, SurfaceView or
         // Window, so the whole window is captured. The callback runs on the main thread.
         PixelCopy.request(activity.window, target, { result ->
-            if (generation != captureGeneration) {
-                // A newer capture owns the overlay now; this picture is
-                // stale and must not show or restore visibility over it.
-                target.recycle()
-            } else if (result == PixelCopy.SUCCESS && !activity.isDestroyed) {
-                show(target)
-                // The copy can finish after focus was regained. The focus callback has
-                // already come and gone then, so the fade-out must be scheduled here.
-                if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
-            } else {
-                Log.w(TAG, "snapshot PixelCopy failed, code=$result")
-                target.recycle()
-                restoreAfterFailedCapture(previousVisibility)
+            // The answer can land while the activity is being torn
+            // down; nothing it does to the overlay may throw back
+            // onto the main thread.
+            try {
+                if (generation != captureGeneration) {
+                    // A newer capture owns the overlay now; this picture is
+                    // stale and must not show or restore visibility over it.
+                    runCatching { target.recycle() }
+                } else if (result == PixelCopy.SUCCESS && !activity.isDestroyed) {
+                    show(target)
+                    // The copy can finish after focus was regained. The focus callback has
+                    // already come and gone then, so the fade-out must be scheduled here.
+                    if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
+                } else {
+                    Log.w(TAG, "snapshot PixelCopy failed, code=$result")
+                    runCatching { target.recycle() }
+                    restoreAfterFailedCapture(previousVisibility)
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "snapshot PixelCopy answer could not be handled", t)
+                // Only drop the picture this answer still owns; a
+                // newer capture's picture is not this answer's to take.
+                if (generation == captureGeneration) clear()
+                runCatching { target.recycle() }
             }
         }, handler)
     }
@@ -121,34 +153,58 @@ internal class ResumeSnapshot private constructor(
      * With no picture to restore, stay hidden.
      */
     private fun restoreAfterFailedCapture(previousVisibility: Int) {
-        if (previousVisibility != View.VISIBLE || bitmap == null || activity.isDestroyed) {
-            view.visibility = View.GONE
-            return
+        try {
+            if (previousVisibility != View.VISIBLE || bitmap == null || activity.isDestroyed) {
+                view.visibility = View.GONE
+                return
+            }
+            view.visibility = View.VISIBLE
+            if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
+        } catch (t: Throwable) {
+            // A restore that cannot be carried out drops the picture
+            // rather than risking it stranded over the live page.
+            Log.e(TAG, "snapshot restore failed", t)
+            clear()
         }
-        view.visibility = View.VISIBLE
-        if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
     }
 
     private fun show(newBitmap: Bitmap) {
-        releaseBitmap()
-        bitmap = newBitmap
-        view.setImageBitmap(newBitmap)
-        view.visibility = View.VISIBLE
+        try {
+            releaseBitmap()
+            bitmap = newBitmap
+            view.setImageBitmap(newBitmap)
+            view.visibility = View.VISIBLE
+        } catch (t: Throwable) {
+            Log.e(TAG, "snapshot could not be shown", t)
+            // The new picture is this overlay's now either way; drop
+            // it and stay hidden instead of half-showing it.
+            if (bitmap === newBitmap) bitmap = null
+            val detached = runCatching { view.setImageBitmap(null) }.isSuccess
+            runCatching { view.visibility = View.GONE }
+            if (detached) runCatching { newBitmap.recycle() }
+        }
     }
 
     private fun clear() {
         // No early return on a hidden overlay: a capture hides the view
         // while its picture is still held, and the bitmap must be
         // released either way instead of lingering until the next show.
-        view.visibility = View.GONE
+        // Each step stands alone: hiding must not be stopped by the
+        // release, or the other way round.
+        runCatching { view.visibility = View.GONE }
+            .onFailure { Log.e(TAG, "snapshot overlay could not be hidden", it) }
         releaseBitmap()
     }
 
     /** Detaches the bitmap from the view before recycling, so the view never draws a recycled bitmap. */
     private fun releaseBitmap() {
-        view.setImageBitmap(null)
-        bitmap?.recycle()
+        val held = bitmap ?: return
         bitmap = null
+        // Only recycle once the view has let go of it. If detaching
+        // throws, the picture is left for the garbage collector
+        // rather than recycled under a view that may still draw it.
+        val detached = runCatching { view.setImageBitmap(null) }.isSuccess
+        if (detached) runCatching { held.recycle() }
     }
 
     companion object {
@@ -161,19 +217,26 @@ internal class ResumeSnapshot private constructor(
          * Adds the overlay on top of the window. Returns null if that fails, which
          * disables the mask; an overlay problem must never take the app down.
          */
-        fun attachTo(activity: Activity): ResumeSnapshot? = try {
-            val view = ImageView(activity).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                visibility = View.GONE
+        fun attachTo(activity: Activity): ResumeSnapshot? {
+            var view: ImageView? = null
+            return try {
+                val overlay = ImageView(activity).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    visibility = View.GONE
+                }
+                view = overlay
+                (activity.window.decorView as ViewGroup).addView(overlay)
+                ResumeSnapshot(activity, overlay)
+            } catch (t: Throwable) {
+                Log.e(TAG, "snapshot overlay attach failed", t)
+                // A half-attached overlay is taken back out rather
+                // than left sitting in the window with nobody owning it.
+                runCatching { (view?.parent as? ViewGroup)?.removeView(view) }
+                null
             }
-            (activity.window.decorView as ViewGroup).addView(view)
-            ResumeSnapshot(activity, view)
-        } catch (t: Throwable) {
-            Log.e(TAG, "snapshot overlay attach failed", t)
-            null
         }
     }
 }
