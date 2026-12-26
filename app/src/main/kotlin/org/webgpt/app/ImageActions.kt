@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -41,14 +42,22 @@ internal class ImageActions(private val activity: MainActivity) {
     private val folder = DownloadFolder(activity)
 
     fun attachTo(webView: WebView) {
-        webView.setOnLongClickListener {
-            val result = webView.hitTestResult
-            val imageUrl = result.extra
-            if (result.type == WebView.HitTestResult.IMAGE_TYPE && !imageUrl.isNullOrEmpty()) {
-                showDialog(imageUrl)
-                true
-            } else {
-                false
+        // Attaching is decoration on the D-pad path (Center/menu open
+        // the same dialog); a WebView already going away must not
+        // take the page with it, and a hit test that cannot answer
+        // simply is not an image long-press.
+        runCatching {
+            webView.setOnLongClickListener {
+                val imageUrl = runCatching {
+                    val result = webView.hitTestResult
+                    if (result.type == WebView.HitTestResult.IMAGE_TYPE) result.extra else null
+                }.getOrNull()
+                if (!imageUrl.isNullOrEmpty()) {
+                    showDialog(imageUrl)
+                    true
+                } else {
+                    false
+                }
             }
         }
     }
@@ -63,7 +72,7 @@ internal class ImageActions(private val activity: MainActivity) {
             activity.layoutInflater.inflate(R.layout.dialog_image_actions, null)
         } catch (t: Throwable) {
             Log.e(TAG, "image actions dialog failed to build", t)
-            toast(activity.getString(R.string.image_actions_failed), long = true)
+            toastRes(R.string.image_actions_failed, long = true)
             return
         }
         val dialog = try {
@@ -73,29 +82,35 @@ internal class ImageActions(private val activity: MainActivity) {
                 .create()
         } catch (t: Throwable) {
             Log.e(TAG, "image actions dialog failed to build", t)
-            toast(activity.getString(R.string.image_actions_failed), long = true)
+            toastRes(R.string.image_actions_failed, long = true)
             return
         }
 
         fun share() {
             runCatching { dialog.dismiss() }
-            toast(activity.getString(R.string.image_loading_share))
-            shareImage(imageUrl)
+            toastRes(R.string.image_loading_share)
+            runCatching { shareImage(imageUrl) }.onFailure {
+                Log.e(TAG, "image share failed to start", it)
+                toastRes(R.string.image_failed_detail, it.message, long = true)
+            }
         }
         fun download() {
             runCatching { dialog.dismiss() }
-            toast(activity.getString(R.string.image_downloading))
-            downloadImage(imageUrl)
+            toastRes(R.string.image_downloading)
+            runCatching { downloadImage(imageUrl) }.onFailure {
+                Log.e(TAG, "image download failed to start", it)
+                toastRes(R.string.image_failed_detail, it.message, long = true)
+            }
         }
-        val shareButton = view.findViewById<View>(R.id.action_share)
-        val downloadButton = view.findViewById<View>(R.id.action_download)
-        shareButton?.setOnClickListener { share() }
-        downloadButton?.setOnClickListener { download() }
+        val shareButton = runCatching { view.findViewById<View>(R.id.action_share) }.getOrNull()
+        val downloadButton = runCatching { view.findViewById<View>(R.id.action_download) }.getOrNull()
+        runCatching { shareButton?.setOnClickListener { share() } }
+        runCatching { downloadButton?.setOnClickListener { download() } }
         try {
             dialog.show()
         } catch (t: Throwable) {
             Log.e(TAG, "image actions dialog failed to show", t)
-            toast(activity.getString(R.string.image_actions_failed), long = true)
+            toastRes(R.string.image_actions_failed, long = true)
             return
         }
         // One combined key listener (a second setOnKeyListener would
@@ -110,7 +125,7 @@ internal class ImageActions(private val activity: MainActivity) {
         // the last native window where they still adjusted a volume
         // nothing was using. Sounding voice/read-aloud keeps them
         // volume keys, inside volumeFocusStep, as everywhere else.
-        dialog.setOnKeyListener { _, keyCode, event ->
+        runCatching { dialog.setOnKeyListener { _, keyCode, event ->
             if (volumeFocusStep(dialog.currentFocus, shareButton, keyCode, event)) {
                 true
             } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
@@ -122,9 +137,9 @@ internal class ImageActions(private val activity: MainActivity) {
                 KeyEvent.KEYCODE_ESCAPE -> { runCatching { dialog.cancel() }; true }
                 else -> false
             }
-        }
+        } }
         // Keypad: land focus on the first action so Center works at once.
-        shareButton?.requestFocus()
+        runCatching { shareButton?.requestFocus() }
     }
 
     // ---- share ----------------------------------------------------------------------------
@@ -144,41 +159,64 @@ internal class ImageActions(private val activity: MainActivity) {
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
             try {
-                connection.inputStream.use { input ->
-                    FileOutputStream(file).use { input.copyTo(it) }
+                val total = connection.inputStream.use { input ->
+                    FileOutputStream(file).use { copyCapped(input, it) }
                 }
-            } catch (e: Exception) {
-                file.delete()
-                throw e
+                if (total < 0) {
+                    runCatching { file.delete() }
+                    toastRes(R.string.image_too_large, long = true)
+                    return@fetchImage
+                }
+            } catch (t: Throwable) {
+                runCatching { file.delete() }
+                throw t
             }
-            activity.runOnUiThread { shareFile(file, mime) }
+            postToUi { shareFile(file, mime) }
         }
     }
 
     /** Decodes an inline data: image into the cache directory, then opens the share chooser. */
     private fun shareDataUrl(dataUrl: String) {
-        thread(name = "image-share-data") {
+        val worker = try {
+            thread(name = "image-share-data") {
             try {
                 val comma = dataUrl.indexOf(',')
                 require(comma >= 0 && dataUrl.substring(0, comma).contains(";base64", ignoreCase = true)) {
                     "unsupported inline image"
                 }
+                // Refuse before decoding: base64 inflates by a third,
+                // so an over-long payload cannot fit the cap and
+                // decoding it first could exhaust memory on its own.
+                if (dataUrl.length - comma - 1 > MAX_IMAGE_BYTES / 3 * 4 + 4) {
+                    toastRes(R.string.image_too_large, long = true)
+                    return@thread
+                }
                 val mime = FileNames.mimeOfDataUrl(dataUrl).takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
                 val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
                 val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+                if (bytes.size > MAX_IMAGE_BYTES) {
+                    toastRes(R.string.image_too_large, long = true)
+                    return@thread
+                }
                 val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
                 try {
                     FileOutputStream(file).use { it.write(bytes) }
-                } catch (e: Exception) {
-                    file.delete()
-                    throw e
+                } catch (t: Throwable) {
+                    runCatching { file.delete() }
+                    throw t
                 }
-                activity.runOnUiThread { shareFile(file, mime) }
-            } catch (e: Exception) {
-                Log.e(TAG, "inline image share failed", e)
-                toast(activity.getString(R.string.image_failed_detail, e.message), long = true)
+                postToUi { shareFile(file, mime) }
+            } catch (t: Throwable) {
+                Log.e(TAG, "inline image share failed", t)
+                toastRes(R.string.image_failed_detail, t.message, long = true)
             }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "inline image share could not start", t)
+            toastRes(R.string.image_failed_detail, t.message, long = true)
+            return
         }
+        worker
     }
 
     /**
@@ -191,10 +229,14 @@ internal class ImageActions(private val activity: MainActivity) {
     private fun shareBlobImage(blobUrl: String) {
         val webView = activity.webViewOrNull
         if (webView == null) {
-            toast(activity.getString(R.string.image_failed_page_not_ready), long = true)
+            toastRes(R.string.image_failed_page_not_ready, long = true)
             return
         }
-        webView.evaluateJavascript(blobShareScript(blobUrl), null)
+        runCatching { webView.evaluateJavascript(blobShareScript(blobUrl), null) }
+            .onFailure {
+                Log.e(TAG, "blob image share failed to ask the page", it)
+                toastRes(R.string.image_failed_page_not_ready, long = true)
+            }
     }
 
     private fun blobShareScript(blobUrl: String): String {
@@ -235,10 +277,11 @@ internal class ImageActions(private val activity: MainActivity) {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            activity.startActivity(Intent.createChooser(send, activity.getString(R.string.share_title)))
-        } catch (e: Exception) {
-            Log.e(TAG, "shareFile failed", e)
-            toast(activity.getString(R.string.share_failed_detail, e.message), long = true)
+            val title = runCatching { activity.getString(R.string.share_title) }.getOrNull()
+            activity.startActivity(Intent.createChooser(send, title))
+        } catch (t: Throwable) {
+            Log.e(TAG, "shareFile failed", t)
+            toastRes(R.string.share_failed_detail, t.message, long = true)
         }
     }
 
@@ -266,7 +309,7 @@ internal class ImageActions(private val activity: MainActivity) {
                 val disposition = "attachment; filename=\"${SiteConfig.IMAGE_FILE_PREFIX}${System.currentTimeMillis()}\""
                 activity.downloads.downloadBlobUrl(webView, trimmed, disposition, null, announceStart = false)
             } else {
-                toast(activity.getString(R.string.image_failed_page_not_ready), long = true)
+                toastRes(R.string.image_failed_page_not_ready, long = true)
             }
             return
         }
@@ -287,20 +330,26 @@ internal class ImageActions(private val activity: MainActivity) {
                 val opened = folder.open(fileName, mime)
                 target = opened
                 val total = connection.inputStream.use { input ->
-                    opened.stream.use { input.copyTo(it) }
+                    opened.stream.use { copyCapped(input, it) }
+                }
+                if (total < 0) {
+                    runCatching { folder.discard(opened) }
+                    target = null
+                    toastRes(R.string.image_too_large, long = true)
+                    return@fetchImage
                 }
                 if (expected != null && total != expected) {
                     Log.e(TAG, "Image truncated: $total of $expected bytes ($fileName)")
-                    folder.discard(opened)
+                    runCatching { folder.discard(opened) }
                     target = null
-                    toast(activity.getString(R.string.download_incomplete), long = true)
+                    toastRes(R.string.download_incomplete, long = true)
                     return@fetchImage
                 }
-                folder.scanLegacy(opened.legacyFile, mime)
-                toast(activity.getString(R.string.download_saved, opened.displayName), long = true)
-            } catch (e: Exception) {
-                target?.let(folder::discard)
-                throw e
+                runCatching { folder.scanLegacy(opened.legacyFile, mime) }
+                toastRes(R.string.download_saved, opened.displayName, long = true)
+            } catch (t: Throwable) {
+                target?.let { runCatching { folder.discard(it) } }
+                throw t
             }
         }
     }
@@ -319,18 +368,21 @@ internal class ImageActions(private val activity: MainActivity) {
         onImage: (connection: HttpURLConnection, mime: String) -> Unit,
     ) {
         // Both are read on the UI thread, where WebView and CookieManager are safe to use.
-        val cookies = CookieManager.getInstance().getCookie(url)
-        val userAgent = activity.webViewOrNull?.settings?.userAgentString
-            ?.takeIf { it.isNotEmpty() }
-            ?: SiteConfig.USER_AGENT
+        // A cookie or user-agent read that cannot answer falls back
+        // to fetching without it instead of killing the share/save.
+        val cookies = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        val userAgent = runCatching {
+            activity.webViewOrNull?.settings?.userAgentString
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: SiteConfig.USER_AGENT
 
-        thread(name = threadName) {
+        val worker = try {
+            thread(name = threadName) {
             var connection: HttpURLConnection? = null
             try {
                 connection = openConnection(url, cookies, userAgent)
                 val code = connection.responseCode
                 if (code !in 200..399) {
-                    toast(activity.getString(R.string.image_failed_http, code), long = true)
+                    toastRes(R.string.image_failed_http, code, long = true)
                     return@thread
                 }
                 val declared = connection.contentType
@@ -338,18 +390,46 @@ internal class ImageActions(private val activity: MainActivity) {
                 // A web page in place of an image is an expired link or a login redirect.
                 if (declared != null && declared.startsWith("text/html")) {
                     Log.e(TAG, "Image request got an HTML interstitial: $url")
-                    toast(activity.getString(R.string.image_failed_webpage), long = true)
+                    toastRes(R.string.image_failed_webpage, long = true)
                     return@thread
                 }
                 val mime = declared?.takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
                 onImage(connection, mime)
-            } catch (e: Exception) {
-                Log.e(TAG, "image request failed", e)
-                toast(activity.getString(R.string.image_failed_detail, e.message), long = true)
+            } catch (t: Throwable) {
+                Log.e(TAG, "image request failed", t)
+                toastRes(R.string.image_failed_detail, t.message, long = true)
             } finally {
-                connection?.disconnect()
+                runCatching { connection?.disconnect() }
             }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "image request could not start", t)
+            toastRes(R.string.image_failed_detail, t.message, long = true)
+            return
         }
+        worker
+    }
+
+    /**
+     * Copies at most [MAX_IMAGE_BYTES]; returns the byte count, or
+     * -1 as soon as the stream passes the cap, so a mislabelled or
+     * endless image cannot fill the cache or the Download folder.
+     */
+    private fun copyCapped(input: InputStream, output: OutputStream): Long {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return total
+            total += read
+            if (total > MAX_IMAGE_BYTES) return -1
+            output.write(buffer, 0, read)
+        }
+    }
+
+    /** Posts to the UI thread; a window already gone drops the step. */
+    private fun postToUi(block: () -> Unit) {
+        runCatching { activity.runOnUiThread { runCatching(block) } }
     }
 
     private fun openConnection(url: String, cookies: String?, userAgent: String): HttpURLConnection {
@@ -373,13 +453,17 @@ internal class ImageActions(private val activity: MainActivity) {
 
     /** Shows a toast from any thread; the word must not crash the work. */
     private fun toast(message: String, long: Boolean = false) {
-        activity.runOnUiThread {
-            runCatching {
-                Toast.makeText(
-                    activity, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                ).show()
-            }
+        postToUi {
+            Toast.makeText(
+                activity, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+            ).show()
         }
+    }
+
+    /** Reads the wording inside the guard, so it cannot crash the work either. */
+    private fun toastRes(resId: Int, vararg args: Any?, long: Boolean = false) {
+        val message = runCatching { activity.getString(resId, *args) }.getOrNull() ?: return
+        toast(message, long)
     }
 
     private companion object {
@@ -387,6 +471,9 @@ internal class ImageActions(private val activity: MainActivity) {
 
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 60_000
+
+        /** Ceiling for one shared/saved image; past it the partial is dropped. */
+        const val MAX_IMAGE_BYTES = 64L * 1024 * 1024
 
         /** Used when the server names no image type, as in the Java original. */
         const val DEFAULT_MIME = "image/png"
