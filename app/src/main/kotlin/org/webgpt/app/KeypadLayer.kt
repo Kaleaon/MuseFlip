@@ -75,7 +75,7 @@ internal class KeypadLayer(
         val code = event.keyCode
         // Full screen (video): the page is hidden behind the
         // custom view, so no key may drive it. Back, the right
-        // softkey, Escape, Ctrl+W and Ctrl+F4 leave full screen; the volume
+        // softkey, Escape, Ctrl+W, Ctrl+F4 and F11 leave full screen; the volume
         // keys stay volume keys even while the video is paused;
         // every other borrowed key is swallowed until Back. Plain
         // W is only borrowed with Ctrl, so it is handed back here
@@ -93,6 +93,8 @@ internal class KeypadLayer(
                     code == KeyEvent.KEYCODE_SOFT_RIGHT ||
                     code == KeyEvent.KEYCODE_ESCAPE ||
                     code == KeyEvent.KEYCODE_W ||
+                    (code == KeyEvent.KEYCODE_F11 && !event.isCtrlPressed &&
+                        !event.isAltPressed && !event.isMetaPressed) ||
                     (code == KeyEvent.KEYCODE_F4 && event.isCtrlPressed &&
                         !event.isAltPressed && !event.isMetaPressed))
             ) {
@@ -311,7 +313,10 @@ internal class KeypadLayer(
             // Ctrl+R, and F6 jumps to the message box — the one
             // pane that matters here, where a browser would cycle
             // its panes. F10 is the standard menu key, so it opens
-            // the left-softkey menu for keyboards with no softkeys.
+            // the left-softkey menu for keyboards with no softkeys,
+            // and F11 is the standard full-screen key: it hides or
+            // shows the phone bars like the Page view menu row, and
+            // leaves a full-screen video (handled above).
             KeyEvent.KEYCODE_F1 -> {
                 if (event.repeatCount == 0) showHelp()
             }
@@ -332,6 +337,9 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_F10 -> {
                 if (event.repeatCount == 0) showMenu()
+            }
+            KeyEvent.KEYCODE_F11 -> {
+                if (event.repeatCount == 0) toggleImmersiveBars()
             }
             // Browser Ctrl shortcuts, same reasoning: find, find
             // next, address, reload, new chat. Ctrl+K and Ctrl+E are
@@ -1162,6 +1170,17 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_screen_on
             }) to { toggleKeepScreenOn() },
+            // Hide/show the phone bars, naming the state a press
+            // switches to like the rows above: the status and
+            // navigation bars are a real slice of this small screen,
+            // and a long reply reads better without them. Session
+            // only (see MainActivity.toggleImmersiveBars) — the bars
+            // always come back on a fresh launch.
+            (if (activity.isImmersiveBarsHidden) {
+                R.string.keypad_menu_bars_show
+            } else {
+                R.string.keypad_menu_bars_hide
+            }) to { toggleImmersiveBars() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -1245,6 +1264,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_images_on,
                 R.string.keypad_menu_screen_on,
                 R.string.keypad_menu_screen_off,
+                R.string.keypad_menu_bars_hide,
+                R.string.keypad_menu_bars_show,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -1336,6 +1357,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_screen_off)
             R.string.keypad_menu_screen_off ->
                 listOf(R.string.keypad_menu_screen_on)
+            R.string.keypad_menu_bars_hide ->
+                listOf(R.string.keypad_menu_bars_show)
+            R.string.keypad_menu_bars_show ->
+                listOf(R.string.keypad_menu_bars_hide)
             else -> emptyList()
         }
 
@@ -1967,6 +1992,25 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_screen_on
                 else R.string.keypad_screen_off
+            )
+        )
+    }
+
+    /**
+     * Menu Hide phone bars / Show phone bars (F11 on a keyboard):
+     * flips the window bars at once, no reload, so a draft or a
+     * sign-in survives either way, and safe during a popup for the
+     * same reason Keep screen on is. The toast names the way back
+     * when hiding, since a screen with no bars and no named exit
+     * would read as the phone breaking; a fresh launch always
+     * shows the bars again.
+     */
+    private fun toggleImmersiveBars() {
+        val hidden = activity.toggleImmersiveBars()
+        toast(
+            activity.getString(
+                if (hidden) R.string.keypad_bars_hidden
+                else R.string.keypad_bars_shown
             )
         )
     }
@@ -2781,6 +2825,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
             KeyEvent.KEYCODE_F10,
+            KeyEvent.KEYCODE_F11,
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
@@ -2824,6 +2869,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
             KeyEvent.KEYCODE_F10,
+            KeyEvent.KEYCODE_F11,
         )
 
         /** Keys borrowed only with Ctrl held (see handle). */

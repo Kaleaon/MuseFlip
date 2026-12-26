@@ -136,6 +136,53 @@ class MainActivity : Activity() {
     internal val isFullscreenShowing: Boolean
         get() = fullscreenView != null
 
+    // Phone bars hidden on purpose (menu Page view row, F11): on a
+    // 480x800 screen the status and navigation bars are a real slice
+    // of a long reply. Session-only, never remembered — a fresh
+    // launch always shows the bars, so nobody opens the app into a
+    // screen with no clock and no way named to get them back.
+    private var immersiveBarsHidden = false
+
+    internal val isImmersiveBarsHidden: Boolean
+        get() = immersiveBarsHidden
+
+    /** Flips the phone bars; returns true when they are now hidden. */
+    internal fun toggleImmersiveBars(): Boolean {
+        immersiveBarsHidden = !immersiveBarsHidden
+        applyImmersiveBars()
+        return immersiveBarsHidden
+    }
+
+    /**
+     * Puts the bars in the state [immersiveBarsHidden] names. Page
+     * full screen owns the bars while it is up, so this stands down
+     * then: the visibility saved on the way into full screen already
+     * carries the hidden flags, and leaving restores them. Called
+     * again when the window regains focus, since a dialog or a
+     * permission ask can hand the bars back behind our back.
+     */
+    @Suppress("DEPRECATION")
+    internal fun applyImmersiveBars() {
+        if (fullscreenView != null) return
+        try {
+            val decor = window.decorView
+            val flags = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            decor.systemUiVisibility = if (immersiveBarsHidden) {
+                decor.systemUiVisibility or flags
+            } else {
+                decor.systemUiVisibility and flags.inv()
+            }
+            if (!immersiveBarsHidden) applySystemBarColors()
+        } catch (t: Throwable) {
+            Log.e(TAG, "applyImmersiveBars failed", t)
+        }
+    }
+
     @Suppress("DEPRECATION")
     internal fun showFullscreen(
         owner: WebView,
@@ -793,6 +840,9 @@ class MainActivity : Activity() {
         } else {
             // Give the WebView time to repaint before the snapshot goes away.
             resumeSnapshot?.scheduleFadeOut(ResumeSnapshot.FADE_OUT_DELAY_MS)
+            // A dialog or permission ask may have handed the phone
+            // bars back; put them where the menu row left them.
+            applyImmersiveBars()
         }
     }
 
