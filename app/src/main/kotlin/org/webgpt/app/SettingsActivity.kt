@@ -217,7 +217,11 @@ class SettingsActivity : Activity() {
         findViewById<MaterialSwitch>(id).apply {
             isChecked = appPrefs.prefBoolean(key, false)
             setOnCheckedChangeListener { _, checked ->
-                appPrefs.edit().putBoolean(key, checked).apply()
+                // A save that throws keeps the switch's choice for
+                // this session (prefPutBoolean) instead of closing
+                // Settings on the press; it may not be remembered
+                // next time, and flipping it again retries.
+                appPrefs.prefPutBoolean(key, checked)
                 Log.i(TAG, "$label -> $checked")
             }
         }

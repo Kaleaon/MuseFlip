@@ -202,14 +202,81 @@ private object MemoryPrefs : SharedPreferences {
  * right type over the bad value. Reads stay side-effect free, so
  * nothing here deletes or rewrites the stored value.
  */
-internal fun SharedPreferences.prefBoolean(key: String, default: Boolean): Boolean =
-    try { getBoolean(key, default) } catch (t: Throwable) { default }
+internal fun SharedPreferences.prefBoolean(key: String, default: Boolean): Boolean {
+    SessionOverrides.get(key)?.let { return it as? Boolean ?: default }
+    return try { getBoolean(key, default) } catch (t: Throwable) { default }
+}
 
-internal fun SharedPreferences.prefInt(key: String, default: Int): Int =
-    try { getInt(key, default) } catch (t: Throwable) { default }
+internal fun SharedPreferences.prefInt(key: String, default: Int): Int {
+    SessionOverrides.get(key)?.let { return it as? Int ?: default }
+    return try { getInt(key, default) } catch (t: Throwable) { default }
+}
 
-internal fun SharedPreferences.prefString(key: String, default: String?): String? =
-    try { getString(key, default) } catch (t: Throwable) { default }
+internal fun SharedPreferences.prefString(key: String, default: String?): String? {
+    SessionOverrides.get(key)?.let { return it as? String ?: default }
+    return try { getString(key, default) } catch (t: Throwable) { default }
+}
+
+/**
+ * Choices whose save failed, kept for this session only.
+ *
+ * The reads above fail soft, but the writes behind them did not: a
+ * store that throws on edit/put/apply (a dying prefs service, a
+ * half-migrated file) would close the app on the very menu pick or
+ * Settings switch meant to change that choice. Worse, catching the
+ * throw alone would leave the session disagreeing with itself: the
+ * pick is applied at once (text size, desktop form, images,
+ * screen-on), yet the next read would hand back the old value, so
+ * the menu row would flip back and the next toggle would undo
+ * nothing. So a failed save is remembered here and the fail-soft
+ * reads answer with it until the process ends; a later save that
+ * lands clears it. Only remembering across restarts is lost, and
+ * picking the choice again retries the save. Keys are the app's
+ * single prefs file's keys, so no file qualifier is needed.
+ */
+private object SessionOverrides {
+    private val values = HashMap<String, Any>()
+
+    @Synchronized
+    fun get(key: String): Any? = values[key]
+
+    @Synchronized
+    fun put(key: String, value: Any) {
+        values[key] = value
+    }
+
+    @Synchronized
+    fun clear(key: String) {
+        values.remove(key)
+    }
+}
+
+/**
+ * Saves one choice without throwing. Returns true when the store
+ * took it; on failure the choice is kept for this session (see
+ * [SessionOverrides]) and false says it may not survive a restart.
+ * Callers still apply the pick at once either way.
+ */
+internal fun SharedPreferences.prefPutBoolean(key: String, value: Boolean): Boolean =
+    prefPut(key, value) { edit().putBoolean(key, value).apply() }
+
+internal fun SharedPreferences.prefPutInt(key: String, value: Int): Boolean =
+    prefPut(key, value) { edit().putInt(key, value).apply() }
+
+internal fun SharedPreferences.prefPutString(key: String, value: String): Boolean =
+    prefPut(key, value) { edit().putString(key, value).apply() }
+
+private fun SharedPreferences.prefPut(key: String, value: Any, write: () -> Unit): Boolean {
+    return try {
+        write()
+        SessionOverrides.clear(key)
+        true
+    } catch (t: Throwable) {
+        Log.e(SiteConfig.LOG_TAG, "Preference $key could not be saved; keeping it for this session", t)
+        SessionOverrides.put(key, value)
+        false
+    }
+}
 
 /**
  * Persisted page text size (WebSettings.textZoom percent), stepped from
@@ -241,13 +308,13 @@ internal object TextSize {
         val next = if (larger) index + 1 else index - 1
         if (next !in STEPS.indices) return null
         val percent = STEPS[next]
-        context.appPrefs.edit().putInt(PREF_KEY, percent).apply()
+        context.appPrefs.prefPutInt(PREF_KEY, percent)
         return percent
     }
 
     /** Back to the page's own size in one press, however far it was stepped. */
     fun reset(context: Context): Int {
-        context.appPrefs.edit().putInt(PREF_KEY, DEFAULT).apply()
+        context.appPrefs.prefPutInt(PREF_KEY, DEFAULT)
         return DEFAULT
     }
 }
@@ -275,7 +342,7 @@ internal object SiteMode {
     /** Flips and saves the choice; returns the new state. */
     fun toggle(context: Context): Boolean {
         val desktop = !isDesktop(context)
-        context.appPrefs.edit().putBoolean(PREF_KEY, desktop).apply()
+        context.appPrefs.prefPutBoolean(PREF_KEY, desktop)
         return desktop
     }
 }
@@ -300,7 +367,7 @@ internal object PageImages {
     /** Flips and saves the choice; returns the new state. */
     fun toggle(context: Context): Boolean {
         val enabled = !isEnabled(context)
-        context.appPrefs.edit().putBoolean(PREF_KEY, enabled).apply()
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
         return enabled
     }
 }
@@ -325,7 +392,7 @@ internal object KeepScreenOn {
     /** Flips and saves the choice; returns the new state. */
     fun toggle(context: Context): Boolean {
         val enabled = !isEnabled(context)
-        context.appPrefs.edit().putBoolean(PREF_KEY, enabled).apply()
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
         return enabled
     }
 }
@@ -392,10 +459,22 @@ internal object SavedPages {
     }
 
     private fun store(context: Context, pages: List<Page>) {
-        val array = JSONArray()
-        pages.forEach { page ->
-            array.put(JSONObject().put("title", page.title).put("url", page.url))
+        // Building the JSON is part of the save: if it cannot be
+        // built, the list on disk stays as it was instead of the
+        // menu pick that saved/renamed/removed a page closing the
+        // app. A store write that throws keeps the new list for
+        // this session via prefPutString, so Saved pages still
+        // agrees with the pick until MuseFlip closes.
+        val raw = try {
+            val array = JSONArray()
+            pages.forEach { page ->
+                array.put(JSONObject().put("title", page.title).put("url", page.url))
+            }
+            array.toString()
+        } catch (t: Throwable) {
+            Log.e(SiteConfig.LOG_TAG, "Saved pages could not be written", t)
+            return
         }
-        context.appPrefs.edit().putString(PREF_KEY, array.toString()).apply()
+        context.appPrefs.prefPutString(PREF_KEY, raw)
     }
 }

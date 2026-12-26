@@ -9,6 +9,7 @@ import org.webgpt.app.R
 import org.webgpt.app.SiteConfig
 import org.webgpt.app.appPrefs
 import org.webgpt.app.prefBoolean
+import org.webgpt.app.prefPutBoolean
 import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.scrollableDialogMessage
 
@@ -57,14 +58,16 @@ object WelcomeDialog {
                 .setCancelable(false)
                 .setPositiveButton(R.string.understood) { dialog, _ ->
                     // Marking it shown must not trap the user in a
-                    // non-cancelable dialog: a failed write only means
-                    // the welcome appears once more next launch.
+                    // non-cancelable dialog: prefPutBoolean keeps
+                    // the mark for this session when the save
+                    // fails, so the welcome does not reappear until
+                    // a later launch retries it.
+                    activity.appPrefs.prefPutBoolean(PREF_KEY, true)
                     try {
-                        activity.appPrefs.edit().putBoolean(PREF_KEY, true).apply()
+                        dialog.dismiss()
                     } catch (t: Throwable) {
-                        Log.w(SiteConfig.LOG_TAG, "welcome_shown write failed", t)
+                        Log.w(SiteConfig.LOG_TAG, "welcome dialog could not dismiss", t)
                     }
-                    dialog.dismiss()
                 }
                 .show()
                 // 1 is Understood, matching its label, so finishing
