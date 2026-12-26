@@ -267,7 +267,8 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) openSettings()
             }
             // Function keys on a Bluetooth keyboard, browser meanings:
-            // F1 opens this keypad help, F3 steps the find highlights (Shift+F3 back; repeats
+            // F1 opens this keypad help, F2 edits the last message (the
+            // standard edit key, the menu row with its guards), F3 steps the find highlights (Shift+F3 back; repeats
             // count, so holding it cycles matches) and opens Find
             // when no highlights are up on the visible page, F4
             // opens Go to address like Ctrl+L (Ctrl+F4 closes the
@@ -275,9 +276,13 @@ internal class KeypadLayer(
             // like Ctrl+W), F5 reloads the visible page like
             // Ctrl+R, and F6 jumps to the message box — the one
             // pane that matters here, where a browser would cycle
-            // its panes.
+            // its panes. F10 is the standard menu key, so it opens
+            // the left-softkey menu for keyboards with no softkeys.
             KeyEvent.KEYCODE_F1 -> {
                 if (event.repeatCount == 0) showHelp()
+            }
+            KeyEvent.KEYCODE_F2 -> {
+                if (event.repeatCount == 0) editLastMessage()
             }
             KeyEvent.KEYCODE_F3 -> stepFind(event)
             KeyEvent.KEYCODE_F4 -> {
@@ -290,6 +295,9 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_F6 -> {
                 if (event.repeatCount == 0) focusComposer()
+            }
+            KeyEvent.KEYCODE_F10 -> {
+                if (event.repeatCount == 0) showMenu()
             }
             // Browser Ctrl shortcuts, same reasoning: find, find
             // next, address, reload, new chat. Ctrl+K and Ctrl+E are
@@ -2722,10 +2730,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_CAMERA,
             KeyEvent.KEYCODE_SETTINGS,
             KeyEvent.KEYCODE_F1,
+            KeyEvent.KEYCODE_F2,
             KeyEvent.KEYCODE_F3,
             KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
+            KeyEvent.KEYCODE_F10,
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
@@ -2761,10 +2771,12 @@ internal class KeypadLayer(
         /** Function keys borrowed bare or with Ctrl/Shift, never Alt/Meta. */
         val FUNCTION_KEYS = setOf(
             KeyEvent.KEYCODE_F1,
+            KeyEvent.KEYCODE_F2,
             KeyEvent.KEYCODE_F3,
             KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
+            KeyEvent.KEYCODE_F10,
         )
 
         /** Keys borrowed only with Ctrl held (see handle). */
