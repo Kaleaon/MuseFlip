@@ -277,7 +277,15 @@ class MainActivity : Activity() {
 
         val restored = savedInstanceState != null && restoreWebViewState(savedInstanceState)
         if (!restored) {
-            webView.loadSiteUrl(SiteConfig.HOME_URL)
+            // A muse.ai link tapped in another app opens that page
+            // instead of the home page. Skipped when restored, like
+            // the share below: the launch intent is stale then, and
+            // re-opening it would throw away the restored chat.
+            val link = museLinkFrom(intent)
+            if (link == null && isRefusedLink(intent)) {
+                longToast(R.string.deep_link_refused)
+            }
+            webView.loadSiteUrl(link ?: SiteConfig.HOME_URL)
             // Handled after the initial load starts, so shared text does not trigger a second
             // navigation. Skipped when restored: the launch intent is stale, and re-processing it
             // after a rotation or process restart would re-copy an old share to the clipboard.
@@ -326,6 +334,10 @@ class MainActivity : Activity() {
     private fun relayForeignTaskShare(): Boolean {
         val boot = intent ?: return false
         if (boot.getBooleanExtra(ShareRelayActivity.EXTRA_RELAUNCHED, false) ||
+            // A Muse link is not a share: relaying it would hand the
+            // share handler an intent it cannot use and lose the page
+            // the link named.
+            boot.action == Intent.ACTION_VIEW ||
             isTaskRoot ||
             boot.streamUri() != null
         ) {
@@ -480,7 +492,77 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A Muse link tapped while MuseFlip is already open goes to
+        // that page. Before the UI exists the intent just stands:
+        // onCreate reads it when it builds the page. A link that is
+        // not a Muse address is refused out loud and the page on
+        // screen stays put, instead of a foreign page loading in
+        // the signed-in WebView.
+        if (intent.action == Intent.ACTION_VIEW) {
+            val link = museLinkFrom(intent)
+            when {
+                link != null && webViewOrNull != null -> openMuseLink(link)
+                link == null -> longToast(R.string.deep_link_refused)
+            }
+            return
+        }
         share.handleShareIntent(intent)
+    }
+
+    /**
+     * The Muse page a VIEW intent names, or null when it names
+     * anything else. The manifest filter already asks Android for
+     * https muse.ai links only, but this activity is exported, so
+     * any app can still send an explicit VIEW naming another
+     * address: scheme, host, port and user-info are all re-checked
+     * here, and only the site's own hosts load. A look-alike host,
+     * a plain-http spelling, a non-standard port or credentials
+     * dressed into the address all read as not-a-Muse-link.
+     */
+    private fun museLinkFrom(source: Intent?): String? {
+        if (source?.action != Intent.ACTION_VIEW) return null
+        return try {
+            val uri = source.data ?: return null
+            val url = uri.toString()
+            when {
+                url.length > MAX_DEEP_LINK_CHARS -> null
+                !"https".equals(uri.scheme, ignoreCase = true) -> null
+                uri.userInfo != null -> null
+                uri.port != -1 && uri.port != 443 -> null
+                !NavigationPolicy.isSiteHost(uri.host) -> null
+                else -> url
+            }
+        } catch (t: Throwable) {
+            // A malformed authority throws out of the Uri getters;
+            // that is a refused link, not a crash on launch.
+            null
+        }
+    }
+
+    /** True for a VIEW intent [museLinkFrom] turned away. */
+    private fun isRefusedLink(source: Intent?): Boolean =
+        source?.action == Intent.ACTION_VIEW && museLinkFrom(source) == null
+
+    /**
+     * Opens [url] in the main page. The link tap is the newest
+     * instruction, so a full-screen video or a sign-in/share popup
+     * left open from before closes first instead of the linked
+     * page loading hidden behind it; sign-in can be started again
+     * from the page the link opened.
+     */
+    private fun openMuseLink(url: String) {
+        try {
+            hideFullscreen()
+            var closed = 0
+            while (closed < MAX_POPUPS_TO_CLOSE && popups.closeTop()) closed++
+            webView.loadSiteUrl(url)
+            runCatching { webView.requestFocus() }
+        } catch (t: Throwable) {
+            // The WebView may be mid-teardown when the link lands;
+            // say the link did not open instead of closing over it.
+            runCatching { Log.e(TAG, "deep link failed to open", t) }
+            longToast(R.string.deep_link_refused)
+        }
     }
 
     override fun onStop() {
@@ -793,6 +875,12 @@ class MainActivity : Activity() {
     private companion object {
         const val TAG = SiteConfig.LOG_TAG
         const val SPLASH_FADE_MS = 300L
+
+        /** Longest Muse link accepted from another app; real ones are far shorter. */
+        const val MAX_DEEP_LINK_CHARS = 8192
+
+        /** Bound on popups a deep link closes, so a stuck one cannot spin. */
+        const val MAX_POPUPS_TO_CLOSE = 16
 
         // Neutral surface colors matching the site's light/dark themes.
         const val FULLSCREEN_BACKGROUND = 0xFF000000.toInt()

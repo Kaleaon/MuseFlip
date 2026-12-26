@@ -128,6 +128,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- A muse.ai link tapped in another app can open here, in
+                 the signed-in page, instead of only in a browser that
+                 is not signed in. https and the site host (plus its
+                 subdomains) only; MainActivity re-checks both before
+                 loading, so an explicit intent naming some other
+                 address is refused there rather than trusted from
+                 this filter. No autoVerify: MuseFlip cannot prove
+                 ownership of muse.ai, so Android asks which app to
+                 use instead of taking every Muse link by itself. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="muse.ai" />
+                <data android:scheme="https" android:host="*.muse.ai" />
+            </intent-filter>
         </activity>
 
         <!--
