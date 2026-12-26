@@ -1316,7 +1316,7 @@ internal class KeypadLayer(
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.keypad_menu_history)
             .setItems(items) { _, which -> pick(which) }
-            .show()
+            .showOrNull() ?: run { dialogFailed(); return }
         dialog.pickListRowByKey(items.size) { which -> pick(which) }
         dialog.focusListItem(current)
     }
@@ -1380,9 +1380,9 @@ internal class KeypadLayer(
             .setView(input)
             .setPositiveButton(R.string.keypad_find_search) { _, _ -> submitFind {} }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
-            .cancelOnRightSoftkey()
-        input.onEnterSubmit { submitFind { dialog.dismiss() } }
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
+        input.onEnterSubmit { submitFind { runCatching { dialog.dismiss() } } }
         // Typing is the point: focus the field, not the button, and bind
         // the IME to it the same way the composer path does.
         input.requestFocus()
@@ -1726,8 +1726,8 @@ internal class KeypadLayer(
                 toast(activity.getString(R.string.keypad_cache_cleared))
             }
             .setNegativeButton(R.string.keypad_cache_keep, null)
-            .show()
-            .cancelOnRightSoftkey()
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1771,8 +1771,8 @@ internal class KeypadLayer(
                 toast(activity.getString(R.string.keypad_history_cleared))
             }
             .setNegativeButton(R.string.keypad_history_keep, null)
-            .show()
-            .cancelOnRightSoftkey()
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1846,8 +1846,8 @@ internal class KeypadLayer(
                 }
             }
             .setNegativeButton(R.string.keypad_sign_out_keep, null)
-            .show()
-            .cancelOnRightSoftkey()
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.let { button ->
             button.post { button.requestFocus() }
         }
@@ -1924,13 +1924,13 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_address_ok, null)
-            .show()
+            .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
-            .buttonsByNumber(
+            ?.buttonsByNumber(
                 DialogInterface.BUTTON_POSITIVE,
                 DialogInterface.BUTTON_NEGATIVE,
-            )
+            ) ?: run { dialogFailed(); return }
         body.post { body.requestFocus() }
     }
 
@@ -2036,14 +2036,14 @@ internal class KeypadLayer(
             .setView(input)
             .setPositiveButton(R.string.keypad_go_confirm, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
-            .cancelOnRightSoftkey()
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
         // The button must not auto-dismiss on a bad address (see the
         // KDoc above), so its click goes through submit like Enter.
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
-            submit { dialog.dismiss() }
+            submit { runCatching { dialog.dismiss() } }
         }
-        input.onEnterSubmit { submit { dialog.dismiss() } }
+        input.onEnterSubmit { submit { runCatching { dialog.dismiss() } } }
         // Typing is the point: focus the field, not the button, and bind
         // the IME to it the same way the composer path does.
         input.requestFocus()
@@ -2253,15 +2253,15 @@ internal class KeypadLayer(
                     )
                 )
             }
-            .show()
+            .showOrNull()
             // 1 shares, 2 opens in the browser and 3 copies,
             // matching the numbers in the button labels; right
             // softkey still cancels, doing none of them.
-            .buttonsByNumber(
+            ?.buttonsByNumber(
                 DialogInterface.BUTTON_POSITIVE,
                 DialogInterface.BUTTON_NEUTRAL,
                 DialogInterface.BUTTON_NEGATIVE,
-            )
+            ) ?: run { dialogFailed(); return }
         body.post { body.requestFocus() }
     }
 
@@ -2343,7 +2343,7 @@ internal class KeypadLayer(
         }
         fun pick(which: Int) {
             val webView = activity.webViewOrNull ?: return
-            val target = pages[which].url
+            val target = pages.getOrNull(which)?.url ?: return
             if (webView.url?.trim() == target) {
                 toast(activity.getString(R.string.keypad_saved_here))
             } else {
@@ -2361,7 +2361,7 @@ internal class KeypadLayer(
                 pickSavedPage(remove = true)
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showOrNull() ?: run { dialogFailed(); return }
         // Explicit focus chain: Down past the last row lands on the
         // buttons instead of dying at the list edge, Up from a button
         // returns to the list. Left/Right walks the buttons.
@@ -2392,7 +2392,7 @@ internal class KeypadLayer(
             return
         }
         fun pick(which: Int) {
-            val page = pages[which]
+            val page = pages.getOrNull(which) ?: return
             if (remove) {
                 if (SavedPages.remove(activity, page.url)) {
                     toast(activity.getString(R.string.keypad_saved_removed))
@@ -2417,7 +2417,7 @@ internal class KeypadLayer(
                 showSavedPages()
             }
             .setOnCancelListener { showSavedPages() }
-            .show()
+            .showOrNull() ?: run { dialogFailed(); return }
         dialog.pickListRowByKey(pages.size) { which -> pick(which) }
         // No Down wrap: Down past the last row still reaches Cancel.
         dialog.focusListItem(0, wrapDown = false)
@@ -2465,9 +2465,9 @@ internal class KeypadLayer(
                 showSavedPages()
             }
             .setOnCancelListener { showSavedPages() }
-            .show()
-            .cancelOnRightSoftkey()
-        input.onEnterSubmit { save { dialog.dismiss() } }
+            .showOrNull()?.cancelOnRightSoftkey()
+            ?: run { dialogFailed(); return }
+        input.onEnterSubmit { save { runCatching { dialog.dismiss() } } }
         input.requestFocus()
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
             as? InputMethodManager
@@ -2511,11 +2511,23 @@ internal class KeypadLayer(
             .setTitle(R.string.keypad_help_title)
             .setView(body)
             .setPositiveButton(R.string.dialog_ok_first, null)
-            .show()
+            .showOrNull()
             // 1 closes help from wherever the reading stopped;
             // right softkey still cancels, in the same listener.
-            .buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
+            ?.buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
+            ?: run { dialogFailed(); return }
         body.post { body.requestFocus() }
+    }
+
+    /**
+     * A menu dialog that cannot open (window gone under the press)
+     * says so and leaves the user on the page, like the menu itself
+     * already does, instead of throwing out of the row that asked
+     * for it. Nothing the dialog would have confirmed has happened
+     * yet at that point, so staying put is always the safe answer.
+     */
+    private fun dialogFailed() {
+        toast(activity.getString(R.string.keypad_dialog_failed))
     }
 
     private fun toast(message: String) {
