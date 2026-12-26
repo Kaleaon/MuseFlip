@@ -1,12 +1,15 @@
 (function () {
   try {
     if (window.top !== window) return;
-    var hst = location.hostname || '';
-    if (hst.indexOf('muse.ai') < 0) return;
+    // Exact host, not a substring: a look-alike host that merely
+    // contains the site's name must not be treated as the site.
+    var hst = (location.hostname || '').toLowerCase();
+    if (hst !== 'muse.ai' && !hst.endsWith('.muse.ai')) return;
     if (window._webgptReadyWatch) return;
     window._webgptReadyWatch = true;
     var sent = false,
-      started = Date.now();
+      started = Date.now(),
+      boxSince = 0;
     function fire() {
       if (sent) return;
       sent = true;
@@ -18,15 +21,29 @@
     function vis(el) {
       try {
         var r = el && el.getClientRects();
-        /* rendered AND non-zero size: on mobile the greeting wrapper           itself is NOT display:none (only its inner child carries           hidden sm:block), so it still lays out as an EMPTY flex           box — a zero-height client rect. length>0 alone would           mistake that for a visible greeting. */ return !!(
-          r &&
-          r.length &&
-          r[0].height > 0 &&
-          r[0].width > 0
-        );
+        // Rendered AND non-zero size: a wrapper that lays out as
+        // an empty box is not a visible message box.
+        return !!(r && r.length && r[0].height > 0 && r[0].width > 0);
       } catch (e) {
         return false;
       }
+    }
+    // The message box, in the same generic shapes SiteConfig
+    // looks for; the old site's composer id and greeting markers
+    // do not exist on muse.ai.
+    var BOX_SELS = [
+      'div[contenteditable="true"][role="textbox"]',
+      '[contenteditable="true"][aria-label*="message" i]',
+      '[role="textbox"][aria-label*="message" i]',
+      'textarea[placeholder]',
+      'textarea',
+    ];
+    function findBox() {
+      for (var i = 0; i < BOX_SELS.length; i++) {
+        var el = document.querySelector(BOX_SELS[i]);
+        if (el && vis(el)) return el;
+      }
+      return null;
     }
     function tick() {
       if (sent) return true;
@@ -36,27 +53,25 @@
         return true;
       }
       try {
-        var box =
-          document.getElementById('prompt-textarea') ||
-          document.querySelector('div[contenteditable="true"][role="textbox"]');
-        if (box) {
-          if (vis(document.querySelector('[data-splash-headline-option]'))) {
-            fire();
-            return true;
-          }
-          if (vis(document.querySelector('[data-testid="use-case-prompt-chips"] button'))) {
-            fire();
-            return true;
-          }
-          if (document.querySelector('[data-testid^="conversation-turn"]')) {
-            fire();
-            return true;
-          }
+        if (findBox()) {
+          if (!boxSince) boxSince = now;
           var L = window.__webgptLoad;
-          if (L && now - L.lastMut > 2000 && now - L.lastStart > 1500) {
+          if (L) {
+            // Box on screen and the page has stopped changing:
+            // the chat has really rendered.
+            if (now - L.lastMut > 2000 && now - L.lastStart > 1500) {
+              fire();
+              return true;
+            }
+          } else if (now - boxSince > 1000) {
+            // No load tracker (its script could not load): a box
+            // that stays visible is ready enough, instead of
+            // holding the loading screen to the full timeout.
             fire();
             return true;
           }
+        } else {
+          boxSince = 0;
         }
       } catch (e) {}
       return false;

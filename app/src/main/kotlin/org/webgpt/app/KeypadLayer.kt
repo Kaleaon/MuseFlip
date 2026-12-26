@@ -3100,6 +3100,12 @@ internal class KeypadLayer(
                     mark(cur);
                     return 'range:' + cur.value;
                   }
+                  // A Center press is user intent: if this click
+                  // lands in the message box (edit-message and
+                  // friends), the focus guard must let it focus
+                  // instead of treating it as the page grabbing
+                  // the keyboard by itself.
+                  window.__flipgptKeyFocusUntil = Date.now() + 5000;
                   try { cur.focus({preventScroll: true}); } catch (e) {}
                   cur.click();
                   afterClick(cur);
