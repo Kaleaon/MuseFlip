@@ -131,7 +131,7 @@ internal class KeypadLayer(
         // below likewise stay unborrowed under Alt/Meta.
         val altChord = event.isAltPressed && !event.isCtrlPressed &&
             !event.isMetaPressed && !event.isShiftPressed
-        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S, Ctrl+comma and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -260,6 +260,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_CAMERA -> {
                 if (event.repeatCount == 0) attachFile()
             }
+            // A dedicated Settings key, on phones that have one, opens
+            // Settings like the menu row; Ctrl+comma below is the same
+            // on a Bluetooth keyboard, the standard settings chord.
+            KeyEvent.KEYCODE_SETTINGS -> {
+                if (event.repeatCount == 0) openSettings()
+            }
             // Function keys on a Bluetooth keyboard, browser meanings:
             // F1 opens this keypad help, F3 steps the find highlights (Shift+F3 back; repeats
             // count, so holding it cycles matches) and opens Find
@@ -356,6 +362,11 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_S -> {
                 if (event.repeatCount == 0) toggleSavedPage(removeIfSaved = false)
+            }
+            // Ctrl+comma is the standard settings chord; plain comma
+            // still types (the Ctrl-shortcut guard hands it back).
+            KeyEvent.KEYCODE_COMMA -> {
+                if (event.repeatCount == 0) openSettings()
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -1105,9 +1116,7 @@ internal class KeypadLayer(
             // the deliberate way out (switching accounts, handing the
             // phone over); it asks first (see signOut).
             R.string.keypad_menu_sign_out to { signOut() },
-            R.string.keypad_menu_settings to {
-                activity.startActivity(Intent(activity, SettingsActivity::class.java))
-            },
+            R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
         // Fifty-three rows, plus up to three that only appear while
@@ -2617,6 +2626,22 @@ internal class KeypadLayer(
         webView.loadSiteUrl(SiteConfig.HOME_URL)
     }
 
+    /**
+     * Settings from the menu row, a dedicated Settings key, or
+     * Ctrl+comma. Fail-soft like the menu itself: a start that throws
+     * (window gone under the press) says so and stays on the page
+     * instead of closing the app with the key press.
+     */
+    private fun openSettings() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        try {
+            activity.startActivity(Intent(activity, SettingsActivity::class.java))
+        } catch (t: Throwable) {
+            Log.e(SiteConfig.LOG_TAG, "settings failed to open", t)
+            toast(activity.getString(R.string.keypad_settings_failed))
+        }
+    }
+
     private fun showHelp() {
         // The help text is far taller than a 480x800 screen: give it a
         // D-pad-scrollable body and land focus on the text, not OK, so
@@ -2695,6 +2720,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_ESCAPE,
             KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_SETTINGS,
             KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F3,
             KeyEvent.KEYCODE_F4,
@@ -2716,6 +2742,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_O,
             KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_S,
+            KeyEvent.KEYCODE_COMMA,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
@@ -2758,6 +2785,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_O,
             KeyEvent.KEYCODE_P,
             KeyEvent.KEYCODE_S,
+            KeyEvent.KEYCODE_COMMA,
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
             KeyEvent.KEYCODE_NUMPAD_ADD,
