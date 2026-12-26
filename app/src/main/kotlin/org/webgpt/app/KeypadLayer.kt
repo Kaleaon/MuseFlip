@@ -125,7 +125,7 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Alt+Left/Right/Home/D are the browser history/home/address
+        // Alt+Left/Right/Home/D and Alt+Up/Down are the browser/chat
         // chords on a Bluetooth keyboard. Only plain Alt is borrowed:
         // with Ctrl, Meta or Shift also held the chord belongs to the
         // system, the page or text selection, so hand it back instead
@@ -148,6 +148,8 @@ internal class KeypadLayer(
         if (event.isAltPressed && !altChord &&
             (code == KeyEvent.KEYCODE_DPAD_LEFT ||
                 code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_DPAD_UP ||
+                code == KeyEvent.KEYCODE_DPAD_DOWN ||
                 code == KeyEvent.KEYCODE_MOVE_HOME)
         ) {
             return false
@@ -211,8 +213,24 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> eval("scrollPage(1)")
             KeyEvent.KEYCODE_MEDIA_REWIND -> eval("scrollPage(-1)")
-            KeyEvent.KEYCODE_DPAD_UP -> unlessEditing(event) { eval("scrollPage(-1)") }
-            KeyEvent.KEYCODE_DPAD_DOWN -> unlessEditing(event) { eval("scrollPage(1)") }
+            // Plain Up/Down scroll (caret while typing); Alt+Up/Down
+            // jump to the previous / next message, the chat-app
+            // chord, explicit like Alt+Left so it acts while typing
+            // too, repeat-guarded so holding it cannot skip a run
+            // of messages. Guards and edge toasts are the menu
+            // rows' (see jumpMessage).
+            KeyEvent.KEYCODE_DPAD_UP ->
+                if (altChord) {
+                    if (event.repeatCount == 0) jumpMessage(next = false)
+                } else {
+                    unlessEditing(event) { eval("scrollPage(-1)") }
+                }
+            KeyEvent.KEYCODE_DPAD_DOWN ->
+                if (altChord) {
+                    if (event.repeatCount == 0) jumpMessage(next = true)
+                } else {
+                    unlessEditing(event) { eval("scrollPage(1)") }
+                }
             // Volume keys scroll like D-pad Up/Down while nothing is
             // playing (see the guard in handle); repeats count, so
             // holding one keeps scrolling, and they scroll while
