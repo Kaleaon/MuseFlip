@@ -273,6 +273,13 @@ internal class Downloads(private val activity: MainActivity) {
         startWorker("blob-save") {
             var target: DownloadFolder.Target? = null
             try {
+                // Decoding holds the whole payload twice over; a payload
+                // past the cap is refused before that instead of dying
+                // in the decoder or filling the phone.
+                if (base64.length.toLong() / 4 * 3 > MAX_DOWNLOAD_BYTES) {
+                    toastRes(R.string.download_too_large, long = true)
+                    return@startWorker
+                }
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
                 val opened = folder.open(fileName, knownMime(mime))
                 target = opened
@@ -411,10 +418,42 @@ internal class Downloads(private val activity: MainActivity) {
             // this check the short file would be reported as saved.
             val expected = connection.getHeaderField("Content-Length")
                 ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            // A declared size past the cap is refused before any file
+            // is opened; an undeclared or understated one is caught by
+            // counting below, so an endless stream cannot fill the phone.
+            if (expected != null && expected > MAX_DOWNLOAD_BYTES) {
+                Log.e(TAG, "Download too large: $expected bytes ($displayName)")
+                toastRes(R.string.download_too_large, long = true)
+                return
+            }
             val opened = folder.open(displayName, knownMime(mime))
             target = opened
-            val total = connection.inputStream.use { input ->
-                opened.stream.use { input.copyTo(it) }
+            var total = 0L
+            var tooLarge = false
+            connection.inputStream.use { input ->
+                opened.stream.use { output ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        // A zero-byte read with more promised would spin
+                        // this worker for good; treat it as a stall.
+                        if (read == 0) throw java.io.IOException("download stalled")
+                        total += read
+                        if (total > MAX_DOWNLOAD_BYTES) {
+                            tooLarge = true
+                            break
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            if (tooLarge) {
+                Log.e(TAG, "Download past cap: $total bytes ($displayName)")
+                folder.discard(opened)
+                target = null
+                toastRes(R.string.download_too_large, long = true)
+                return
             }
             if (expected != null && total != expected) {
                 Log.e(TAG, "Download truncated: $total of $expected bytes ($displayName)")
@@ -498,6 +537,10 @@ internal class Downloads(private val activity: MainActivity) {
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 60_000
         const val LOG_URL_CHARS = 100
+
+        /** Same hold limit as a file shared into MuseFlip. */
+        const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
+        const val COPY_BUFFER_BYTES = 64 * 1024
 
         /** ".html" is 5 characters including the dot. */
         const val MAX_EXTENSION_WITH_DOT = 5
