@@ -42,6 +42,16 @@ object UpdateChecker {
     private const val APK_ASSET = "app-release.apk"
     private const val UPDATES_DIR = "updates"
 
+    /** The releases list is a few KB; anything near this is not GitHub answering. */
+    private const val MAX_RELEASES_BYTES = 1_000_000L
+
+    /**
+     * Hard ceiling for an update download, known size or not. The app itself
+     * is a few MB; without a ceiling a wrong or hostile asset URL could fill
+     * the phone before the size check at the end ever ran.
+     */
+    private const val MAX_APK_BYTES = 200L * 1024 * 1024
+
     /** One stable GitHub release, as much of it as the update flow needs. */
     data class ReleaseInfo(
         val version: String,
@@ -64,56 +74,78 @@ object UpdateChecker {
      */
     @JvmStatic
     fun checkForUpdates(currentVersion: String, cb: Callback) {
-        thread(name = "update-check") {
-            val releases = try {
-                JSONArray(downloadText(REPO_API))
-            } catch (e: Exception) {
-                Log.e(TAG, "checkForUpdates failed", e)
-                cb.onResult(null, e.message ?: "network error")
-                return@thread
+        // The answer is delivered exactly once and a callback that throws
+        // (its dialog could not open, say) must not kill the worker or get
+        // a second answer out of an error path.
+        fun deliver(info: ReleaseInfo?, errorMessage: String?) {
+            try {
+                cb.onResult(info, errorMessage)
+            } catch (t: Throwable) {
+                Log.e(TAG, "update check callback failed", t)
             }
-            if (releases.length() == 0) {
-                cb.onResult(null, "No releases found yet")
-                return@thread
-            }
-            val latest = (0 until releases.length())
-                .mapNotNull { releases.optJSONObject(it) }
-                .firstOrNull { !it.optBoolean("prerelease", false) && !it.optBoolean("draft", false) }
-            if (latest == null) {
-                // Only pre-releases exist: report "no update" rather than nudging users onto them.
-                cb.onResult(
-                    ReleaseInfo(currentVersion, "", null, null, 0L, null, false), null
-                )
-                return@thread
-            }
-            val latestVersion = normalizeVersion(latest.optString("tag_name", ""))
-            var apkUrl: String? = null
-            var apkName: String? = null
-            var apkSize = 0L
-            var apkDigest: String? = null
-            val assets = latest.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    if (asset.optString("name", "") != APK_ASSET) continue
-                    apkUrl = asset.optString("browser_download_url", "").ifEmpty { null }
-                    apkName = asset.optString("name", APK_ASSET)
-                    apkSize = asset.optLong("size", 0L)
-                    apkDigest = asset.optString("digest", "").ifEmpty { null }
-                    break
+        }
+        try {
+            thread(name = "update-check") {
+                try {
+                    val releases = JSONArray(downloadText(REPO_API))
+                    if (releases.length() == 0) {
+                        deliver(null, "No releases found yet")
+                        return@thread
+                    }
+                    val latest = (0 until releases.length())
+                        .mapNotNull { releases.optJSONObject(it) }
+                        .firstOrNull {
+                            !it.optBoolean("prerelease", false) &&
+                                !it.optBoolean("draft", false)
+                        }
+                    if (latest == null) {
+                        // Only pre-releases exist: report "no update" rather
+                        // than nudging users onto them.
+                        deliver(
+                            ReleaseInfo(currentVersion, "", null, null, 0L, null, false),
+                            null
+                        )
+                        return@thread
+                    }
+                    val latestVersion = normalizeVersion(latest.optString("tag_name", ""))
+                    var apkUrl: String? = null
+                    var apkName: String? = null
+                    var apkSize = 0L
+                    var apkDigest: String? = null
+                    val assets = latest.optJSONArray("assets")
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(i) ?: continue
+                            if (asset.optString("name", "") != APK_ASSET) continue
+                            apkUrl = asset.optString("browser_download_url", "")
+                                .ifEmpty { null }
+                            apkName = asset.optString("name", APK_ASSET)
+                            apkSize = asset.optLong("size", 0L)
+                            apkDigest = asset.optString("digest", "").ifEmpty { null }
+                            break
+                        }
+                    }
+                    deliver(
+                        ReleaseInfo(
+                            version = latestVersion,
+                            pageUrl = latest.optString("html_url", ""),
+                            apkUrl = apkUrl,
+                            apkName = apkName,
+                            apkSize = apkSize,
+                            apkDigest = apkDigest,
+                            updateAvailable = compareVersions(latestVersion, currentVersion) > 0
+                        ), null
+                    )
+                } catch (t: Throwable) {
+                    Log.e(TAG, "checkForUpdates failed", t)
+                    deliver(null, t.message ?: "network error")
                 }
             }
-            cb.onResult(
-                ReleaseInfo(
-                    version = latestVersion,
-                    pageUrl = latest.optString("html_url", ""),
-                    apkUrl = apkUrl,
-                    apkName = apkName,
-                    apkSize = apkSize,
-                    apkDigest = apkDigest,
-                    updateAvailable = compareVersions(latestVersion, currentVersion) > 0
-                ), null
-            )
+        } catch (t: Throwable) {
+            // The worker could not even start; the caller is still owed an
+            // answer instead of a button that says checking forever.
+            Log.e(TAG, "update check could not start", t)
+            deliver(null, t.message ?: "network error")
         }
     }
 
@@ -130,55 +162,96 @@ object UpdateChecker {
         onStatus: (String) -> Unit,
         onDone: (File?, String?) -> Unit
     ) {
-        thread(name = "update-download") {
+        // Status and the final answer are delivered through guards: a
+        // status line that cannot show must not abort a good download,
+        // and a final callback that throws must not be answered twice
+        // out of the error path below.
+        fun status(message: String) {
             try {
-                val url = info.apkUrl ?: throw IllegalStateException("release has no APK asset")
-                require(url.startsWith("https://")) { "update URL is not HTTPS" }
-                val dir = updatesDir(context)
-                val safeName = (info.apkName ?: APK_ASSET)
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    .ifEmpty { APK_ASSET }
-                val dest = File(dir, safeName)
+                onStatus(message)
+            } catch (t: Throwable) {
+                Log.e(TAG, "update status callback failed", t)
+            }
+        }
+        fun done(file: File?, errorMessage: String?) {
+            try {
+                onDone(file, errorMessage)
+            } catch (t: Throwable) {
+                Log.e(TAG, "update download callback failed", t)
+            }
+        }
+        try {
+            thread(name = "update-download") {
+                var part: File? = null
+                try {
+                    val url = info.apkUrl
+                        ?: throw IllegalStateException("release has no APK asset")
+                    require(url.startsWith("https://")) { "update URL is not HTTPS" }
+                    require(info.apkSize <= MAX_APK_BYTES) {
+                        "update is too large to download"
+                    }
+                    val dir = updatesDir(context)
+                    val safeName = (info.apkName ?: APK_ASSET)
+                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        .ifEmpty { APK_ASSET }
+                    val dest = File(dir, safeName)
 
-                // Reuse a pending download of this exact version if it verifies.
-                if (dest.isFile && dest.length() > 0 &&
-                    (info.apkSize <= 0L || dest.length() == info.apkSize)
-                ) {
+                    // Reuse a pending download of this exact version if it verifies.
+                    if (dest.isFile && dest.length() > 0 &&
+                        (info.apkSize <= 0L || dest.length() == info.apkSize)
+                    ) {
+                        val problem = verifyApk(context, dest, info)
+                        if (problem == null) {
+                            status("Update already downloaded and verified")
+                            done(dest, null)
+                            return@thread
+                        }
+                        Log.w(TAG, "pending update failed verification, re-downloading: $problem")
+                        dest.delete()
+                    }
+
+                    status("Downloading v${info.version}…")
+                    val partFile = File(dir, "$safeName.part")
+                    part = partFile
+                    downloadToFile(
+                        url, partFile,
+                        if (info.apkSize > 0L) info.apkSize else MAX_APK_BYTES
+                    )
+                    if (info.apkSize > 0L && partFile.length() != info.apkSize) {
+                        val got = partFile.length()
+                        throw IllegalStateException(
+                            "download incomplete ($got of ${info.apkSize} bytes)"
+                        )
+                    }
+                    if (dest.exists()) dest.delete()
+                    check(partFile.renameTo(dest)) {
+                        "could not store the downloaded update"
+                    }
+                    part = null
+
+                    status("Verifying download…")
                     val problem = verifyApk(context, dest, info)
-                    if (problem == null) {
-                        onStatus("Update already downloaded and verified")
-                        onDone(dest, null)
+                    if (problem != null) {
+                        dest.delete()
+                        done(null, problem)
                         return@thread
                     }
-                    Log.w(TAG, "pending update failed verification, re-downloading: $problem")
-                    dest.delete()
+                    done(dest, null)
+                } catch (t: Throwable) {
+                    // A failed or oversized download leaves no partial file
+                    // behind to fill the phone or be mistaken for an update.
+                    try {
+                        part?.delete()
+                    } catch (ignored: Throwable) {
+                        Log.w(TAG, "partial update could not be removed", ignored)
+                    }
+                    Log.e(TAG, "downloadAndVerify failed", t)
+                    done(null, t.message ?: "download failed")
                 }
-
-                onStatus("Downloading v${info.version}…")
-                val part = File(dir, "$safeName.part")
-                downloadToFile(url, part)
-                if (info.apkSize > 0L && part.length() != info.apkSize) {
-                    val got = part.length()
-                    part.delete()
-                    throw IllegalStateException(
-                        "download incomplete ($got of ${info.apkSize} bytes)"
-                    )
-                }
-                if (dest.exists()) dest.delete()
-                check(part.renameTo(dest)) { "could not store the downloaded update" }
-
-                onStatus("Verifying download…")
-                val problem = verifyApk(context, dest, info)
-                if (problem != null) {
-                    dest.delete()
-                    onDone(null, problem)
-                    return@thread
-                }
-                onDone(dest, null)
-            } catch (e: Exception) {
-                Log.e(TAG, "downloadAndVerify failed", e)
-                onDone(null, e.message ?: "download failed")
             }
+        } catch (t: Throwable) {
+            Log.e(TAG, "update download could not start", t)
+            done(null, t.message ?: "download failed")
         }
     }
 
@@ -187,7 +260,18 @@ object UpdateChecker {
      * plain-language reason it must not be offered for install.
      */
     @JvmStatic
-    fun verifyApk(context: Context, file: File, info: ReleaseInfo? = null): String? {
+    fun verifyApk(context: Context, file: File, info: ReleaseInfo? = null): String? =
+        try {
+            verifyApkChecked(context, file, info)
+        } catch (t: Throwable) {
+            // An unreadable file, a package service that dies mid-ask, or a
+            // signer that cannot be read is a reason not to offer the
+            // install, never a crash out of the check that exists to say no.
+            Log.e(TAG, "verifyApk failed", t)
+            "download could not be checked"
+        }
+
+    private fun verifyApkChecked(context: Context, file: File, info: ReleaseInfo?): String? {
         // Digest first when GitHub published one ("sha256:<hex>").
         val digest = info?.apkDigest
         if (digest != null && digest.startsWith("sha256:", ignoreCase = true)) {
@@ -208,7 +292,7 @@ object UpdateChecker {
         }
         val installed = try {
             installedInfo(pm, context.packageName)
-        } catch (e: PackageManager.NameNotFoundException) {
+        } catch (t: Throwable) {
             return "could not read the installed app"
         }
         if (versionCodeOf(archive) <= versionCodeOf(installed)) {
@@ -224,15 +308,29 @@ object UpdateChecker {
         return null
     }
 
-    /** A previously downloaded update APK awaiting install, if any. Never deleted here. */
+    /**
+     * A previously downloaded update APK awaiting install, if any. Never
+     * deleted here. Asked on the Settings open path, so a storage answer
+     * that throws reads as "nothing waiting" instead of closing Settings.
+     */
     @JvmStatic
     fun pendingUpdateApk(context: Context): File? =
-        updatesDir(context).listFiles { f -> f.isFile && f.name.endsWith(".apk") }
-            ?.maxByOrNull { it.lastModified() }
+        try {
+            updatesDir(context).listFiles { f ->
+                f.isFile && f.length() > 0 && f.name.endsWith(".apk")
+            }?.maxByOrNull { it.lastModified() }
+        } catch (t: Throwable) {
+            Log.e(TAG, "pending update check failed", t)
+            null
+        }
 
     private fun updatesDir(context: Context): File {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
-        return File(base, UPDATES_DIR).apply { mkdirs() }
+        val dir = File(base, UPDATES_DIR)
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
+            throw IllegalStateException("update folder could not be opened")
+        }
+        return dir
     }
 
     @Suppress("DEPRECATION")
@@ -292,18 +390,44 @@ object UpdateChecker {
     private fun downloadText(url: String): String {
         val conn = open(url)
         try {
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            check(conn.responseCode in 200..299) {
+                "update check failed (HTTP ${conn.responseCode})"
+            }
+            val bytes = conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    check(total <= MAX_RELEASES_BYTES) { "release list too large" }
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
         } finally {
             conn.disconnect()
         }
     }
 
-    private fun downloadToFile(url: String, dest: File) {
+    private fun downloadToFile(url: String, dest: File, maxBytes: Long) {
         val conn = open(url)
         try {
             check(conn.responseCode in 200..299) { "download failed (HTTP ${conn.responseCode})" }
             conn.inputStream.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        check(total <= maxBytes) { "download is larger than expected" }
+                        output.write(buffer, 0, read)
+                    }
+                }
             }
         } finally {
             conn.disconnect()
