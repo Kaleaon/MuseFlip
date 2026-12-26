@@ -312,7 +312,18 @@ internal class KeypadLayer(
             // like Ctrl+W), F5 reloads the visible page like
             // Ctrl+R, and F6 jumps to the message box — the one
             // pane that matters here, where a browser would cycle
-            // its panes. F10 is the standard menu key, so it opens
+            // its panes. F7 is caret browsing in a browser, so here
+            // it selects all the text in the box being typed in or
+            // highlighted — the selection the menu row makes, ready
+            // to copy or cut. F8 has no browser meaning, so it
+            // reads the last reply aloud (again to stop), the menu
+            // row without the menu. F9 is reader view in some
+            // browsers, so here it steps the reading text larger
+            // (Shift+F9 smaller, repeats count like zoom). F12 is
+            // the developer-tools key in a browser; there are no
+            // tools to open here, so it shows the page address —
+            // the page information a keypad user can actually use.
+            // F10 is the standard menu key, so it opens
             // the left-softkey menu for keyboards with no softkeys,
             // and F11 is the standard full-screen key: it hides or
             // shows the phone bars like the Page view menu row, and
@@ -334,6 +345,16 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_F6 -> {
                 if (event.repeatCount == 0) focusComposer()
+            }
+            KeyEvent.KEYCODE_F7 -> {
+                if (event.repeatCount == 0) selectAllText()
+            }
+            KeyEvent.KEYCODE_F8 -> {
+                if (event.repeatCount == 0) readLastReply()
+            }
+            KeyEvent.KEYCODE_F9 -> adjustTextSize(larger = !event.isShiftPressed)
+            KeyEvent.KEYCODE_F12 -> {
+                if (event.repeatCount == 0) showPageAddress()
             }
             KeyEvent.KEYCODE_F10 -> {
                 if (event.repeatCount == 0) showMenu()
@@ -2824,8 +2845,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
+            KeyEvent.KEYCODE_F7,
+            KeyEvent.KEYCODE_F8,
+            KeyEvent.KEYCODE_F9,
             KeyEvent.KEYCODE_F10,
             KeyEvent.KEYCODE_F11,
+            KeyEvent.KEYCODE_F12,
             KeyEvent.KEYCODE_F,
             KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
@@ -2868,8 +2893,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
+            KeyEvent.KEYCODE_F7,
+            KeyEvent.KEYCODE_F8,
+            KeyEvent.KEYCODE_F9,
             KeyEvent.KEYCODE_F10,
             KeyEvent.KEYCODE_F11,
+            KeyEvent.KEYCODE_F12,
         )
 
         /** Keys borrowed only with Ctrl held (see handle). */
