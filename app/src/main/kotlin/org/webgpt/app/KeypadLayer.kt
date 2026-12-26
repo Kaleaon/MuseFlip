@@ -121,7 +121,7 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/L/R/T/W/D/H/J/P and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/R/T/N/W/D/H/J/P and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -266,34 +266,32 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F1 -> {
                 if (event.repeatCount == 0) showHelp()
             }
-            KeyEvent.KEYCODE_F3 -> {
-                val target = findView
-                if (target != null && target.parent != null && target === activeView()) {
-                    target.findNext(!event.isShiftPressed)
-                } else if (event.repeatCount == 0) {
-                    if (target != null) clearFind()
-                    findInPage()
-                }
-            }
+            KeyEvent.KEYCODE_F3 -> stepFind(event)
             KeyEvent.KEYCODE_F5 -> {
                 if (event.repeatCount == 0) activeView()?.reload()
             }
             KeyEvent.KEYCODE_F6 -> {
                 if (event.repeatCount == 0) focusComposer()
             }
-            // Browser Ctrl shortcuts, same reasoning: find, address,
-            // reload, new chat. Reload acts on the visible page like
-            // its menu row; new chat keeps the menu row's popup guard.
+            // Browser Ctrl shortcuts, same reasoning: find, find
+            // next, address, reload, new chat. Ctrl+G steps the find
+            // highlights exactly like F3 (Shift for previous, repeats
+            // count, opens Find when none are up on the visible
+            // page); Ctrl+N is the other new-window chord and starts
+            // a new chat like Ctrl+T. Reload acts on the visible
+            // page like its menu row; new chat keeps the menu row's
+            // popup guard.
             KeyEvent.KEYCODE_F -> {
                 if (event.repeatCount == 0) findInPage()
             }
+            KeyEvent.KEYCODE_G -> stepFind(event)
             KeyEvent.KEYCODE_L -> {
                 if (event.repeatCount == 0) goToAddress()
             }
             KeyEvent.KEYCODE_R -> {
                 if (event.repeatCount == 0) activeView()?.reload()
             }
-            KeyEvent.KEYCODE_T -> {
+            KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_N -> {
                 if (event.repeatCount == 0) newChat()
             }
             // Ctrl+W is the browser close-tab chord; here the only
@@ -391,6 +389,23 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) unlessEditing(event) { findView?.findNext(false) }
         }
         return true
+    }
+
+    /**
+     * F3 / Ctrl+G: step to the next find match (Shift: previous) while
+     * highlights are up on the visible page, repeats counting so
+     * holding the key cycles matches; with none up, open Find instead
+     * (once, not on repeats) and drop any stale highlights left on a
+     * page that is no longer visible.
+     */
+    private fun stepFind(event: KeyEvent) {
+        val target = findView
+        if (target != null && target.parent != null && target === activeView()) {
+            target.findNext(!event.isShiftPressed)
+        } else if (event.repeatCount == 0) {
+            if (target != null) clearFind()
+            findInPage()
+        }
     }
 
     /** The WebView the user is looking at: top popup if one is up, else main. */
@@ -2644,9 +2659,11 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
             KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_N,
             KeyEvent.KEYCODE_W,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
@@ -2678,9 +2695,11 @@ internal class KeypadLayer(
         /** Keys borrowed only with Ctrl held (see handle). */
         val CTRL_SHORTCUT_KEYS = setOf(
             KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_G,
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_N,
             KeyEvent.KEYCODE_W,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
