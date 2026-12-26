@@ -75,7 +75,7 @@ internal class KeypadLayer(
         val code = event.keyCode
         // Full screen (video): the page is hidden behind the
         // custom view, so no key may drive it. Back, the right
-        // softkey, Escape and Ctrl+W leave full screen; the volume
+        // softkey, Escape, Ctrl+W and Ctrl+F4 leave full screen; the volume
         // keys stay volume keys even while the video is paused;
         // every other borrowed key is swallowed until Back. Plain
         // W is only borrowed with Ctrl, so it is handed back here
@@ -92,7 +92,9 @@ internal class KeypadLayer(
                 (code == KeyEvent.KEYCODE_BACK ||
                     code == KeyEvent.KEYCODE_SOFT_RIGHT ||
                     code == KeyEvent.KEYCODE_ESCAPE ||
-                    code == KeyEvent.KEYCODE_W)
+                    code == KeyEvent.KEYCODE_W ||
+                    (code == KeyEvent.KEYCODE_F4 && event.isCtrlPressed &&
+                        !event.isAltPressed && !event.isMetaPressed))
             ) {
                 activity.handleBackKey()
             }
@@ -121,24 +123,26 @@ internal class KeypadLayer(
                 return false
             }
         }
+        // Alt+Left/Right/Home/D are the browser history/home/address
+        // chords on a Bluetooth keyboard. Only plain Alt is borrowed:
+        // with Ctrl, Meta or Shift also held the chord belongs to the
+        // system, the page or text selection, so hand it back instead
+        // of stepping the highlight or scrolling. The function keys
+        // below likewise stay unborrowed under Alt/Meta.
+        val altChord = event.isAltPressed && !event.isCtrlPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
         // Ctrl+F/G/L/R/T/N/W/D/H/J/O/P/S and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
-        // to this layer.
+        // to this layer. Alt+D is the one Alt letter chord borrowed
+        // (address, like Ctrl+L), so it passes this guard.
         if (code in CTRL_SHORTCUT_KEYS &&
+            !(code == KeyEvent.KEYCODE_D && altChord) &&
             (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
         ) {
             return false
         }
-        // Alt+Left/Right/Home are the browser history/home chords on a
-        // Bluetooth keyboard. Only plain Alt is borrowed: with Ctrl,
-        // Meta or Shift also held the chord belongs to the system,
-        // the page or text selection, so hand it back instead of
-        // stepping the highlight or scrolling. The function keys
-        // below likewise stay unborrowed under Alt/Meta.
-        val altChord = event.isAltPressed && !event.isCtrlPressed &&
-            !event.isMetaPressed && !event.isShiftPressed
         if (event.isAltPressed && !altChord &&
             (code == KeyEvent.KEYCODE_DPAD_LEFT ||
                 code == KeyEvent.KEYCODE_DPAD_RIGHT ||
@@ -259,14 +263,22 @@ internal class KeypadLayer(
             // Function keys on a Bluetooth keyboard, browser meanings:
             // F1 opens this keypad help, F3 steps the find highlights (Shift+F3 back; repeats
             // count, so holding it cycles matches) and opens Find
-            // when no highlights are up on the visible page, F5
-            // reloads the visible page like Ctrl+R, and F6 jumps to
-            // the message box — the one pane that matters here,
-            // where a browser would cycle its panes.
+            // when no highlights are up on the visible page, F4
+            // opens Go to address like Ctrl+L (Ctrl+F4 closes the
+            // popup on screen, the browser close-tab chord, exactly
+            // like Ctrl+W), F5 reloads the visible page like
+            // Ctrl+R, and F6 jumps to the message box — the one
+            // pane that matters here, where a browser would cycle
+            // its panes.
             KeyEvent.KEYCODE_F1 -> {
                 if (event.repeatCount == 0) showHelp()
             }
             KeyEvent.KEYCODE_F3 -> stepFind(event)
+            KeyEvent.KEYCODE_F4 -> {
+                if (event.repeatCount == 0) {
+                    if (event.isCtrlPressed) closePopupChord() else goToAddress()
+                }
+            }
             KeyEvent.KEYCODE_F5 -> {
                 if (event.repeatCount == 0) activeView()?.reload()
             }
@@ -303,9 +315,12 @@ internal class KeypadLayer(
             }
             // The rest of the browser chords, each the menu row
             // without the menu and with its guards: Ctrl+D saves the
-            // page (or removes it, like the row), Ctrl+H lists page
+            // page (or removes it, like the row) while Alt+D opens
+            // Go to address like Ctrl+L, Ctrl+H lists page
             // history, Ctrl+J opens downloads, Ctrl+O opens Attach
-            // file (the browser open-file chord), Ctrl+P prints the
+            // file (the browser open-file chord) while Ctrl+Shift+O
+            // lists Saved pages (the browser bookmark-manager
+            // chord), Ctrl+P prints the
             // page or saves it as a PDF, and Ctrl+S saves this page
             // without the toggle: an already-saved page stays saved
             // and says so, since a save chord must never remove.
@@ -315,7 +330,9 @@ internal class KeypadLayer(
             // remembered text size back to normal, the one size this
             // app keeps across restarts.
             KeyEvent.KEYCODE_D -> {
-                if (event.repeatCount == 0) toggleSavedPage()
+                if (event.repeatCount == 0) {
+                    if (altChord) goToAddress() else toggleSavedPage()
+                }
             }
             KeyEvent.KEYCODE_H -> {
                 if (event.repeatCount == 0) showHistory()
@@ -324,7 +341,9 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) openDownloads()
             }
             KeyEvent.KEYCODE_O -> {
-                if (event.repeatCount == 0) attachFile()
+                if (event.repeatCount == 0) {
+                    if (event.isShiftPressed) showSavedPages() else attachFile()
+                }
             }
             KeyEvent.KEYCODE_P -> {
                 if (event.repeatCount == 0) printPage()
@@ -2672,6 +2691,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_CAMERA,
             KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F3,
+            KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
             KeyEvent.KEYCODE_F,
@@ -2706,6 +2726,7 @@ internal class KeypadLayer(
         val FUNCTION_KEYS = setOf(
             KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F3,
+            KeyEvent.KEYCODE_F4,
             KeyEvent.KEYCODE_F5,
             KeyEvent.KEYCODE_F6,
         )
