@@ -52,8 +52,12 @@ object FileNames {
      * Characters a phone folder cannot hold: path separators, the FAT set,
      * and control characters. A site or a sharing app can put any of them
      * in a name; left in, the save fails instead of landing cleaned up.
+     * Invisible direction-changing and zero-width characters go too: a
+     * right-to-left override can make an executable read as a document in
+     * the downloads list, which is a lie about what was saved. The joiner
+     * and non-joiner stay: real names in several scripts need them.
      */
-    private val UNSAFE_NAME_CHARS = Regex("[\\u0000-\\u001F\\u007F/:*?\"<>|\\\\]")
+    private val UNSAFE_NAME_CHARS = Regex("[\\u0000-\\u001F\\u007F\\u00AD\\u061C\\u180E\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\uFEFF/:*?\"<>|\\\\]")
 
     /** RFC 5987 form: filename*=UTF-8''informe%202026.pdf (language tag allowed). */
     private val DISPOSITION_EXTENDED = Regex(
@@ -162,7 +166,12 @@ object FileNames {
     fun sanitizeShared(name: String): String {
         // Emptiness without trimming a copy of a sender-sized string:
         // nothing but whitespace and dots means no name was supplied.
-        if (name.all { it.isWhitespace() || it == '.' }) return "shared_file"
+        // Past the input cap the scan itself would walk the whole
+        // sender-sized string, so those go straight to sanitize, which
+        // bounds them first and answers a plain name either way.
+        if (name.length <= MAX_INPUT_NAME_CHARS &&
+            name.all { it.isWhitespace() || it == '.' }
+        ) return "shared_file"
         return sanitize(name)
     }
 
@@ -174,7 +183,13 @@ object FileNames {
      */
     private fun boundedName(name: String): String {
         if (name.length <= MAX_INPUT_NAME_CHARS) return name
-        val dot = name.lastIndexOf('.')
+        // Only a dot near the tail can start a plausible extension, so
+        // only the tail is searched: scanning back through the whole
+        // sender-sized name for a dot that cannot count would let the
+        // sender choose the work spent on a name about to be dropped.
+        val tailStart = maxOf(0, name.length - (MAX_EXTENSION_LENGTH + 2))
+        val dotInTail = name.substring(tailStart).lastIndexOf('.')
+        val dot = if (dotInTail < 0) -1 else tailStart + dotInTail
         val extension = if (dot >= 0 && name.length - dot - 1 in 1..MAX_EXTENSION_LENGTH &&
             isExtension(name.substring(dot + 1))
         ) {
