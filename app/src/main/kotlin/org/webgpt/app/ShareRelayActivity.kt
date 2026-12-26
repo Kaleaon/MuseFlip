@@ -8,8 +8,9 @@ import android.util.Log
 
 /**
  * The share target of the app: a transparent trampoline that moves a share into
- * WebGPT's own task. The manifest declares ACTION_SEND (text and files) and
- * ACTION_PROCESS_TEXT here, not on MainActivity.
+ * WebGPT's own task. The manifest declares ACTION_SEND (text and files),
+ * ACTION_SEND_MULTIPLE (several files at once) and ACTION_PROCESS_TEXT here,
+ * not on MainActivity.
  *
  * Why it exists: some OEM share paths launch the target INSIDE the sender's task,
  * which gives a non-root task, the wrong recents identity and back-navigation into
@@ -99,19 +100,26 @@ class ShareRelayActivity : Activity() {
         @Suppress("DEPRECATION")
         get() = runCatching { intent.getParcelableExtra<Intent>(EXTRA_SHARE_INTENT) }
             .getOrNull()
-            ?: intent.takeIf { it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_PROCESS_TEXT }
+            ?: intent.takeIf {
+                it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_SEND_MULTIPLE ||
+                    it.action == Intent.ACTION_PROCESS_TEXT
+            }
 
-    /** Degraded mode when forwarding failed: copy the text, or tell the user the file did not arrive. */
+    /**
+     * Degraded mode when forwarding failed: copy any words so they are
+     * not lost, and tell the user when files did not arrive.
+     */
     private fun reportForwardFailure(original: Intent) {
         // Every read here is of another app's extras and can throw; the
         // degraded path must not become a second crash on top of the first.
-        val text = runCatching {
-            if (original.streamUri() == null) extractText(original) else null
-        }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val text = runCatching { extractText(original) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
+        val hasFiles = runCatching {
+            original.streamUri() != null || original.streamUris().isNotEmpty()
+        }.getOrDefault(false)
         runCatching {
-            if (text != null) {
-                copyShareToClipboard(text)
-            } else {
+            if (text != null) copyShareToClipboard(text)
+            if (hasFiles || text == null) {
                 longToast(getString(R.string.share_relay_failed, getString(R.string.app_name)))
             }
         }
@@ -119,7 +127,8 @@ class ShareRelayActivity : Activity() {
 
     private fun extractText(intent: Intent): String? = runCatching {
         when (intent.action) {
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE ->
+                intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_PROCESS_TEXT ->
                 intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             else -> null

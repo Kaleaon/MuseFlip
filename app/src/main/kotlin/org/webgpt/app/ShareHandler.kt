@@ -25,40 +25,84 @@ internal fun Intent.streamUri(): Uri? =
     runCatching { getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM) as? Uri }.getOrNull()
 
 /**
- * Receives text and files shared into the app (ACTION_SEND, ACTION_PROCESS_TEXT)
- * and gets them into the site's composer.
+ * Every stream attached to a share intent: the EXTRA_STREAM list a
+ * multi-file share carries, or the ClipData Uris some senders use
+ * instead of (or beside) the extra. Duplicates are dropped, order is
+ * kept, and any read failure reads as no streams, like [streamUri].
+ * The list is capped by the caller before anything is copied.
+ */
+@Suppress("DEPRECATION")
+internal fun Intent.streamUris(): List<Uri> {
+    val fromExtra = runCatching {
+        getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
+            ?.filterIsInstance<Uri>()
+    }.getOrNull().orEmpty()
+    if (fromExtra.isNotEmpty()) return fromExtra.distinct()
+    val clip = runCatching { clipData }.getOrNull() ?: return emptyList()
+    val out = mutableListOf<Uri>()
+    // A crafted ClipData can claim any item count; only a bounded
+    // prefix is ever looked at, and the caller caps what it takes.
+    val count = runCatching { minOf(clip.itemCount, MAX_STREAM_URIS_READ) }.getOrDefault(0)
+    for (i in 0 until count) {
+        runCatching { clip.getItemAt(i)?.uri }.getOrNull()?.let { out += it }
+    }
+    return out.distinct()
+}
+
+/** Most ClipData items a share intent is scanned for streams. */
+private const val MAX_STREAM_URIS_READ = 64
+
+/**
+ * Receives text and files shared into the app (ACTION_SEND,
+ * ACTION_SEND_MULTIPLE, ACTION_PROCESS_TEXT) and gets them into the
+ * site's composer.
  *
  *  - Text is copied to the clipboard, then the composer is focused and the
- *    keyboard opened so the user can paste.
- *  - A file is copied to the cache dir and then attached automatically by
- *    feeding it to the composer as an HTML5 drop (base64 "drop injection").
- *    The cached copy is also kept as [pendingShareFileUri], a fallback for the
- *    site's own "+ → Files" flow, which the file chooser answers without
- *    showing the system picker.
+ *    keyboard opened so the user can paste. Words shared beside files are
+ *    copied the same way, so neither half of the share is dropped.
+ *  - Files (one, or several at once) are copied to the cache dir and then
+ *    attached automatically by feeding them to the composer as one HTML5
+ *    drop (base64 "drop injection"). The cached copies are also kept as
+ *    [pendingShareFileUris], a fallback for the site's own "+ → Files"
+ *    flow, which the file chooser answers without showing the system
+ *    picker: all of them to a multi-file input, one at a time to a
+ *    single-file input, and any too large to inject stay for that flow
+ *    even after the rest attach by themselves.
  *
  * The fallback is a transaction: it is only handed to the MAIN WebView's
- * chooser and only within [SHARE_ATTACH_WINDOW_MS] of [pendingShareReceivedAt].
- * A stale share can therefore never attach to a much later picker, and a popup
+ * chooser and only within [SHARE_ATTACH_WINDOW_MS] of [pendingShareReceivedAt]
+ * (refreshed while a single-file input works through the queue). A stale
+ * share can therefore never attach to a much later picker, and a popup
  * can never consume it.
  */
 class ShareHandler(private val activity: MainActivity) {
 
-    /** Cached copy of the shared file. Cleared in MainActivity.onStop. */
-    @Volatile var pendingShareFileUri: Uri? = null
+    /** Cached copies of the shared files. Cleared in MainActivity.onStop. */
+    @Volatile var pendingShareFileUris: List<Uri> = emptyList()
 
-    /** elapsedRealtime when [pendingShareFileUri] was set. */
+    /** elapsedRealtime when [pendingShareFileUris] was set or last handed from. */
     @Volatile var pendingShareReceivedAt = 0L
 
-    /** A shared file is waiting for the page to finish loading. */
+    /** Shared files are waiting for the page to finish loading. */
     @Volatile var pendingAutoAttach = false
 
     /** Shared text is waiting for the page to finish loading. */
     @Volatile var pendingAutoFocusText = false
 
-    /** The file held as base64 until it is dropped into the composer. */
-    @Volatile var pendingFileB64: String? = null
-    @Volatile var pendingFileName: String? = null
-    @Volatile var pendingFileMime: String? = null
+    /** One copied file ready to drop into the composer, or manual-only. */
+    private class ReadyFile(
+        val uri: Uri,
+        val name: String,
+        val mime: String,
+        /** Base64 payload, or null when the file is manual-attach only. */
+        val b64: String?,
+    )
+
+    /** Files held as base64 until they are dropped into the composer. */
+    @Volatile private var pendingInjectFiles: List<ReadyFile> = emptyList()
+
+    /** Manual-fallback Uris the running drop sequence is attaching. */
+    @Volatile private var injectingUris: List<Uri> = emptyList()
 
     /**
      * When a file was last injected. The site re-opens its file input after a
@@ -68,53 +112,76 @@ class ShareHandler(private val activity: MainActivity) {
     @Volatile var lastFileInjectionAt = 0L
 
     /**
-     * Forgets everything a share left pending: the manual-attach Uri, the queued
-     * pipelines and the base64 payload (up to about 67 MB of text for a 50 MiB file).
+     * Forgets everything a share left pending: the manual-attach Uris, the queued
+     * pipelines and the base64 payloads (up to about 67 MB of text per share).
      * Runs when the activity is destroyed and when the attach window is seen expired.
-     * onStop clears only the Uri, so a quick switch away and back during a cold-start
+     * onStop clears only the Uris, so a quick switch away and back during a cold-start
      * share still attaches.
      */
     fun clearPending() {
-        pendingShareFileUri = null
+        pendingShareFileUris = emptyList()
         pendingShareReceivedAt = 0L
         pendingAutoAttach = false
         pendingAutoFocusText = false
-        pendingFileB64 = null
-        pendingFileName = null
-        pendingFileMime = null
+        pendingInjectFiles = emptyList()
+        injectingUris = emptyList()
     }
 
-    /** Handles an incoming ACTION_SEND or ACTION_PROCESS_TEXT intent. */
+    /** Drops only the manual-attach fallback (MainActivity.onStop). */
+    fun forgetManualFiles() {
+        pendingShareFileUris = emptyList()
+    }
+
+    /** True while shared copies wait for the "+ → Files" fallback. */
+    fun hasManualFiles(): Boolean = pendingShareFileUris.isNotEmpty()
+
+    /**
+     * Hands the waiting copies to the page's file input: all of them
+     * when it takes several, the first alone when it takes one (the
+     * rest stay queued for the next press, with the attach window
+     * refreshed so working through them cannot expire mid-queue).
+     */
+    fun consumeManualFiles(multiple: Boolean): List<Uri> {
+        val files = pendingShareFileUris
+        if (files.isEmpty()) return emptyList()
+        val hand = if (multiple) files else files.take(1)
+        pendingShareFileUris = files.drop(hand.size)
+        if (pendingShareFileUris.isNotEmpty()) {
+            pendingShareReceivedAt = SystemClock.elapsedRealtime()
+        }
+        return hand
+    }
+
+    /** Handles an incoming share intent (SEND, SEND_MULTIPLE, PROCESS_TEXT). */
     fun handleShareIntent(intent: Intent?) {
         val action = intent?.action ?: return
         // A launcher tap (ACTION_MAIN) is not a share. Arming the focus-guard bypass for it
         // would let the keyboard open by itself in an existing chat.
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_PROCESS_TEXT) return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE &&
+            action != Intent.ACTION_PROCESS_TEXT
+        ) return
         Log.i(TAG, "handleShareIntent: action=$action, type=${intent.type}")
         markShareActive()
 
         var text: String? = null
-        var fileUri: Uri? = null
+        var fileUris: List<Uri> = emptyList()
         var fileMime: String? = null
         when (action) {
-            Intent.ACTION_SEND -> {
-                val type = intent.type
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 // Another app's extras can throw on read; a share that cannot
                 // be read must say so below, not crash the app.
-                val extraText = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }
+                text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }
                     .getOrNull()?.takeIf { it.isNotEmpty() }
-                val stream = intent.streamUri()
-                when {
-                    type != null && type.startsWith("text/") && extraText != null ->
-                        text = extraText
-                    stream != null -> {
-                        fileUri = stream
-                        fileMime = type ?: "*/*"
-                    }
-                    // Some senders share plain words with no type at all;
-                    // those used to fall into the file branch and vanish.
-                    extraText != null -> text = extraText
-                }
+                // One stream, a list of them, or ClipData Uris: all read
+                // the same way, so a sender using any spelling arrives.
+                fileUris = intent.streamUri()?.let { listOf(it) }
+                    ?: intent.streamUris()
+                fileMime = intent.type
+                // Words with no file are a text share whatever the type
+                // says (some senders share plain words with no type at
+                // all; those used to fall into the file branch and
+                // vanish). Words beside files travel with them below.
+                if (fileUris.isEmpty()) fileMime = null
             }
             Intent.ACTION_PROCESS_TEXT ->
                 text = runCatching {
@@ -123,8 +190,8 @@ class ShareHandler(private val activity: MainActivity) {
         }
 
         when {
+            fileUris.isNotEmpty() -> handleSharedFiles(fileUris, fileMime, text)
             text != null -> handleSharedText(text)
-            fileUri != null -> handleSharedFile(fileUri, fileMime)
             // A share arrived but carried nothing readable (no words, no
             // file, or extras that would not unparcel). Say so instead of
             // opening as if nothing was shared.
@@ -156,43 +223,67 @@ class ShareHandler(private val activity: MainActivity) {
     }
 
     /**
-     * Copies the shared file into the cache dir on a worker thread, then queues
-     * the automatic attach. Files over [MAX_INJECT_BYTES] are not injected; the
-     * user attaches those through "+ → Files" and the chooser hands the file over.
+     * Copies the shared files into the cache dir on a worker thread, then
+     * queues the automatic attach. One file or several, the bounds are on
+     * the whole share: at most [MAX_SHARED_FILES] files, at most
+     * [MAX_SHARED_FILE_BYTES] copied in total, and at most
+     * [MAX_INJECT_BYTES] held as base64 for the automatic drop — a share
+     * of ten large photos must not fill the cache or the heap on a
+     * low-end phone. Files past the inject bound are not dropped: the
+     * user attaches those through "+ \u2192 Files" and the chooser hands
+     * them over. One unreadable or oversized file does not stop the
+     * rest; what could not be taken is counted and said out loud.
+     * Words shared beside the files are copied for Paste first, so they
+     * survive even if every file fails.
      */
-    private fun handleSharedFile(fileUri: Uri, mime: String?) {
-        Log.i(TAG, "handleSharedFile: $fileUri ($mime)")
+    private fun handleSharedFiles(fileUris: List<Uri>, mime: String?, sharedText: String?) {
+        Log.i(TAG, "handleSharedFiles: ${fileUris.size} file(s) ($mime)")
+        if (sharedText != null) activity.copyShareToClipboard(sharedText)
+        val taken = fileUris.take(MAX_SHARED_FILES)
+        val skipped = fileUris.size - taken.size
         val started = runCatching { thread(name = "share-file-copy") {
-            try {
-                val result = copyToCache(fileUri, mime)
-                val copy = result.file
-                if (copy == null) {
-                    val message = if (result.tooLarge) {
-                        R.string.share_file_too_large_incoming
-                    } else {
-                        R.string.share_file_unreadable
+            val ready = mutableListOf<ReadyFile>()
+            var unreadable = 0
+            var tooLarge = 0
+            var copiedBytes = 0L
+            var injectBytes = 0L
+            for (fileUri in taken) {
+                try {
+                    val remaining = MAX_SHARED_FILE_BYTES - copiedBytes
+                    if (remaining <= 0) {
+                        tooLarge++
+                        continue
                     }
-                    activity.runOnUiThread { activity.longToast(activity.getString(message)) }
-                    return@thread
+                    val result = copyToCache(fileUri, mime, remaining)
+                    val copy = result.file
+                    if (copy == null) {
+                        if (result.tooLarge) tooLarge++ else unreadable++
+                        continue
+                    }
+                    copiedBytes += copy.length()
+                    val sharedUri = FileProvider.getUriForFile(
+                        activity, "${activity.packageName}.fileprovider", copy
+                    )
+                    // The base64 bound is on the share as a whole: each
+                    // payload is about 4/3 the file, held until the drop.
+                    val b64 = if (copy.length() < MAX_INJECT_BYTES &&
+                        injectBytes + copy.length() <= MAX_INJECT_BYTES
+                    ) {
+                        injectBytes += copy.length()
+                        Base64.encodeToString(copy.readBytes(), Base64.NO_WRAP)
+                    } else {
+                        null
+                    }
+                    ready += ReadyFile(sharedUri, copy.name, resolveMime(fileUri, mime, copy.name), b64)
+                } catch (e: Throwable) {
+                    // One file's failure (provider died, copy vanished)
+                    // must not lose the files already copied beside it.
+                    runCatching { Log.e(TAG, "shared file copy failed", e) }
+                    unreadable++
                 }
-                val sharedUri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", copy)
-                val b64 = if (copy.length() < MAX_INJECT_BYTES) {
-                    Base64.encodeToString(copy.readBytes(), Base64.NO_WRAP)
-                } else {
-                    null
-                }
-                val resolvedMime = if (mime != null && '/' in mime) {
-                    mime
-                } else {
-                    val ext = MimeTypeMap.getFileExtensionFromUrl("file://x/${copy.name}")
-                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                }
-                activity.runOnUiThread { onSharedFileReady(sharedUri, copy.name, resolvedMime, b64) }
-            } catch (e: Throwable) {
-                // Guarded: a throw from the log line would skip the toast
-                // and the share would vanish with no word.
-                runCatching { Log.e(TAG, "handleSharedFile failed", e) }
-                activity.runOnUiThread { activity.longToast(activity.getString(R.string.share_file_failed_detail, e.message)) }
+            }
+            activity.runOnUiThread {
+                onSharedFilesReady(ready, unreadable, tooLarge, skipped)
             }
         } }
         if (started.isFailure) {
@@ -203,24 +294,69 @@ class ShareHandler(private val activity: MainActivity) {
         }
     }
 
-    /** Runs on the UI thread once the copy is ready. */
-    private fun onSharedFileReady(sharedUri: Uri, name: String, mime: String?, b64: String?) {
-        pendingShareFileUri = sharedUri // fallback for the manual "+ → Files" flow
+    /**
+     * The MIME type to hand the page for one shared file. The intent's
+     * type is often a wildcard on a multi-file share (image-any, any-any),
+     * which a File must not carry, so the provider's own type for the
+     * Uri wins, then a concrete intent type, then the copy's extension.
+     */
+    private fun resolveMime(fileUri: Uri, intentMime: String?, copyName: String): String {
+        val fromProvider = runCatching { activity.contentResolver.getType(fileUri) }.getOrNull()
+        for (candidate in listOf(fromProvider, intentMime)) {
+            if (candidate != null && '/' in candidate && !candidate.endsWith("/*")) {
+                return candidate
+            }
+        }
+        val ext = MimeTypeMap.getFileExtensionFromUrl("file://x/$copyName")
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+    }
+
+    /** Runs on the UI thread once the copies are ready. */
+    private fun onSharedFilesReady(
+        ready: List<ReadyFile>,
+        unreadable: Int,
+        tooLarge: Int,
+        skipped: Int,
+    ) {
+        if (ready.isEmpty()) {
+            val message = if (tooLarge > 0 && unreadable == 0) {
+                R.string.share_file_too_large_incoming
+            } else {
+                R.string.share_file_unreadable
+            }
+            activity.longToast(activity.getString(message))
+            return
+        }
+        pendingShareFileUris = ready.map { it.uri } // manual "+ \u2192 Files" fallback
         pendingShareReceivedAt = SystemClock.elapsedRealtime()
-        if (b64 != null) {
-            pendingFileB64 = b64
-            pendingFileName = name
-            pendingFileMime = mime ?: "application/octet-stream"
+        val injectable = ready.filter { it.b64 != null }
+        pendingInjectFiles = injectable
+        if (injectable.isNotEmpty()) {
             // Pressing Center on "+" now would cancel the automatic injection.
-            activity.longToast(activity.getString(R.string.share_file_wait))
+            val wait = if (ready.size == 1) {
+                R.string.share_file_wait
+            } else {
+                R.string.share_files_wait
+            }
+            activity.longToast(activity.getString(wait))
+        }
+        val failed = unreadable + tooLarge
+        if (failed > 0) {
+            activity.longToast(activity.getString(R.string.share_files_some_failed, failed))
+        }
+        if (skipped > 0) {
+            activity.longToast(
+                activity.getString(R.string.share_files_too_many, MAX_SHARED_FILES)
+            )
         }
         if (activity.initialLoadComplete && activity.webViewOrNull != null) {
-            if (b64 != null) waitForComposerReady(25_000, ::runFileDropSequence)
+            if (injectable.isNotEmpty()) waitForComposerReady(25_000, ::runFileDropSequence)
         } else {
             pendingAutoAttach = true
         }
         activity.webViewOrNull?.postDelayed({
-            if (pendingShareFileUri != null && !activity.isFinishing) {
+            if (hasManualFiles() && !activity.isFinishing) {
                 activity.longToast(activity.getString(R.string.share_attach_manual))
             }
         }, 25_000)
@@ -228,7 +364,7 @@ class ShareHandler(private val activity: MainActivity) {
 
     /**
      * Copies [uri] into the cache dir under a sanitized name. The copy is
-     * bounded at [MAX_SHARED_FILE_BYTES]: a provider can hand over a file
+     * bounded at [maxBytes] (the share's remaining allowance): a provider can hand over a file
      * far larger than the phone can hold (or a stream that never ends),
      * and an unbounded copy would fill the cache before anyone could
      * attach anything. A declared size past the bound is refused before
@@ -238,10 +374,10 @@ class ShareHandler(private val activity: MainActivity) {
      * The copy's name is reserved, never truncated into, so a same-name
      * share cannot overwrite or delete a copy still waiting to attach.
      */
-    private fun copyToCache(uri: Uri, mime: String?): CopyResult {
+    private fun copyToCache(uri: Uri, mime: String?, maxBytes: Long): CopyResult {
         var name = "shared_file_${System.currentTimeMillis()}"
         val (originalName, declaredSize) = displayNameAndSizeOf(uri)
-        if (declaredSize > MAX_SHARED_FILE_BYTES) return CopyResult(null, tooLarge = true)
+        if (declaredSize > maxBytes) return CopyResult(null, tooLarge = true)
         if (!originalName.isNullOrEmpty()) {
             // The display name comes from the sharing app's provider and must never be trusted as a path.
             name = FileNames.sanitizeShared(originalName)
@@ -291,7 +427,7 @@ class ShareHandler(private val activity: MainActivity) {
                         }
                         zeroReads = 0
                         total += read
-                        if (total > MAX_SHARED_FILE_BYTES) {
+                        if (total > maxBytes) {
                             tooLarge = true
                             break
                         }
@@ -378,8 +514,8 @@ class ShareHandler(private val activity: MainActivity) {
     fun kickPendingSharePipelines() {
         if (pendingAutoAttach) {
             pendingAutoAttach = false
-            // Without a base64 payload (file too large) only the manual "+ → Files" path remains.
-            if (pendingFileB64 != null) waitForComposerReady(25_000, ::runFileDropSequence)
+            // Without base64 payloads (files too large) only the manual "+ → Files" path remains.
+            if (pendingInjectFiles.isNotEmpty()) waitForComposerReady(25_000, ::runFileDropSequence)
         }
         if (pendingAutoFocusText) {
             pendingAutoFocusText = false
@@ -418,37 +554,46 @@ class ShareHandler(private val activity: MainActivity) {
     }
 
     /**
-     * Feeds the pending shared file into the site's composer. The base64 payload is
-     * pushed into the page in chunks, then a File is built in JavaScript and handed
-     * to the composer's `<input type=file>`, which runs the site's own attach
-     * handler. Synthetic drag events are used only when the page has no file input.
+     * Feeds the pending shared files into the site's composer in one
+     * drop. Each base64 payload is pushed into the page in chunks, then
+     * Files are built in JavaScript and handed together to the
+     * composer's `<input type=file>`, which runs the site's own attach
+     * handler. Synthetic drag events are used only when the page has no
+     * file input.
      */
     fun runFileDropSequence() {
         val webView = activity.webViewOrNull ?: return
-        val b64 = pendingFileB64
-        val name = pendingFileName
-        if (activity.isFinishing || b64 == null || name == null) return
-        pendingFileB64 = null // consumed
+        val files = pendingInjectFiles
+        if (activity.isFinishing || files.isEmpty()) return
+        pendingInjectFiles = emptyList() // consumed
+        injectingUris = files.map { it.uri }
 
-        webView.evaluateJavascript("window.__webgptFileB64='';", null)
-        var start = 0
-        while (start < b64.length) {
-            val end = minOf(start + FILE_CHUNK_CHARS, b64.length)
-            // The base64 alphabet is safe inside a JavaScript string literal.
+        webView.evaluateJavascript("window.__webgptFiles=[];", null)
+        for (file in files) {
+            val b64 = file.b64 ?: continue
+            webView.evaluateJavascript("window.__webgptFileB64='';", null)
+            var start = 0
+            while (start < b64.length) {
+                val end = minOf(start + FILE_CHUNK_CHARS, b64.length)
+                // The base64 alphabet is safe inside a JavaScript string literal.
+                webView.evaluateJavascript(
+                    "(function(){window.__webgptFileB64=(window.__webgptFileB64||'')+'${b64.substring(start, end)}';})();",
+                    null,
+                )
+                start = end
+            }
             webView.evaluateJavascript(
-                "(function(){window.__webgptFileB64=(window.__webgptFileB64||'')+'${b64.substring(start, end)}';})();",
+                "(function(){window.__webgptFiles.push({name:${JSONObject.quote(file.name)}," +
+                    "type:${JSONObject.quote(file.mime)},b64:window.__webgptFileB64});" +
+                    "window.__webgptFileB64='';})();",
                 null,
             )
-            start = end
         }
 
         // Mark the injection before dispatching: a file chooser that opens during or
         // right after it is the site re-triggering, not the user (see FileChooser).
         lastFileInjectionAt = SystemClock.elapsedRealtime()
-        webView.evaluateJavascript(
-            fileDropScript(name, pendingFileMime ?: FileNames.DEFAULT_MIME),
-            null,
-        )
+        webView.evaluateJavascript(fileDropScript(), null)
 
         // The SPA can run a late hydration pass that steals focus, so re-assert
         // focus and the keyboard several times after the drop lands.
@@ -460,21 +605,24 @@ class ShareHandler(private val activity: MainActivity) {
         }
     }
 
-    private fun fileDropScript(name: String, mime: String): String = """
+    private fun fileDropScript(): String = """
         (function () {
           try {
             window.__webgptShareActiveUntil = Date.now() + 6000;
-            var b64 = window.__webgptFileB64 || '';
+            var shared = window.__webgptFiles || [];
+            window.__webgptFiles = null;
             window.__webgptFileB64 = null;
             var AB = window.${WebAppBridge.NAME};
-            if (!b64) { if (AB && AB.onFileDropResult) AB.onFileDropResult(false, 'no data'); return; }
-            var bin = atob(b64);
-            var n = bin.length;
-            var bytes = new Uint8Array(n);
-            for (var i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
-            var file = new File([bytes], ${JSONObject.quote(name)}, {type: ${JSONObject.quote(mime)}});
+            if (!shared.length) { if (AB && AB.onFileDropResult) AB.onFileDropResult(false, 'no data'); return; }
             var dt = new DataTransfer();
-            dt.items.add(file);
+            var n = 0;
+            for (var f = 0; f < shared.length; f++) {
+              var bin = atob(shared[f].b64 || '');
+              var bytes = new Uint8Array(bin.length);
+              for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              n += bin.length;
+              dt.items.add(new File([bytes], shared[f].name, {type: shared[f].type}));
+            }
             var el = $COMPOSER_LOOKUP_JS;
             var input = null;
             try {
@@ -511,13 +659,21 @@ class ShareHandler(private val activity: MainActivity) {
         })();
     """.trimIndent()
 
-    /** Bridge callback: the page accepted or rejected the injected file. */
+    /** Bridge callback: the page accepted or rejected the injected files. */
     fun handleFileDropResult(ok: Boolean, detail: String?) {
         Log.i(TAG, "drop result: ${if (ok) "ok" else "failed"} $detail")
+        val injected = injectingUris
+        injectingUris = emptyList()
         if (ok) {
-            // Attached. Clear the manual-fallback Uri so it cannot hijack a later chooser.
-            pendingShareFileUri = null
-        } else if (pendingShareFileUri != null) {
+            // Attached: those copies leave the manual fallback so they
+            // cannot hijack a later chooser. Copies too large to inject
+            // stay queued there, and the user is pointed at them.
+            pendingShareFileUris = pendingShareFileUris.filterNot { it in injected }
+            if (hasManualFiles()) {
+                pendingShareReceivedAt = SystemClock.elapsedRealtime()
+                activity.longToast(activity.getString(R.string.share_attach_manual))
+            }
+        } else if (hasManualFiles()) {
             activity.longToast(activity.getString(R.string.share_attach_manual))
         }
     }
@@ -568,7 +724,10 @@ class ShareHandler(private val activity: MainActivity) {
         private const val LOG_PREVIEW_CHARS = 80
         private const val MAX_INJECT_BYTES = 50L * 1024 * 1024
 
-        /** Largest shared file copied into the cache; past this it is refused whole. */
+        /** Most files taken from one share; the rest are said out loud. */
+        private const val MAX_SHARED_FILES = 10
+
+        /** Largest total copied into the cache per share; past this refused whole. */
         private const val MAX_SHARED_FILE_BYTES = 200L * 1024 * 1024
         private const val COPY_BUFFER_BYTES = 64 * 1024
 

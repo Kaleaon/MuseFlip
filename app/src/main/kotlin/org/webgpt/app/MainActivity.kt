@@ -339,7 +339,8 @@ class MainActivity : Activity() {
             // the link named.
             boot.action == Intent.ACTION_VIEW ||
             isTaskRoot ||
-            boot.streamUri() != null
+            boot.streamUri() != null ||
+            boot.streamUris().isNotEmpty()
         ) {
             return false
         }
@@ -567,9 +568,9 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        // Leaving the app invalidates a pending shared file so it can never
+        // Leaving the app invalidates pending shared files so they can never
         // silently hijack a later file-picker invocation.
-        share.pendingShareFileUri = null
+        share.forgetManualFiles()
     }
 
     /**

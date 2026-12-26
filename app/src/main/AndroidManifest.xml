@@ -181,6 +181,14 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
+            <!-- Receive several files at once (a gallery multi-pick, say);
+                 without this MuseFlip is not even listed for those shares -->
+            <intent-filter android:label="@string/send_to_museflip">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
             <!-- "Ask MuseFlip" in the text-selection menu of other apps -->
             <intent-filter android:label="@string/ask_museflip">
                 <action android:name="android.intent.action.PROCESS_TEXT" />

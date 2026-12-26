@@ -65,7 +65,7 @@ internal class FileChooser(private val activity: MainActivity) {
         val request = requestFrom(params)
         pendingRequest = request
 
-        if (!request.save && source === activity.webViewOrNull && handOverSharedFile()) return true
+        if (!request.save && source === activity.webViewOrNull && handOverSharedFiles(request.multiple)) return true
         // A popup's chooser (an OAuth page, or a popup-embedded input) deliberately skips the
         // pending share: the file was shared to the main composer, and only the main WebView's
         // attach flow may consume it. A save request skips it too: the page is asking where
@@ -136,22 +136,24 @@ internal class FileChooser(private val activity: MainActivity) {
     }
 
     /**
-     * Gives the pending shared file to the page, but only to the main WebView's
-     * attach flow and only inside the share transaction window.
+     * Gives the pending shared files to the page, but only to the main
+     * WebView's attach flow and only inside the share transaction window.
+     * A multi-file input gets them all at once; a single-file input gets
+     * the first and the rest stay queued for the next press.
      *
      * @return true if this call answered the chooser request.
      */
-    private fun handOverSharedFile(): Boolean {
+    private fun handOverSharedFiles(multiple: Boolean): Boolean {
         val share = activity.share
-        if (share.pendingShareFileUri != null &&
+        if (share.hasManualFiles() &&
             SystemClock.elapsedRealtime() - share.pendingShareReceivedAt > ShareHandler.SHARE_ATTACH_WINDOW_MS
         ) {
-            // The transaction is over. Drop the file so it can never hijack this or a later
+            // The transaction is over. Drop the files so they can never hijack this or a later
             // picker, and fall through to the system chooser so the user can still pick manually.
-            Log.i(TAG, "pending shared file expired (attach window closed)")
+            Log.i(TAG, "pending shared files expired (attach window closed)")
             share.clearPending()
         }
-        val file = share.pendingShareFileUri ?: return false
+        if (!share.hasManualFiles()) return false
 
         if (SystemClock.elapsedRealtime() - share.lastFileInjectionAt < RETRIGGER_IGNORE_MS) {
             Log.i(TAG, "ignoring site re-trigger after injection")
@@ -159,9 +161,10 @@ internal class FileChooser(private val activity: MainActivity) {
             return true
         }
 
-        Log.i(TAG, "onShowFileChooser: returning pending shared file $file")
-        finish(arrayOf(file))
-        share.pendingShareFileUri = null
+        val files = share.consumeManualFiles(multiple)
+        if (files.isEmpty()) return false
+        Log.i(TAG, "onShowFileChooser: returning ${files.size} pending shared file(s)")
+        finish(files.toTypedArray())
         // The site only commits a pending attachment while the composer is focused shortly after
         // the file lands. Unattended, it drops the file about a second later. Focus the composer
         // several times inside that window.
