@@ -36,7 +36,7 @@ internal fun Activity.restartApp(): Boolean {
             true
         }
     } catch (t: Throwable) {
-        Log.e(SiteConfig.LOG_TAG, "restartApp failed to relaunch", t)
+        runCatching { Log.e(SiteConfig.LOG_TAG, "restartApp failed to relaunch", t) }
         false
     }
     if (!started) {
@@ -47,7 +47,10 @@ internal fun Activity.restartApp(): Boolean {
         }
         return false
     }
-    finishAffinity()
-    Process.killProcess(Process.myPid())
+    // Each step alone: finishing must not keep the kill from
+    // happening (two processes would share the saved choice), and
+    // neither may throw back into the caller that asked to restart.
+    runCatching { finishAffinity() }
+    runCatching { Process.killProcess(Process.myPid()) }
     return true
 }

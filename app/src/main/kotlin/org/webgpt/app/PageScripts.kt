@@ -26,6 +26,9 @@ internal object PageScripts {
 
     private val cache = HashMap<String, String>()
 
+    /** Largest helper source accepted; the shipped ones are far below this. */
+    private const val MAX_SCRIPT_CHARS = 1_000_000
+
     /**
      * One script's source, or null when it cannot be read.
      *
@@ -40,14 +43,27 @@ internal object PageScripts {
     @Synchronized
     private fun load(context: Context, path: String): String? {
         cache[path]?.let { return it }
+        // Bounded read: a damaged install must not hand back an
+        // endless asset to hold in memory on a low-end phone. An
+        // oversized helper counts as unreadable, like a missing one.
         val text = try {
-            context.applicationContext.assets.open(path).bufferedReader().use { it.readText() }
+            context.applicationContext.assets.open(path).bufferedReader().use { reader ->
+                val out = StringBuilder()
+                val chunk = CharArray(8192)
+                while (true) {
+                    val read = reader.read(chunk)
+                    if (read < 0) break
+                    if (out.length + read > MAX_SCRIPT_CHARS) return null
+                    out.append(chunk, 0, read)
+                }
+                out.toString()
+            }
         } catch (t: Throwable) {
-            Log.e(TAG, "page script unreadable: $path", t)
+            runCatching { Log.e(TAG, "page script unreadable: $path", t) }
             return null
         }
         if (text.isBlank()) {
-            Log.e(TAG, "page script empty: $path")
+            runCatching { Log.e(TAG, "page script empty: $path") }
             return null
         }
         cache[path] = text
@@ -71,8 +87,12 @@ internal object PageScripts {
      * start scripts run in registration order.
      */
     fun installAtDocumentStart(webView: WebView, mainWindow: Boolean = true) {
-        if (!WebViewUtil.isSupported()) return
-        val context = webView.context
+        // The support check and the context read sit outside the
+        // per-script guards below; either failing means no document-
+        // start helpers this time, not a throw into page setup. The
+        // page-finished evaluate path still runs.
+        if (!runCatching { WebViewUtil.isSupported() }.getOrDefault(false)) return
+        val context = runCatching { webView.context }.getOrNull() ?: return
         // Each script stands alone: one unreadable asset, or one refused
         // registration, must not keep the rest off the page. The order of
         // the ones that do register stays as listed.
@@ -87,7 +107,7 @@ internal object PageScripts {
             try {
                 WebViewCompat.addDocumentStartJavaScript(webView, script, everywhere)
             } catch (t: Throwable) {
-                Log.e(TAG, "addDocumentStartJavaScript failed", t)
+                runCatching { Log.e(TAG, "addDocumentStartJavaScript failed", t) }
             }
         }
     }

@@ -16,46 +16,54 @@ internal class WebPermissions(private val activity: MainActivity) {
     private var pending: PermissionRequest? = null
 
     fun handle(request: PermissionRequest) {
-        activity.runOnUiThread {
-            // Every request must be answered exactly once: a request
-            // left hanging leaves the page's voice or camera button
-            // dead with no word, even when the app is on its way out.
-            if (activity.isFinishing || activity.isDestroyed) {
+        // Posting to the UI thread can itself fail while the activity
+        // is being torn down; the page still gets its no.
+        try {
+            activity.runOnUiThread { handleOnUi(request) }
+        } catch (t: Throwable) {
+            request.denyQuietly()
+        }
+    }
+
+    private fun handleOnUi(request: PermissionRequest) {
+        // Every request must be answered exactly once: a request
+        // left hanging leaves the page's voice or camera button
+        // dead with no word, even when the app is on its way out.
+        if (activity.isFinishing || activity.isDestroyed) {
+            request.denyQuietly()
+            return
+        }
+        try {
+            if (!NavigationPolicy.isSiteHost(request.origin?.host)) {
                 request.denyQuietly()
-                return@runOnUiThread
+                return
             }
-            try {
-                if (!NavigationPolicy.isSiteHost(request.origin?.host)) {
-                    request.denyQuietly()
-                    return@runOnUiThread
+            val missing = request.resources
+                .mapNotNull(::androidPermissionFor)
+                .filterNot(activity::hasPermission)
+                .distinct()
+            if (missing.isEmpty()) {
+                grant(request)
+            } else {
+                pending?.denyQuietly()
+                pending = request
+                try {
+                    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), RequestCodes.MEDIA_FOR_WEB)
+                } catch (t: Throwable) {
+                    // The Android dialog never opened, so no
+                    // result will ever arrive for this request:
+                    // drop the pending copy before the outer
+                    // catch answers the page and says so.
+                    if (pending === request) pending = null
+                    throw t
                 }
-                val missing = request.resources
-                    .mapNotNull(::androidPermissionFor)
-                    .filterNot(activity::hasPermission)
-                    .distinct()
-                if (missing.isEmpty()) {
-                    grant(request)
-                } else {
-                    pending?.denyQuietly()
-                    pending = request
-                    try {
-                        ActivityCompat.requestPermissions(activity, missing.toTypedArray(), RequestCodes.MEDIA_FOR_WEB)
-                    } catch (t: Throwable) {
-                        // The Android dialog never opened, so no
-                        // result will ever arrive for this request:
-                        // drop the pending copy before the outer
-                        // catch answers the page and says so.
-                        if (pending === request) pending = null
-                        throw t
-                    }
-                }
-            } catch (t: Throwable) {
-                Log.e(TAG, "onPermissionRequest failed", t)
-                if (pending === request) pending = null
-                request.denyQuietly()
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    activity.longToast(R.string.media_permission_failed)
-                }
+            }
+        } catch (t: Throwable) {
+            logError("onPermissionRequest failed", t)
+            if (pending === request) pending = null
+            request.denyQuietly()
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                activity.longToast(R.string.media_permission_failed)
             }
         }
     }
@@ -92,7 +100,7 @@ internal class WebPermissions(private val activity: MainActivity) {
         val resources = try {
             request.resources
         } catch (t: Throwable) {
-            Log.e(TAG, "reading permission request failed", t)
+            logError("reading permission request failed", t)
             request.denyQuietly()
             return
         }
@@ -102,7 +110,7 @@ internal class WebPermissions(private val activity: MainActivity) {
         try {
             if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
         } catch (t: Throwable) {
-            Log.e(TAG, "grantWebPermissionRequest failed", t)
+            logError("grantWebPermissionRequest failed", t)
             return
         }
         // A no at the Android dialog otherwise looks like a dead
@@ -115,13 +123,19 @@ internal class WebPermissions(private val activity: MainActivity) {
             androidPermissionFor(resource) != null && resource !in granted
         }
         if (explainDenial && deniedMedia.isNotEmpty()) {
-            val what = when {
-                deniedMedia.size > 1 -> activity.getString(R.string.media_microphone_and_camera)
-                deniedMedia.single() == PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
-                    activity.getString(R.string.media_microphone)
-                else -> activity.getString(R.string.media_camera)
-            }
-            activity.longToast(R.string.media_permission_denied, what)
+            // Reading the words is guarded like the toast itself: the
+            // page has already been answered, so a wording failure
+            // must not close the app over a settled request.
+            val what = runCatching {
+                when {
+                    deniedMedia.size > 1 ->
+                        activity.getString(R.string.media_microphone_and_camera)
+                    deniedMedia.single() == PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                        activity.getString(R.string.media_microphone)
+                    else -> activity.getString(R.string.media_camera)
+                }
+            }.getOrNull()
+            if (what != null) activity.longToast(R.string.media_permission_denied, what)
         } else if (resources.any { androidPermissionFor(it) == null }) {
             // Something in the ask is never shared. When nothing
             // was granted that is the whole story; when the
@@ -142,6 +156,11 @@ internal class WebPermissions(private val activity: MainActivity) {
         PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
         PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
         else -> null
+    }
+
+    /** A log line must never take the answer to the page down with it. */
+    private fun logError(message: String, t: Throwable) {
+        runCatching { Log.e(TAG, message, t) }
     }
 
     private fun PermissionRequest.denyQuietly() {
