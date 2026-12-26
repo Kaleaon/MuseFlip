@@ -2,12 +2,192 @@ package org.webgpt.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The app's single SharedPreferences file. */
+/**
+ * The app's single SharedPreferences file.
+ *
+ * Opening that file sits outside the fail-soft reads below, and it is
+ * asked for on paths that must not die: Application.onCreate, the
+ * package-manager proxy inside Chromium's calls, the welcome check,
+ * Settings, the provider picker (which opens it in its adapter's
+ * constructor) and every keypad-menu toggle. If the store cannot be
+ * opened at all, this hands back a session-only in-memory stand-in
+ * instead of throwing into whichever of those asked first: every
+ * choice reads as its default (so the WebView optimize flags stay
+ * off), choices made during the session still work and agree with
+ * each other, and only remembering them across restarts is lost.
+ * Once the stand-in is in use it stays for the life of the process,
+ * so a store that flickers open and shut cannot split the session's
+ * choices between two places.
+ */
 internal val Context.appPrefs: SharedPreferences
-    get() = getSharedPreferences(App.PREFS_NAME, Context.MODE_PRIVATE)
+    get() {
+        if (MemoryPrefs.engaged) return MemoryPrefs
+        return try {
+            getSharedPreferences(App.PREFS_NAME, Context.MODE_PRIVATE)
+        } catch (t: Throwable) {
+            Log.e(SiteConfig.LOG_TAG, "Preferences cannot be opened; using session-only choices", t)
+            MemoryPrefs.engaged = true
+            MemoryPrefs
+        }
+    }
+
+/**
+ * Session-only [SharedPreferences] stand-in for when the real store
+ * cannot be opened. Same contract the callers rely on: a value stored
+ * under the wrong type throws [ClassCastException] on read (the
+ * fail-soft reads below turn that into the default), putting null
+ * removes the key, and listeners hear about committed changes.
+ * Nothing here reaches disk, by design.
+ */
+private object MemoryPrefs : SharedPreferences {
+
+    @Volatile
+    var engaged: Boolean = false
+
+    private val values = HashMap<String, Any>()
+    private val listeners =
+        mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    @Synchronized
+    override fun getAll(): Map<String, *> = HashMap(values)
+
+    @Synchronized
+    override fun getString(key: String, defValue: String?): String? {
+        val stored = values[key] ?: return defValue
+        return stored as? String ?: throw wrongType(key, stored, "String")
+    }
+
+    @Synchronized
+    override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? {
+        val stored = values[key] ?: return defValues
+        val set = stored as? Set<*> ?: throw wrongType(key, stored, "Set")
+        return set.filterIsInstance<String>().toHashSet()
+    }
+
+    @Synchronized
+    override fun getInt(key: String, defValue: Int): Int {
+        val stored = values[key] ?: return defValue
+        return stored as? Int ?: throw wrongType(key, stored, "Int")
+    }
+
+    @Synchronized
+    override fun getLong(key: String, defValue: Long): Long {
+        val stored = values[key] ?: return defValue
+        return stored as? Long ?: throw wrongType(key, stored, "Long")
+    }
+
+    @Synchronized
+    override fun getFloat(key: String, defValue: Float): Float {
+        val stored = values[key] ?: return defValue
+        return stored as? Float ?: throw wrongType(key, stored, "Float")
+    }
+
+    @Synchronized
+    override fun getBoolean(key: String, defValue: Boolean): Boolean {
+        val stored = values[key] ?: return defValue
+        return stored as? Boolean ?: throw wrongType(key, stored, "Boolean")
+    }
+
+    @Synchronized
+    override fun contains(key: String): Boolean = values.containsKey(key)
+
+    override fun edit(): SharedPreferences.Editor = MemoryEditor()
+
+    @Synchronized
+    override fun registerOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+    ) {
+        if (listener != null) listeners.add(listener)
+    }
+
+    @Synchronized
+    override fun unregisterOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+    ) {
+        if (listener != null) listeners.remove(listener)
+    }
+
+    private fun wrongType(key: String, stored: Any, wanted: String): ClassCastException =
+        ClassCastException("$key holds ${stored.javaClass.name}, not $wanted")
+
+    /** Applies [changes] (null value removes) and tells listeners. */
+    private fun applyChanges(clearFirst: Boolean, changes: Map<String, Any?>) {
+        val changedKeys: List<String?>
+        val toNotify: List<SharedPreferences.OnSharedPreferenceChangeListener>
+        synchronized(this) {
+            changedKeys = buildList {
+                if (clearFirst && values.isNotEmpty()) {
+                    addAll(values.keys)
+                    values.clear()
+                }
+                for ((key, value) in changes) {
+                    if (value == null) {
+                        if (values.remove(key) != null) add(key)
+                    } else if (values.put(key, value) != value) {
+                        add(key)
+                    }
+                }
+            }
+            toNotify = listeners.toList()
+        }
+        // Outside the lock: a listener that reads prefs back must not
+        // deadlock against the write that woke it.
+        for (listener in toNotify) {
+            for (key in changedKeys) {
+                try {
+                    listener.onSharedPreferenceChanged(this, key)
+                } catch (t: Throwable) {
+                    // One listener's failure must not break the write.
+                }
+            }
+        }
+    }
+
+    private class MemoryEditor : SharedPreferences.Editor {
+        private val changes = LinkedHashMap<String, Any?>()
+        private var clearFirst = false
+
+        override fun putString(key: String, value: String?): SharedPreferences.Editor =
+            apply { changes[key] = value }
+
+        override fun putStringSet(
+            key: String,
+            values: Set<String>?,
+        ): SharedPreferences.Editor =
+            apply { changes[key] = values?.let { HashSet(it) } }
+
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor =
+            apply { changes[key] = value }
+
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor =
+            apply { changes[key] = value }
+
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor =
+            apply { changes[key] = value }
+
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor =
+            apply { changes[key] = value }
+
+        override fun remove(key: String): SharedPreferences.Editor =
+            apply { changes[key] = null }
+
+        override fun clear(): SharedPreferences.Editor =
+            apply { clearFirst = true }
+
+        override fun commit(): Boolean {
+            applyChanges(clearFirst, changes)
+            return true
+        }
+
+        override fun apply() {
+            applyChanges(clearFirst, changes)
+        }
+    }
+}
 
 /**
  * Preference reads that fall back to the default when the stored value
