@@ -75,19 +75,24 @@ internal class KeypadLayer(
         val code = event.keyCode
         // Full screen (video): the page is hidden behind the
         // custom view, so no key may drive it. Back, the right
-        // softkey and Escape leave full screen; the volume keys
-        // stay volume keys even while the video is paused; every
-        // other borrowed key is swallowed until Back.
+        // softkey, Escape and Ctrl+W leave full screen; the volume
+        // keys stay volume keys even while the video is paused;
+        // every other borrowed key is swallowed until Back. Plain
+        // W is only borrowed with Ctrl, so it is handed back here
+        // like any other typing key.
         if (activity.isFullscreenShowing) {
             if (code == KeyEvent.KEYCODE_VOLUME_UP ||
-                code == KeyEvent.KEYCODE_VOLUME_DOWN
+                code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                (code == KeyEvent.KEYCODE_W &&
+                    (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed))
             ) {
                 return false
             }
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                 (code == KeyEvent.KEYCODE_BACK ||
                     code == KeyEvent.KEYCODE_SOFT_RIGHT ||
-                    code == KeyEvent.KEYCODE_ESCAPE)
+                    code == KeyEvent.KEYCODE_ESCAPE ||
+                    code == KeyEvent.KEYCODE_W)
             ) {
                 activity.handleBackKey()
             }
@@ -116,7 +121,7 @@ internal class KeypadLayer(
                 return false
             }
         }
-        // Ctrl+F/L/R/T/D/H/J/P and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/L/R/T/W/D/H/J/P and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -290,6 +295,13 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_T -> {
                 if (event.repeatCount == 0) newChat()
+            }
+            // Ctrl+W is the browser close-tab chord; here the only
+            // closable page is a popup (sign-in and friends), so it
+            // closes that and nothing else — never page history,
+            // never the app itself, however often it is pressed.
+            KeyEvent.KEYCODE_W -> {
+                if (event.repeatCount == 0) closePopupChord()
             }
             // The rest of the browser chords, each the menu row
             // without the menu and with its guards: Ctrl+D saves the
@@ -491,6 +503,24 @@ internal class KeypadLayer(
         } else {
             eval("newChat()")
         }
+    }
+
+    /**
+     * Ctrl+W: close the popup on screen (a sign-in page, say) and
+     * hand the keys back to the main page behind it. With no popup
+     * up there is nothing to close, and the chord says so instead
+     * of falling through to history or exiting — Back and
+     * Alt+Left already own those meanings. Find highlights on the
+     * closing popup die with it, so # and * type again at once.
+     */
+    private fun closePopupChord() {
+        val top = activity.popups.topPopup()
+        if (top == null) {
+            toast(activity.getString(R.string.keypad_nothing_to_close))
+            return
+        }
+        if (findView === top) clearFind()
+        activity.popups.closeTop()
     }
 
     private fun focusComposer() {
@@ -2617,6 +2647,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_W,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
@@ -2650,6 +2681,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_L,
             KeyEvent.KEYCODE_R,
             KeyEvent.KEYCODE_T,
+            KeyEvent.KEYCODE_W,
             KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_H,
             KeyEvent.KEYCODE_J,
