@@ -80,7 +80,7 @@ internal class ResumeSnapshot private constructor(
                     show(copy)
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "snapshot capture failed", t)
+                logError("snapshot capture failed", t)
                 // The copy never reached the overlay, so nothing else owns it.
                 runCatching { copy?.recycle() }
                 restoreAfterFailedCapture(previousVisibility)
@@ -89,7 +89,7 @@ internal class ResumeSnapshot private constructor(
             // Even reading the window or hiding the overlay can throw
             // while the activity is being torn down; that must not
             // escape into the focus callback that asked for a picture.
-            Log.e(TAG, "snapshot capture could not start", t)
+            logError("snapshot capture could not start", t)
             restoreAfterFailedCapture(previousVisibility)
         }
     }
@@ -106,7 +106,7 @@ internal class ResumeSnapshot private constructor(
             handler.removeCallbacks(fadeOut)
             if (!handler.postDelayed(fadeOut, delayMs)) clear()
         } catch (t: Throwable) {
-            Log.e(TAG, "snapshot fade-out could not be scheduled", t)
+            logError("snapshot fade-out could not be scheduled", t)
             clear()
         }
     }
@@ -129,12 +129,12 @@ internal class ResumeSnapshot private constructor(
                     // already come and gone then, so the fade-out must be scheduled here.
                     if (activity.hasWindowFocus()) scheduleFadeOut(FADE_OUT_DELAY_MS)
                 } else {
-                    Log.w(TAG, "snapshot PixelCopy failed, code=$result")
+                    logWarn("snapshot PixelCopy failed, code=$result")
                     runCatching { target.recycle() }
                     restoreAfterFailedCapture(previousVisibility)
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "snapshot PixelCopy answer could not be handled", t)
+                logError("snapshot PixelCopy answer could not be handled", t)
                 // Only drop the picture this answer still owns; a
                 // newer capture's picture is not this answer's to take.
                 if (generation == captureGeneration) clear()
@@ -163,7 +163,7 @@ internal class ResumeSnapshot private constructor(
         } catch (t: Throwable) {
             // A restore that cannot be carried out drops the picture
             // rather than risking it stranded over the live page.
-            Log.e(TAG, "snapshot restore failed", t)
+            logError("snapshot restore failed", t)
             clear()
         }
     }
@@ -175,7 +175,7 @@ internal class ResumeSnapshot private constructor(
             view.setImageBitmap(newBitmap)
             view.visibility = View.VISIBLE
         } catch (t: Throwable) {
-            Log.e(TAG, "snapshot could not be shown", t)
+            logError("snapshot could not be shown", t)
             // The new picture is this overlay's now either way; drop
             // it and stay hidden instead of half-showing it.
             if (bitmap === newBitmap) bitmap = null
@@ -192,7 +192,7 @@ internal class ResumeSnapshot private constructor(
         // Each step stands alone: hiding must not be stopped by the
         // release, or the other way round.
         runCatching { view.visibility = View.GONE }
-            .onFailure { Log.e(TAG, "snapshot overlay could not be hidden", it) }
+            .onFailure { logError("snapshot overlay could not be hidden", it) }
         releaseBitmap()
     }
 
@@ -209,6 +209,18 @@ internal class ResumeSnapshot private constructor(
 
     companion object {
         private const val TAG = SiteConfig.LOG_TAG
+
+        // The mask is decoration and its failure handlers are the
+        // last line; a log line that cannot be written must not
+        // escape them or skip the cleanup behind it (attachTo
+        // removing a half-attached overlay, clear hiding it).
+        fun logError(message: String, t: Throwable) {
+            runCatching { Log.e(TAG, message, t) }
+        }
+
+        fun logWarn(message: String) {
+            runCatching { Log.w(TAG, message) }
+        }
 
         /** Time the WebView gets to repaint after the window regains focus. */
         const val FADE_OUT_DELAY_MS = 300L
@@ -231,7 +243,7 @@ internal class ResumeSnapshot private constructor(
                 (activity.window.decorView as ViewGroup).addView(overlay)
                 ResumeSnapshot(activity, overlay)
             } catch (t: Throwable) {
-                Log.e(TAG, "snapshot overlay attach failed", t)
+                logError("snapshot overlay attach failed", t)
                 // A half-attached overlay is taken back out rather
                 // than left sitting in the window with nobody owning it.
                 runCatching { (view?.parent as? ViewGroup)?.removeView(view) }

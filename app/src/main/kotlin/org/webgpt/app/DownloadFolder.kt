@@ -67,7 +67,7 @@ internal class DownloadFolder(private val activity: MainActivity) {
             val stream = try {
                 resolver.openOutputStream(item)
                     ?: throw IOException("Failed to open output stream")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // The entry exists even though nothing can be written to
                 // it; remove it instead of leaving an empty download.
                 runCatching { resolver.delete(item, null, null) }
@@ -87,7 +87,7 @@ internal class DownloadFolder(private val activity: MainActivity) {
         val file = claimFile(dir, safeName)
         val stream = try {
             FileOutputStream(file)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // The name was free a moment ago, so an empty file here is
             // this save's own stub, never an earlier download.
             runCatching { file.delete() }
@@ -108,7 +108,11 @@ internal class DownloadFolder(private val activity: MainActivity) {
             }
         }.getOrDefault(false)
         if (!removed) {
-            Log.w(SiteConfig.LOG_TAG, "partial download not removed: ${target.displayName}")
+            // Discard is the failure path itself; a log line that
+            // cannot be written must not turn it into a new failure.
+            runCatching {
+                Log.w(SiteConfig.LOG_TAG, "partial download not removed: ${target.displayName}")
+            }
         }
     }
 
@@ -153,7 +157,9 @@ internal class DownloadFolder(private val activity: MainActivity) {
         if (file == null) return
         runCatching {
             MediaScannerConnection.scanFile(activity, arrayOf(file.absolutePath), arrayOf(mime), null)
-        }.onFailure { Log.w(SiteConfig.LOG_TAG, "MediaScanner failed", it) }
+        }.onFailure {
+            runCatching { Log.w(SiteConfig.LOG_TAG, "MediaScanner failed", it) }
+        }
     }
 
     private companion object {
