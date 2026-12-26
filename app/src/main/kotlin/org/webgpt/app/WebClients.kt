@@ -399,10 +399,7 @@ internal class WebClients(private val activity: MainActivity) {
                 if (!activity.initialLoadComplete &&
                     loadingScreen.overlay.visibility != android.view.View.VISIBLE
                 ) {
-                    loadingScreen.overlay.visibility = android.view.View.VISIBLE
-                    loadingScreen.updateLogoForTheme()
-                    loadingScreen.startLogoAnimation()
-                    loadingScreen.syncProgressBar()
+                    loadingScreen.show()
                 }
             }, OVERLAY_SHOW_DELAY_MS)
         }
@@ -467,9 +464,10 @@ internal class WebClients(private val activity: MainActivity) {
         activity.runOnUiThread {
             if (activity.isFinishing || activity.isDestroyed || offlineDialog != null) return@runOnUiThread
             val loadingScreen = activity.loadingScreen
-            loadingScreen.overlay.visibility = android.view.View.GONE
-            // The overlay is hidden, so its infinite animators would only tick under the dialog.
-            loadingScreen.stopLogoAnimation()
+            // The overlay is hidden, so its infinite animators would
+            // only tick under the dialog; hideForDialog also cancels
+            // any fade so its end cannot hide the Retry overlay.
+            loadingScreen.hideForDialog()
             offlineDialog = MaterialAlertDialogBuilder(activity)
                 .setTitle(titleRes)
                 .setMessage(message)
@@ -477,11 +475,10 @@ internal class WebClients(private val activity: MainActivity) {
                 .setPositiveButton(R.string.offline_retry) { _, _ ->
                     offlineDialog = null
                     activity.initialLoadComplete = false
-                    // The overlay was hidden while the dialog was up: restart
-                    // the logo animation and re-sync the progress bar.
-                    loadingScreen.overlay.visibility = android.view.View.VISIBLE
-                    loadingScreen.startLogoAnimation()
-                    loadingScreen.syncProgressBar()
+                    // The overlay was hidden while the dialog was up:
+                    // show() restarts the logo, re-syncs the progress
+                    // bar and cancels any stale fade.
+                    loadingScreen.show()
                     activity.webView.loadSiteUrl(SiteConfig.HOME_URL)
                 }
                 .setNegativeButton(R.string.offline_close_app) { _, _ ->

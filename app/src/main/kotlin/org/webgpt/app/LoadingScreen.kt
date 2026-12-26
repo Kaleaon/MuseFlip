@@ -33,6 +33,16 @@ internal class LoadingScreen(private val activity: MainActivity) {
 
     private var logoAnimation: AnimatorSet? = null
 
+    /**
+     * Bumped every time the overlay is shown or hidden without a fade.
+     * A fade-out captures the value it started with and only hides the
+     * overlay if nothing has claimed it since: a re-show during the
+     * 400 ms fade (renderer recovery, offline Retry) used to inherit
+     * the stale fade, whose end then hid the fresh loading screen and
+     * stopped its logo mid-reload.
+     */
+    private var overlayGeneration = 0
+
     /** The Settings toggle both progress bars answer to, read fresh each time. */
     private fun progressEnabled(): Boolean =
         activity.appPrefs.prefBoolean(App.PREF_LOADING_PROGRESS, false)
@@ -40,6 +50,36 @@ internal class LoadingScreen(private val activity: MainActivity) {
     /** Black logo on the light background, white logo on the dark one. */
     fun updateLogoForTheme() {
         logo.setImageResource(if (activity.isDarkMode) R.drawable.logo_white else R.drawable.logo_black)
+    }
+
+    /**
+     * Shows the overlay for a (re)load: cancels any fade still attached
+     * to it, restores full opacity, restarts the logo and re-syncs the
+     * progress bar. Every re-show goes through here so a fade left over
+     * from the previous hide cannot end over the new load.
+     */
+    fun show() {
+        overlayGeneration++
+        overlay.clearAnimation()
+        overlay.alpha = 1f
+        overlay.visibility = View.VISIBLE
+        updateLogoForTheme()
+        startLogoAnimation()
+        syncProgressBar()
+    }
+
+    /**
+     * Takes the overlay away at once, with no fade — for the load-
+     * failure dialog, which needs the screen now. Cancelling the fade
+     * here is what keeps its end from hiding the overlay again when
+     * Retry brings it back.
+     */
+    fun hideForDialog() {
+        overlayGeneration++
+        overlay.clearAnimation()
+        overlay.alpha = 1f
+        overlay.visibility = View.GONE
+        stopLogoAnimation()
     }
 
     /**
@@ -63,7 +103,8 @@ internal class LoadingScreen(private val activity: MainActivity) {
      */
     fun onPageProgress(rawPercent: Int) {
         if (progressBar.visibility == View.VISIBLE && !activity.initialLoadComplete) {
-            progressBar.setProgressCompat(rawPercent * MAX_RAW_PROGRESS / 100, true)
+            val percent = rawPercent.coerceIn(0, 100)
+            progressBar.setProgressCompat(percent * MAX_RAW_PROGRESS / 100, true)
         }
     }
 
@@ -150,6 +191,11 @@ internal class LoadingScreen(private val activity: MainActivity) {
         logoAnimation = null
         logo.clearAnimation()
         logo.setLayerType(View.LAYER_TYPE_NONE, null)
+        // A cancelled pulse/rotation leaves the logo wherever it was —
+        // half-faded and tilted if the overlay comes back without the
+        // animation restarting. Resting state is upright and opaque.
+        logo.alpha = 1f
+        logo.rotation = 0f
     }
 
     /** The site's DOM-ready signal fired: dismiss the overlay and start any queued share. */
@@ -172,12 +218,27 @@ internal class LoadingScreen(private val activity: MainActivity) {
         // "Bar full" and "overlay gone" are the same event.
         if (progressBar.visibility == View.VISIBLE) progressBar.setProgressCompat(100, true)
 
+        // No fade for an overlay that is not on screen (the load-failure
+        // dialog already took it away) or an activity on its way out:
+        // an animation started on a hidden or detaching view may never
+        // deliver its end, and the logo would keep ticking unseen.
+        if (overlay.visibility != View.VISIBLE || activity.isFinishing || activity.isDestroyed) {
+            hideForDialog()
+            return
+        }
+
+        val generation = overlayGeneration
         val fadeOut = AnimationUtils.loadAnimation(activity, R.anim.fade_out)
         fadeOut.setAnimationListener(object : Animation.AnimationListener {
             override fun onAnimationStart(animation: Animation) = Unit
 
             override fun onAnimationEnd(animation: Animation) {
+                // A re-show during the fade claimed the overlay for a
+                // new load; this stale end must not hide it or stop
+                // its logo.
+                if (generation != overlayGeneration) return
                 overlay.visibility = View.GONE
+                overlay.alpha = 1f
                 stopLogoAnimation()
             }
 
