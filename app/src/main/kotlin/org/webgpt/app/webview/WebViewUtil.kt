@@ -116,7 +116,16 @@ object WebViewUtil {
             return
         }
 
-        val default = WebView.getCurrentWebViewPackage()
+        // Asking the system can itself throw on a device whose WebView
+        // provider is broken or mid-update. The switcher then stays off
+        // and the system default loads, instead of init aborting before
+        // the rest of Application.onCreate runs.
+        val default = try {
+            WebView.getCurrentWebViewPackage()
+        } catch (t: Throwable) {
+            Log.e(TAG, "getCurrentWebViewPackage failed; switcher disabled", t)
+            null
+        }
         if (default == null) {
             Log.w(TAG, "WebView.getCurrentWebViewPackage() returned null")
             return
@@ -136,7 +145,11 @@ object WebViewUtil {
             } catch (t: Throwable) {
                 Log.e(TAG, "hookServiceManagerService failed; falling back to default", t)
                 customProvider = null
-                Toast.makeText(context, context.getString(R.string.webview_switch_failed_detail, t.message), Toast.LENGTH_LONG).show()
+                // The fallback to the default provider is already decided;
+                // a toast that cannot show must not abort init over it.
+                runCatching {
+                    Toast.makeText(context, context.getString(R.string.webview_switch_failed_detail, t.message), Toast.LENGTH_LONG).show()
+                }
             }
         }
         Log.i(TAG, "Selected WebView: ${currentProvider?.packageName ?: "?"}")
@@ -149,14 +162,28 @@ object WebViewUtil {
         providers.clear()
         defaultProvider?.let { providers[it.packageName] = it }
         for (pkg in ALLOWED_PROVIDERS) {
+            // Each package fails alone. Not-installed is the common case,
+            // but a provider that is mid-update, disabled for this user,
+            // or answered by a dying package service can throw other
+            // errors; one of those must not stop the scan, empty the
+            // picker, or crash the dialog that asked for a refresh.
             val info = try {
                 context.packageManager.getPackageInfo(pkg, PROVIDER_QUERY_FLAGS)
             } catch (e: PackageManager.NameNotFoundException) {
                 continue // not installed
+            } catch (t: Throwable) {
+                Log.w(TAG, "Provider lookup failed for $pkg; skipping it", t)
+                continue
             }
             val app = info.applicationInfo ?: continue
             if (!app.enabled) continue
-            if (app.metaData?.getString(WEBVIEW_LIBRARY_META) == null) continue
+            val library = try {
+                app.metaData?.getString(WEBVIEW_LIBRARY_META)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Provider meta-data unreadable for $pkg; skipping it", t)
+                null
+            }
+            if (library == null) continue
             providers[pkg] = info
         }
     }
@@ -170,9 +197,13 @@ object WebViewUtil {
             false
         }
 
-    /** The provider's app label, or its package name if the label cannot be read. */
+    /**
+     * The provider's app label, or its package name if the label cannot
+     * be read or reads blank — a blank row in the picker gives the
+     * D-pad user nothing to tell providers apart by.
+     */
     @JvmStatic
     fun label(context: Context, info: PackageInfo): CharSequence =
         runCatching { info.applicationInfo?.let { context.packageManager.getApplicationLabel(it) } }
-            .getOrNull() ?: info.packageName
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: info.packageName
 }
