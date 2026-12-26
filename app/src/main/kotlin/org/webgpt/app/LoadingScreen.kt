@@ -45,11 +45,20 @@ internal class LoadingScreen(private val activity: MainActivity) {
 
     /** The Settings toggle both progress bars answer to, read fresh each time. */
     private fun progressEnabled(): Boolean =
-        activity.appPrefs.prefBoolean(App.PREF_LOADING_PROGRESS, false)
+        // A toggle that cannot be read answers off: no bar beats a crash
+        // out of a page-progress callback over a decoration.
+        runCatching { activity.appPrefs.prefBoolean(App.PREF_LOADING_PROGRESS, false) }
+            .getOrDefault(false)
 
     /** Black logo on the light background, white logo on the dark one. */
     fun updateLogoForTheme() {
-        logo.setImageResource(if (activity.isDarkMode) R.drawable.logo_white else R.drawable.logo_black)
+        // The wrong shade of logo is a blemish; throwing here would take
+        // the whole loading screen (and its caller) down with it.
+        runCatching {
+            logo.setImageResource(
+                if (activity.isDarkMode) R.drawable.logo_white else R.drawable.logo_black
+            )
+        }
     }
 
     /**
@@ -60,9 +69,11 @@ internal class LoadingScreen(private val activity: MainActivity) {
      */
     fun show() {
         overlayGeneration++
-        overlay.clearAnimation()
-        overlay.alpha = 1f
-        overlay.visibility = View.VISIBLE
+        runCatching { overlay.clearAnimation() }
+        runCatching { overlay.alpha = 1f }
+        runCatching { overlay.visibility = View.VISIBLE }
+        // Each decoration fails alone: a logo or bar that cannot start
+        // must not keep the overlay itself from appearing.
         updateLogoForTheme()
         startLogoAnimation()
         syncProgressBar()
@@ -76,9 +87,11 @@ internal class LoadingScreen(private val activity: MainActivity) {
      */
     fun hideForDialog() {
         overlayGeneration++
-        overlay.clearAnimation()
-        overlay.alpha = 1f
-        overlay.visibility = View.GONE
+        runCatching { overlay.clearAnimation() }
+        runCatching { overlay.alpha = 1f }
+        // Going away is the point of this call; nothing before or after
+        // it may leave the overlay covering the page or the dialog.
+        runCatching { overlay.visibility = View.GONE }
         stopLogoAnimation()
     }
 
@@ -90,9 +103,11 @@ internal class LoadingScreen(private val activity: MainActivity) {
      * next load without a restart.
      */
     fun syncProgressBar() {
-        val show = progressEnabled()
-        progressBar.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) progressBar.setProgressCompat(0, false)
+        runCatching {
+            val show = progressEnabled()
+            progressBar.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) progressBar.setProgressCompat(0, false)
+        }
     }
 
     /**
@@ -102,9 +117,13 @@ internal class LoadingScreen(private val activity: MainActivity) {
      * that dismisses the overlay.
      */
     fun onPageProgress(rawPercent: Int) {
-        if (progressBar.visibility == View.VISIBLE && !activity.initialLoadComplete) {
-            val percent = rawPercent.coerceIn(0, 100)
-            progressBar.setProgressCompat(percent * MAX_RAW_PROGRESS / 100, true)
+        // Progress callbacks arrive from the page; a bar that cannot
+        // move must not throw back into the load it is decorating.
+        runCatching {
+            if (progressBar.visibility == View.VISIBLE && !activity.initialLoadComplete) {
+                val percent = rawPercent.coerceIn(0, 100)
+                progressBar.setProgressCompat(percent * MAX_RAW_PROGRESS / 100, true)
+            }
         }
     }
 
@@ -136,11 +155,13 @@ internal class LoadingScreen(private val activity: MainActivity) {
             return
         }
         pageProgressOwner = owner
-        pageProgressBar.visibility = View.VISIBLE
-        // A popup is added to the layout after the bar, so without
-        // this the sign-in page would paint over its own progress.
-        pageProgressBar.bringToFront()
-        pageProgressBar.setProgressCompat(percent, true)
+        runCatching {
+            pageProgressBar.visibility = View.VISIBLE
+            // A popup is added to the layout after the bar, so without
+            // this the sign-in page would paint over its own progress.
+            pageProgressBar.bringToFront()
+            pageProgressBar.setProgressCompat(percent, true)
+        }
     }
 
     /**
@@ -151,9 +172,13 @@ internal class LoadingScreen(private val activity: MainActivity) {
      */
     fun clearPageProgress(owner: WebView) {
         if (pageProgressOwner !== owner) return
+        // Ownership clears first, so a bar that cannot hide does not
+        // keep answering for a page whose load already ended.
         pageProgressOwner = null
-        pageProgressBar.visibility = View.GONE
-        pageProgressBar.setProgressCompat(0, false)
+        runCatching {
+            pageProgressBar.visibility = View.GONE
+            pageProgressBar.setProgressCompat(0, false)
+        }
     }
 
     /**
@@ -164,38 +189,53 @@ internal class LoadingScreen(private val activity: MainActivity) {
      */
     fun startLogoAnimation() {
         stopLogoAnimation()
-        // Hardware layer only while animating, so the texture is released afterwards.
-        logo.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        try {
+            // Hardware layer only while animating, so the texture is
+            // released afterwards.
+            logo.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
-        val spin = ObjectAnimator.ofFloat(logo, View.ROTATION, 0f, 360f).apply {
-            duration = SPIN_PERIOD_MS
-            interpolator = LinearInterpolator()
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.RESTART
-        }
-        val pulse = ObjectAnimator.ofFloat(logo, View.ALPHA, 0.3f, 1f).apply {
-            duration = PULSE_HALF_PERIOD_MS
-            interpolator = AccelerateDecelerateInterpolator()
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-        }
-        logoAnimation = AnimatorSet().apply {
-            playTogether(spin, pulse)
-            start()
+            val spin = ObjectAnimator.ofFloat(logo, View.ROTATION, 0f, 360f).apply {
+                duration = SPIN_PERIOD_MS
+                interpolator = LinearInterpolator()
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.RESTART
+            }
+            val pulse = ObjectAnimator.ofFloat(logo, View.ALPHA, 0.3f, 1f).apply {
+                duration = PULSE_HALF_PERIOD_MS
+                interpolator = AccelerateDecelerateInterpolator()
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+            }
+            logoAnimation = AnimatorSet().apply {
+                playTogether(spin, pulse)
+                start()
+            }
+        } catch (t: Throwable) {
+            // A still logo still says "loading"; a spin that cannot
+            // start must not close the app over the page loading
+            // underneath it. Resting state, same as a normal stop.
+            logoAnimation = null
+            runCatching { logo.setLayerType(View.LAYER_TYPE_NONE, null) }
+            runCatching { logo.alpha = 1f }
+            runCatching { logo.rotation = 0f }
         }
     }
 
     /** Cancels the logo animation and releases its hardware layer. */
     fun stopLogoAnimation() {
-        logoAnimation?.cancel()
+        // Each step fails alone, and the reference drops first: a
+        // cancel that throws must not leave a dead animation held
+        // for the next show to trip over, or the logo half-faded.
+        val animation = logoAnimation
         logoAnimation = null
-        logo.clearAnimation()
-        logo.setLayerType(View.LAYER_TYPE_NONE, null)
+        runCatching { animation?.cancel() }
+        runCatching { logo.clearAnimation() }
+        runCatching { logo.setLayerType(View.LAYER_TYPE_NONE, null) }
         // A cancelled pulse/rotation leaves the logo wherever it was —
         // half-faded and tilted if the overlay comes back without the
         // animation restarting. Resting state is upright and opaque.
-        logo.alpha = 1f
-        logo.rotation = 0f
+        runCatching { logo.alpha = 1f }
+        runCatching { logo.rotation = 0f }
     }
 
     /** The site's DOM-ready signal fired: dismiss the overlay and start any queued share. */
@@ -203,8 +243,10 @@ internal class LoadingScreen(private val activity: MainActivity) {
         if (activity.isFinishing || activity.initialLoadComplete) return
         hideNow()
         // The composer is interactive now, so a share that arrived during boot can start
-        // immediately instead of waiting for onPageFinished.
-        activity.share.kickPendingSharePipelines()
+        // immediately instead of waiting for onPageFinished. A share
+        // that cannot start here still gets its onPageFinished chance;
+        // it must not throw out of the page-ready signal.
+        runCatching { activity.share.kickPendingSharePipelines() }
     }
 
     /**
@@ -216,7 +258,11 @@ internal class LoadingScreen(private val activity: MainActivity) {
         if (activity.initialLoadComplete) return
         activity.initialLoadComplete = true
         // "Bar full" and "overlay gone" are the same event.
-        if (progressBar.visibility == View.VISIBLE) progressBar.setProgressCompat(100, true)
+        runCatching {
+            if (progressBar.visibility == View.VISIBLE) {
+                progressBar.setProgressCompat(100, true)
+            }
+        }
 
         // No fade for an overlay that is not on screen (the load-failure
         // dialog already took it away) or an activity on its way out:
@@ -228,7 +274,15 @@ internal class LoadingScreen(private val activity: MainActivity) {
         }
 
         val generation = overlayGeneration
-        val fadeOut = AnimationUtils.loadAnimation(activity, R.anim.fade_out)
+        // A fade that cannot load or start must not strand the overlay
+        // over a ready page: initialLoadComplete is already set, so
+        // nothing would ever come back to take it away. No fade, then.
+        val fadeOut = try {
+            AnimationUtils.loadAnimation(activity, R.anim.fade_out)
+        } catch (t: Throwable) {
+            hideForDialog()
+            return
+        }
         fadeOut.setAnimationListener(object : Animation.AnimationListener {
             override fun onAnimationStart(animation: Animation) = Unit
 
@@ -237,14 +291,18 @@ internal class LoadingScreen(private val activity: MainActivity) {
                 // new load; this stale end must not hide it or stop
                 // its logo.
                 if (generation != overlayGeneration) return
-                overlay.visibility = View.GONE
-                overlay.alpha = 1f
+                runCatching { overlay.visibility = View.GONE }
+                runCatching { overlay.alpha = 1f }
                 stopLogoAnimation()
             }
 
             override fun onAnimationRepeat(animation: Animation) = Unit
         })
-        overlay.startAnimation(fadeOut)
+        try {
+            overlay.startAnimation(fadeOut)
+        } catch (t: Throwable) {
+            hideForDialog()
+        }
     }
 
     private companion object {
