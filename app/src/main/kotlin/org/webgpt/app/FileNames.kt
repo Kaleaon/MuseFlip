@@ -85,7 +85,8 @@ object FileNames {
         "webm", "mov", "epub", "ics", "vcf", "tar", "bz2", "xz", "zst",
         "mid", "avi", "flv", "woff", "woff2", "ttf", "otf", "rtf", "ps",
         "sqlite3", "wasm", "cab", "rpm", "deb", "aiff", "amr", "awb",
-        "aac", "exe", "dll", "elf", "dex", "chm", "msi",
+        "aac", "exe", "dll", "elf", "dex", "chm", "msi", "parquet",
+        "arrow", "avro", "h5", "hdf5", "npy", "gguf",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -174,6 +175,12 @@ object FileNames {
         "application/vnd.ms-htmlhelp" to "chm",
         "application/x-msi" to "msi",
         "application/vnd.ms-outlook" to "msg",
+        "application/vnd.apache.parquet" to "parquet",
+        "application/vnd.apache.arrow.file" to "arrow",
+        "application/vnd.apache.avro" to "avro",
+        "application/x-hdf5" to "h5",
+        "application/x-npy" to "npy",
+        "application/x-gguf" to "gguf",
     )
 
     /**

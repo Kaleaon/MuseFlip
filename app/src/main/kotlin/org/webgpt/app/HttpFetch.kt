@@ -370,8 +370,8 @@ internal sealed interface FileBytesVerdict {
  * signature, and a generic body whose bytes name a known
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
- * or package, a database, a program, a font, a sound or a
- * video — is judged the same way: bytes naming
+ * or package, a database, a program, a data file, a font, a
+ * sound or a video — is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -755,6 +755,33 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("dey\n"),
     ),
     "application/vnd.ms-htmlhelp" to listOf(asciiSignature("ITSF")),
+    // Data files and a model file name themselves too, and
+    // a claimed one whose bytes name none of these is an
+    // error answer, not a dataset to hand a reader that
+    // would fail on it far from the download. The HDF5
+    // opening is the one at the very start; a file whose
+    // superblock sits further in is refused under its
+    // claimed name rather than guessed at, which is the
+    // safe side for a download. The Arrow opening carries
+    // its two padding NULs, so a text file that merely
+    // starts with the word is not claimed as one.
+    // An encrypted Parquet file wears PARE where a plain
+    // one wears PAR1; both are the same claimed kind.
+    "application/vnd.apache.parquet" to listOf(
+        asciiSignature("PAR1"),
+        asciiSignature("PARE"),
+    ),
+    "application/vnd.apache.arrow.file" to
+        listOf(asciiSignature("ARROW1") + listOf(0, 0)),
+    "application/vnd.apache.avro" to
+        listOf(asciiSignature("Obj") + listOf(0x01)),
+    "application/x-hdf5" to listOf(
+        listOf(0x89) + asciiSignature("HDF") +
+            listOf(0x0D, 0x0A, 0x1A, 0x0A),
+    ),
+    "application/x-npy" to
+        listOf(listOf(0x93) + asciiSignature("NUMPY")),
+    "application/x-gguf" to listOf(asciiSignature("GGUF")),
 )
 
 /**
@@ -906,6 +933,25 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-msi" to "application/msword",
     "application/vnd.ms-installer" to "application/msword",
     "application/vnd.ms-outlook" to "application/msword",
+    "application/vnd.apache.parquet" to
+        "application/vnd.apache.parquet",
+    "application/parquet" to "application/vnd.apache.parquet",
+    "application/x-parquet" to "application/vnd.apache.parquet",
+    // Only the Arrow file kind is judged: the stream kind
+    // opens with a message length, not this magic, and a
+    // Feather file may be the older format inside, so both
+    // of those declared names stay unjudged rather than
+    // risk refusing an honest download.
+    "application/vnd.apache.arrow.file" to
+        "application/vnd.apache.arrow.file",
+    "application/vnd.apache.avro" to "application/vnd.apache.avro",
+    "application/avro" to "application/vnd.apache.avro",
+    "application/x-avro" to "application/vnd.apache.avro",
+    "application/x-hdf5" to "application/x-hdf5",
+    "application/vnd.hdfgroup.hdf5" to "application/x-hdf5",
+    "application/hdf5" to "application/x-hdf5",
+    "application/x-npy" to "application/x-npy",
+    "application/x-gguf" to "application/x-gguf",
 )
 
 /**
