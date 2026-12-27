@@ -194,11 +194,14 @@ class SettingsActivity : Activity() {
         // off, Right on — the way the page highlight steps, instead
         // of leaving the direction to whatever the widget does with
         // a sideways press. Setting the state it already has is a
-        // no-op, so leaning on the key cannot flip it back.
+        // no-op, so leaning on the key cannot flip it back. Plain
+        // keys only: a modified Left or Right is a keyboard chord,
+        // and letting it through turned the switch off or on.
         val focused = currentFocus
         if (focused is MaterialSwitch &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
+            event.isPlainKey
         ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 focused.isChecked = event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT

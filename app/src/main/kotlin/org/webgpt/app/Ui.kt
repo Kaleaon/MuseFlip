@@ -77,7 +77,9 @@ internal fun Context.audioPlaying(): Boolean = try {
  * focus simply stays. [fallback] takes focus when nothing holds it
  * yet. While voice or read-aloud is sounding they stay volume keys
  * (audioPlaying), exactly as everywhere else, and the press is
- * handed back unhandled. Returns true when the press was consumed,
+ * handed back unhandled. Plain keys only, like the numbered picks:
+ * a modified volume key is a keyboard chord, not a D-pad step, and
+ * is handed back untouched. Returns true when the press was consumed,
  * including the matching key-up, so no half press adjusts anything.
  */
 internal fun volumeFocusStep(
@@ -91,6 +93,7 @@ internal fun volumeFocusStep(
         KeyEvent.KEYCODE_VOLUME_DOWN -> View.FOCUS_DOWN
         else -> return false
     }
+    if (!event.isPlainKey) return false
     val context = (focused ?: fallback)?.context ?: return false
     if (context.audioPlaying()) return false
     if (event.action == KeyEvent.ACTION_DOWN) {
@@ -205,8 +208,12 @@ private fun AlertDialog.buttonEndsStep(
  * through clicked whatever the number named -- sharing an image,
  * downloading or installing an update, closing the app from the
  * connection-problem dialog -- while a modified right softkey
- * or Escape cancelled a dialog the same way. Modified presses
- * are handed back untouched, as everywhere else in the app.
+ * or Escape cancelled a dialog the same way. The movement keys
+ * in those windows answer plain keys only too: a modified D-pad
+ * or volume key still wrapped a list, jumped a screenful, read
+ * dialog text or walked controls, and a modified Left or Right
+ * in Settings turned a focused switch off or on. Modified
+ * presses are handed back untouched, as everywhere else in the app.
  */
 internal val KeyEvent.isPlainKey: Boolean
     get() = !isCtrlPressed && !isAltPressed && !isMetaPressed &&
@@ -536,6 +543,9 @@ internal fun scrollableDialogMessage(
                     true
                 }
                 direction == 0 -> false
+                // A modified volume key is a chord, not a reading
+                // step, exactly as the paging keys above.
+                !plain -> false
                 view.context.audioPlaying() -> false
                 else -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
@@ -616,7 +626,11 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
                 // nothing is using. Sounding audio hands them back.
                 keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
                     keyCode == KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (list.context.audioPlaying()) {
+                    if (!event.isPlainKey) {
+                        // A modified volume key is a chord, not a
+                        // row step; handed back untouched.
+                        false
+                    } else if (list.context.audioPlaying()) {
                         false
                     } else {
                         if (count > 0 && selected in 0 until count) {
@@ -672,16 +686,22 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
                     true
                 }
                 count <= 1 || selected !in 0 until count -> false
-                keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 -> {
+                // The wrap and screenful steps below answer plain
+                // D-pad keys only, like Home and Page above: a
+                // modified arrow is a keyboard chord (selection,
+                // a macro), not a list jump, and is handed back.
+                keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 &&
+                    event.isPlainKey -> {
                     list.setSelection(count - 1)
                     true
                 }
                 wrapDown && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-                    selected == count - 1 -> {
+                    selected == count - 1 && event.isPlainKey -> {
                     list.setSelection(0)
                     true
                 }
-                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> when {
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                    event.isPlainKey -> when {
                     selected < count - 1 -> {
                         list.setSelection(minOf(selected + page, count - 1))
                         true
@@ -694,7 +714,8 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
                     // unhandled so focus can still reach them.
                     else -> false
                 }
-                keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                    event.isPlainKey -> {
                     list.setSelection(
                         if (selected == 0) count - 1 else maxOf(selected - page, 0)
                     )
