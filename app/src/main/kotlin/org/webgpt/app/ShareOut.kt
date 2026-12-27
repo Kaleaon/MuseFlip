@@ -2,7 +2,6 @@ package org.webgpt.app
 
 import android.app.Activity
 import android.content.Intent
-import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
@@ -90,7 +89,7 @@ private fun reserveShareFile(dir: File, name: String): File =
  */
 internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: String?, mime: String?) {
     runCatching { Log.i(TAG, "shareFile reached: $fileName") }
-    if (dataUrl == null || !dataUrl.startsWith("data:")) {
+    if (dataUrl == null || !dataUrl.startsWith("data:", ignoreCase = true)) {
         toastRes(R.string.share_nothing)
         return
     }
@@ -99,14 +98,11 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
         toastRes(R.string.share_nothing)
         return
     }
-    // Refuse by encoded length before decoding: Base64 grows the
-    // payload by about a third, so anything past that ratio of the
-    // ceiling cannot decode to something shareable here.
-    val encodedLength = dataUrl.length - comma - 1
-    if (encodedLength > MAX_SHARE_FILE_BYTES / 3 * 4 + 4) {
-        toastRes(R.string.share_file_too_large)
-        return
-    }
+    // The size ceiling is the decoder's, checked before base64
+    // decoding and while plain or percent-encoded data is read, so
+    // an over-long payload is refused there instead of decoded into
+    // memory first; the worker below turns that refusal into the
+    // too-large word.
 
     val worker = Thread {
         try {
@@ -119,11 +115,7 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 // folder entry holds.
                 name = FileNames.sanitizeShared("$name.$extension")
             }
-            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-            if (bytes.size > MAX_SHARE_FILE_BYTES) {
-                runCatching { runOnUiThread { toastRes(R.string.share_file_too_large) } }
-                return@Thread
-            }
+            val bytes = decodeDataUrl(dataUrl, MAX_SHARE_FILE_BYTES)
             val file = reserveShareFile(CacheCleaner.sharedFilesDir(this), name)
             try {
                 file.writeBytes(bytes)
@@ -154,6 +146,8 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                     }
                 }
             }
+        } catch (_: DataUrlTooLargeException) {
+            runCatching { runOnUiThread { toastRes(R.string.share_file_too_large) } }
         } catch (t: Throwable) {
             runCatching { Log.e(TAG, "shareFile failed", t) }
             runCatching {

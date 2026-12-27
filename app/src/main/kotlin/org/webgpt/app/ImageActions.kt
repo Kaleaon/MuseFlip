@@ -2,7 +2,6 @@ package org.webgpt.app
 
 import android.content.Intent
 import android.os.Build
-import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -220,24 +219,12 @@ internal class ImageActions(private val activity: MainActivity) {
         val worker = try {
             thread(name = "image-share-data") {
             try {
-                val comma = dataUrl.indexOf(',')
-                require(comma >= 0 && dataUrl.substring(0, comma).contains(";base64", ignoreCase = true)) {
-                    "unsupported inline image"
-                }
-                // Refuse before decoding: base64 inflates by a third,
-                // so an over-long payload cannot fit the cap and
-                // decoding it first could exhaust memory on its own.
-                if (dataUrl.length - comma - 1 > MAX_IMAGE_BYTES / 3 * 4 + 4) {
-                    toastRes(R.string.image_too_large, long = true)
-                    return@thread
-                }
                 val mime = FileNames.mimeOfDataUrl(dataUrl).takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
                 val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
-                val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-                if (bytes.size > MAX_IMAGE_BYTES) {
-                    toastRes(R.string.image_too_large, long = true)
-                    return@thread
-                }
+                // Base64 or written-out text (an inline SVG): the
+                // header decides, and the decoder holds the size
+                // ceiling before and while it reads.
+                val bytes = decodeDataUrl(dataUrl, MAX_IMAGE_BYTES)
                 val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
                 try {
                     FileOutputStream(file).use { it.write(bytes) }
@@ -246,6 +233,8 @@ internal class ImageActions(private val activity: MainActivity) {
                     throw t
                 }
                 postToUi { shareFile(file, mime) }
+            } catch (_: DataUrlTooLargeException) {
+                toastRes(R.string.image_too_large, long = true)
             } catch (t: Throwable) {
                 Log.e(TAG, "inline image share failed", t)
                 toastRes(R.string.image_failed_detail, t.message, long = true)

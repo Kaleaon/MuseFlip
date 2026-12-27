@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -90,7 +89,7 @@ internal class Downloads(private val activity: MainActivity) {
         // A data: URL is the whole payload, so only its start goes to the log.
         Log.i(TAG, "Download requested: ${url.take(LOG_URL_CHARS)} (mime: $mimeType)")
         when {
-            url.startsWith("data:") ->
+            url.startsWith("data:", ignoreCase = true) ->
                 handleBlobDownload(FileNames.fromDownload(url, contentDisposition, mimeType), url)
 
             url.startsWith("blob:") -> {
@@ -221,8 +220,8 @@ internal class Downloads(private val activity: MainActivity) {
     }
 
     /**
-     * Saves a payload that arrived as a data URL ("data:mime;base64,...") with a
-     * suggested [name]. The extension is corrected from the payload's real MIME
+     * Saves a payload that arrived as a data URL (base64 from the bridge,
+     * plain or percent-encoded from a page) under the suggested [name]. The extension is corrected from the payload's real MIME
      * type, since exports such as PDF, Word and Markdown often come without one.
      * With [announceStart] false the "Downloading <name>..." toast is skipped; the final
      * "Saved to Download/<name>" toast always appears.
@@ -238,7 +237,7 @@ internal class Downloads(private val activity: MainActivity) {
     }
 
     private fun handleBlobDownloadInner(name: String?, dataUrl: String?, announceStart: Boolean) {
-        if (dataUrl == null || !dataUrl.startsWith("data:")) return
+        if (dataUrl == null || !dataUrl.startsWith("data:", ignoreCase = true)) return
         val comma = dataUrl.indexOf(',')
         if (comma < 0) return
 
@@ -254,8 +253,7 @@ internal class Downloads(private val activity: MainActivity) {
         val baseName = FileNames.sanitize(name?.takeIf { it.isNotEmpty() } ?: "download_${System.currentTimeMillis()}")
         val filename = withMimeExtension(baseName, mime)
         if (announceStart) toastRes(R.string.download_named, filename)
-        val base64 = dataUrl.substring(comma + 1)
-        withStoragePermission { saveBase64(base64, filename, mime) }
+        withStoragePermission { saveDataUrl(dataUrl, filename, mime) }
     }
 
     private fun isRecentDuplicate(length: Int): Boolean = synchronized(saveLock) {
@@ -266,23 +264,24 @@ internal class Downloads(private val activity: MainActivity) {
         false
     }
 
-    private fun saveBase64(base64: String, fileName: String, mime: String) {
+    private fun saveDataUrl(dataUrl: String, fileName: String, mime: String) {
         startWorker("blob-save") {
             var target: DownloadFolder.Target? = null
             try {
-                // Decoding holds the whole payload twice over; a payload
-                // past the cap is refused before that instead of dying
-                // in the decoder or filling the phone.
-                if (base64.length.toLong() / 4 * 3 > MAX_DOWNLOAD_BYTES) {
-                    toastRes(R.string.download_too_large, long = true)
-                    return@startWorker
-                }
-                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                // Decoding holds the whole payload twice over; the
+                // decoder refuses a payload past the cap before or
+                // while reading it, instead of dying in the decoder
+                // or filling the phone. The header picks the shape:
+                // base64 from the bridge, plain or percent-encoded
+                // text from a page download.
+                val bytes = decodeDataUrl(dataUrl, MAX_DOWNLOAD_BYTES)
                 val opened = folder.open(fileName, knownMime(mime))
                 target = opened
                 opened.stream.use { it.write(bytes) }
                 folder.scanLegacy(opened.legacyFile, mime)
                 toastRes(R.string.download_saved, opened.displayName, long = true)
+            } catch (_: DataUrlTooLargeException) {
+                toastRes(R.string.download_too_large, long = true)
             } catch (t: Throwable) {
                 // A write that died partway (full storage, say) leaves a
                 // broken file that looks like the export; remove it. A
