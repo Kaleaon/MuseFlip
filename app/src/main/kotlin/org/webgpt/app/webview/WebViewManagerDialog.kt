@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -150,7 +151,13 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // number is in the tab label) instead of walking focus back
         // up to the tabs from deep in a provider list. The tab and
         // volume keys work in the forced gate too; neither picks
-        // anything.
+        // anything. Home and End land on the first and last row of
+        // the showing tab and Page Up and Page Down move a screenful,
+        // like Settings and the menu lists — these two lists are
+        // RecyclerViews, so the shared list handler never reached
+        // them and a long provider list was a one-by-one walk.
+        // Focus only: landing on a row marks nothing and downloads
+        // nothing, Center still does that.
         dialog.setOnKeyListener { _, keyCode, event ->
             if (runCatching {
                     volumeFocusStep(
@@ -158,6 +165,11 @@ class WebViewManagerDialog @JvmOverloads constructor(
                         dialogView.findViewById(R.id.btn_installed),
                         keyCode, event,
                     )
+                }.getOrDefault(false)
+            ) {
+                true
+            } else if (runCatching {
+                    jumpInVisibleList(dialog.currentFocus, keyCode, event)
                 }.getOrDefault(false)
             ) {
                 true
@@ -216,6 +228,129 @@ class WebViewManagerDialog @JvmOverloads constructor(
             }
         }
         return dialog
+    }
+
+    /**
+     * Plain Home, End, Page Up and Page Down while focus sits in the
+     * showing tab's list: first row, last row, or a screenful either
+     * way, clamped at the ends. A screenful is however many rows are
+     * actually visible, so it tracks the phone and the row height.
+     * Page repeats count, as in the menu lists. Modified keys, and
+     * focus anywhere else in the dialog (tabs, Refresh, OK), are
+     * handed back untouched. Returns true only when the press was
+     * answered here; landing on a row picks nothing.
+     */
+    private fun jumpInVisibleList(
+        currentFocus: View?,
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (keyCode != KeyEvent.KEYCODE_MOVE_HOME &&
+            keyCode != KeyEvent.KEYCODE_MOVE_END &&
+            keyCode != KeyEvent.KEYCODE_PAGE_UP &&
+            keyCode != KeyEvent.KEYCODE_PAGE_DOWN
+        ) {
+            return false
+        }
+        if (event.isCtrlPressed || event.isAltPressed ||
+            event.isMetaPressed || event.isShiftPressed
+        ) {
+            return false
+        }
+        val installedShowing =
+            dialogView.findViewById<View>(R.id.lay_installed)?.visibility == View.VISIBLE
+        val list = dialogView.findViewById<RecyclerView>(
+            if (installedShowing) R.id.lst_installed else R.id.lst_downloader
+        ) ?: return false
+        // The focused view is the row itself on the Installed tab
+        // and the Download button inside the row on the Downloader
+        // tab; walk up to the row either way. Focus outside this
+        // list is not ours to move.
+        var row: View = currentFocus ?: return false
+        while (row.parent != list) {
+            row = row.parent as? View ?: return false
+        }
+        val count = list.adapter?.itemCount ?: 0
+        if (count <= 0) return true
+        val current = list.getChildAdapterPosition(row)
+        if (current !in 0 until count) return true
+        val layout = list.layoutManager as? LinearLayoutManager
+        val page = layout?.let {
+            it.findLastVisibleItemPosition() - it.findFirstVisibleItemPosition() + 1
+        }?.takeIf { it > 0 } ?: 8
+        val target = when (keyCode) {
+            KeyEvent.KEYCODE_MOVE_HOME -> 0
+            KeyEvent.KEYCODE_MOVE_END -> count - 1
+            KeyEvent.KEYCODE_PAGE_UP -> maxOf(current - page, 0)
+            else -> minOf(current + page, count - 1)
+        }
+        focusListRow(list, target)
+        return true
+    }
+
+    /**
+     * Scrolls [target] into view and lands focus on it once it is
+     * laid out. A row past the screenful is not bound yet when the
+     * scroll is asked for, so the focus request waits for the post
+     * and, if the holder still is not there, for one layout pass.
+     * Each step fails alone: a jump that cannot land leaves focus
+     * where it was instead of closing the picker.
+     */
+    private fun focusListRow(list: RecyclerView, target: Int) {
+        runCatching { list.scrollToPosition(target) }
+        runCatching {
+            list.post {
+                val holder = runCatching {
+                    list.findViewHolderForAdapterPosition(target)
+                }.getOrNull()
+                if (holder != null) {
+                    runCatching { rowFocusTarget(holder.itemView).requestFocus() }
+                } else {
+                    runCatching {
+                        list.addOnLayoutChangeListener(
+                            object : View.OnLayoutChangeListener {
+                                override fun onLayoutChange(
+                                    view: View,
+                                    left: Int,
+                                    top: Int,
+                                    right: Int,
+                                    bottom: Int,
+                                    oldLeft: Int,
+                                    oldTop: Int,
+                                    oldRight: Int,
+                                    oldBottom: Int,
+                                ) {
+                                    list.removeOnLayoutChangeListener(this)
+                                    runCatching {
+                                        list.findViewHolderForAdapterPosition(target)
+                                            ?.let { rowFocusTarget(it.itemView).requestFocus() }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The view in a row that takes D-pad focus: the row itself when
+     * it is focusable (Installed), else its first focusable
+     * descendant (the Downloader tab's Download button).
+     */
+    private fun rowFocusTarget(row: View): View {
+        if (row.isFocusable) return row
+        if (row is ViewGroup) {
+            for (index in 0 until row.childCount) {
+                val child = row.getChildAt(index)
+                if (child.visibility != View.VISIBLE) continue
+                val target = rowFocusTarget(child)
+                if (target.isFocusable) return target
+            }
+        }
+        return row
     }
 
     /**
