@@ -372,8 +372,9 @@ internal sealed interface FileBytesVerdict {
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
- * file, a calendar or contact file, a subtitle or playlist
- * file, a tracker or chiptune file, a font, a sound or a
+ * file, a calendar or contact file, a map or route file,
+ * a subtitle or playlist file, a tracker or chiptune file,
+ * a font, a sound or a
  * video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
@@ -511,6 +512,12 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // likewise: its packets can carry that header inside
     // the prefix, and the stream is the kind.
     if (looksLikeMpegTs(prefix, length)) return "video/mp2t"
+    // A map or route file before the PDF header likewise:
+    // its root element or top-level type names it near the
+    // start, and its text can carry that header inside the
+    // prefix. The zipped map kind shares the zip opening
+    // above and keeps its declared name in the groups below.
+    sniffMapMime(prefix, length)?.let { return it }
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -648,6 +655,14 @@ private fun couldBeFileKindStart(
     // sync byte has arrived names nothing yet.
     if (kind == "video/mp2t") {
         return couldBeMpegTsStart(prefix, length)
+    }
+    // A map or route file cut off inside its declaration,
+    // its root element's name, or before its top-level type
+    // has arrived still names itself as far as it goes; a
+    // body whose root or type is already another kind, or
+    // that is not markup or an object at all, does not.
+    if (kind in MAP_KIND_ROOTS || kind == "application/geo+json") {
+        return couldBeMapKindStart(kind, prefix, length)
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -1058,6 +1073,339 @@ private fun couldBeTextKindStart(
     val held = length - start
     if (held <= 0 || held >= firstLine.length) return false
     return matchesAscii(prefix, start, length, firstLine.substring(0, held))
+}
+
+
+/**
+ * The XML map and route kinds, by the root element that
+ * names each: a claimed one whose root is another element
+ * is an error answer or another document, not a map to
+ * hand a reader that would fail on it far from the
+ * download.
+ */
+private val MAP_KIND_ROOTS: Map<String, String> = mapOf(
+    "application/vnd.google-earth.kml+xml" to "kml",
+    "application/gpx+xml" to "gpx",
+    "application/vnd.garmin.tcx+xml" to "trainingcenterdatabase",
+    "application/x-osm+xml" to "osm",
+)
+
+/** The map or route kind the opening names, or null. */
+private fun sniffMapMime(prefix: ByteArray, length: Int): String? {
+    val root = xmlRootName(prefix, length)
+    if (root != null) {
+        for ((mime, name) in MAP_KIND_ROOTS) {
+            if (root == name) return mime
+        }
+        return null
+    }
+    return if (geoJsonVerdict(prefix, length) == GEOJSON_YES) {
+        "application/geo+json"
+    } else {
+        null
+    }
+}
+
+/** Whether a short body could still be [kind]'s start. */
+private fun couldBeMapKindStart(
+    kind: String,
+    prefix: ByteArray,
+    length: Int,
+): Boolean {
+    if (kind == "application/geo+json") {
+        return geoJsonVerdict(prefix, length) == GEOJSON_COULD_BE
+    }
+    val root = MAP_KIND_ROOTS[kind] ?: return false
+    val partial = xmlPartialRootName(prefix, length) ?: return false
+    // No root name held yet (the body ends inside its
+    // declaration or a comment before it) could still be
+    // any of these; a held fragment must be this kind's.
+    return partial.isEmpty() || root.startsWith(partial)
+}
+
+/**
+ * The root element's name, lowercased and without any
+ * namespace prefix, or null when the opening holds no
+ * complete root tag: not markup, or cut off before the
+ * name is ended by blank space, a slash or the bracket.
+ * An XML declaration, processing instructions, comments
+ * and a doctype before the root are stepped over.
+ */
+private fun xmlRootName(prefix: ByteArray, length: Int): String? {
+    val at = xmlRootTagStart(prefix, length) ?: return null
+    var end = at
+    while (end < length && isXmlNameByte(prefix[end])) end++
+    if (end == at || end >= length) return null
+    val after = prefix[end]
+    if (!after.isPageBlank() && after != '>'.code.toByte() &&
+        after != '/'.code.toByte()
+    ) {
+        return null
+    }
+    return xmlNameText(prefix, at, end)
+}
+
+/**
+ * The root name fragment a cut-off body holds, empty when
+ * it ends before the name begins, or null when the
+ * opening already rules a root element out: not markup,
+ * a complete root of some other name, or a name ended by
+ * a character no tag name ends with.
+ */
+private fun xmlPartialRootName(prefix: ByteArray, length: Int): String? {
+    val at = xmlRootTagStart(prefix, length)
+    if (at == null) {
+        return if (xmlOpeningCouldContinue(prefix, length)) "" else null
+    }
+    var end = at
+    while (end < length && isXmlNameByte(prefix[end])) end++
+    if (end < length) return null
+    if (end == at) return ""
+    return xmlNameText(prefix, at, end)
+}
+
+private fun xmlNameText(prefix: ByteArray, at: Int, end: Int): String {
+    val text = String(prefix, at, end - at, Charsets.US_ASCII).lowercase()
+    return text.substringAfterLast(':')
+}
+
+private fun isXmlNameByte(byte: Byte): Boolean {
+    val value = byte.toInt() and 0xFF
+    return value in 'a'.code..'z'.code || value in 'A'.code..'Z'.code ||
+        value in '0'.code..'9'.code || value == '_'.code ||
+        value == '-'.code || value == '.'.code || value == ':'.code
+}
+
+/**
+ * Where the root tag's name begins, past a byte-order
+ * mark, blank space, declarations, processing
+ * instructions, comments and a doctype, or null when no
+ * complete root tag opening is held.
+ */
+private fun xmlRootTagStart(prefix: ByteArray, length: Int): Int? {
+    var at = textKindStart(prefix, length)
+    while (true) {
+        while (at < length && prefix[at].isPageBlank()) at++
+        if (at + 1 >= length || prefix[at] != '<'.code.toByte()) return null
+        val next = prefix[at + 1]
+        when {
+            next == '?'.code.toByte() -> {
+                val close = indexOfAscii(prefix, at + 2, length, "?>")
+                if (close < 0) return null
+                at = close + 2
+            }
+            next == '!'.code.toByte() -> {
+                if (matchesAscii(prefix, at, length, "<!--")) {
+                    val close = indexOfAscii(prefix, at + 4, length, "-->")
+                    if (close < 0) return null
+                    at = close + 3
+                } else {
+                    // A doctype ends at its bracket; an internal
+                    // subset in square brackets can hold one of
+                    // its own, so only a bracket past the subset
+                    // closes it.
+                    var scan = at + 2
+                    var subset = false
+                    var closed = false
+                    while (scan < length) {
+                        val byte = prefix[scan]
+                        if (byte == '['.code.toByte()) subset = true
+                        if (byte == ']'.code.toByte()) subset = false
+                        if (byte == '>'.code.toByte() && !subset) {
+                            closed = true
+                            break
+                        }
+                        scan++
+                    }
+                    if (!closed) return null
+                    at = scan + 1
+                }
+            }
+            else -> return at + 1
+        }
+    }
+}
+
+/**
+ * Whether a body with no root tag held yet could still
+ * grow one: it ends inside blank space, a declaration, a
+ * comment, a doctype, or the lone bracket that opens a
+ * tag. Anything else at the start is not markup.
+ */
+private fun xmlOpeningCouldContinue(prefix: ByteArray, length: Int): Boolean {
+    var at = textKindStart(prefix, length)
+    var seenMarkup = false
+    while (true) {
+        while (at < length && prefix[at].isPageBlank()) at++
+        // A byte-order mark or blank space alone names
+        // nothing yet; past a whole declaration, the root
+        // could still be on its way.
+        if (at >= length) return seenMarkup
+        if (prefix[at] != '<'.code.toByte()) return false
+        seenMarkup = true
+        if (at + 1 >= length) return true
+        val next = prefix[at + 1]
+        when {
+            next == '?'.code.toByte() -> {
+                val close = indexOfAscii(prefix, at + 2, length, "?>")
+                if (close < 0) return true
+                at = close + 2
+            }
+            next == '!'.code.toByte() -> {
+                if (matchesAscii(prefix, at, length, "<!--")) {
+                    val close = indexOfAscii(prefix, at + 4, length, "-->")
+                    if (close < 0) return true
+                    at = close + 3
+                } else if (at + 3 >= length &&
+                    "<!--".startsWith(
+                        String(prefix, at, length - at, Charsets.US_ASCII),
+                    )
+                ) {
+                    return true
+                } else {
+                    var scan = at + 2
+                    var subset = false
+                    var closed = false
+                    while (scan < length) {
+                        val byte = prefix[scan]
+                        if (byte == '['.code.toByte()) subset = true
+                        if (byte == ']'.code.toByte()) subset = false
+                        if (byte == '>'.code.toByte() && !subset) {
+                            closed = true
+                            break
+                        }
+                        scan++
+                    }
+                    if (!closed) return true
+                    at = scan + 1
+                }
+            }
+            // A root tag opening is held, so this is not the
+            // no-root case at all.
+            else -> return false
+        }
+    }
+}
+
+private fun indexOfAscii(
+    prefix: ByteArray,
+    from: Int,
+    length: Int,
+    word: String,
+): Int {
+    for (at in from..length - word.length) {
+        if (matchesAscii(prefix, at, length, word)) return at
+    }
+    return -1
+}
+
+private const val GEOJSON_NO = 0
+private const val GEOJSON_YES = 1
+private const val GEOJSON_COULD_BE = 2
+
+private val GEOJSON_TYPES = setOf(
+    "Feature", "FeatureCollection", "Point", "MultiPoint",
+    "LineString", "MultiLineString", "Polygon", "MultiPolygon",
+    "GeometryCollection",
+)
+
+/**
+ * Judges a JSON opening as the map kind: yes when its
+ * top-level type names a map object, could-be when the
+ * body ends before that type has arrived (other keys can
+ * come first, and a long one can push the type past what
+ * was read), and no when the top level is complete with
+ * another type or none, or the opening is not an object.
+ * A type nested inside another value does not count: a
+ * plain answer that merely carries a map inside it is
+ * not itself the map file.
+ */
+private fun geoJsonVerdict(prefix: ByteArray, length: Int): Int {
+    var at = textKindStart(prefix, length)
+    while (at < length && prefix[at].isPageBlank()) at++
+    // A byte-order mark or blank space alone names nothing.
+    if (at >= length) return GEOJSON_NO
+    if (prefix[at] != '{'.code.toByte()) return GEOJSON_NO
+    at++
+    var depth = 1
+    while (at < length) {
+        val byte = prefix[at]
+        when {
+            byte == '"'.code.toByte() -> {
+                val string = jsonStringAt(prefix, at, length)
+                    ?: return GEOJSON_COULD_BE
+                val (text, after) = string
+                if (depth == 1) {
+                    var scan = after
+                    while (scan < length && prefix[scan].isPageBlank()) scan++
+                    if (scan < length && prefix[scan] == ':'.code.toByte()) {
+                        if (text == "type") {
+                            scan++
+                            while (scan < length &&
+                                prefix[scan].isPageBlank()
+                            ) {
+                                scan++
+                            }
+                            if (scan >= length) return GEOJSON_COULD_BE
+                            if (prefix[scan] != '"'.code.toByte()) {
+                                return GEOJSON_NO
+                            }
+                            val value = jsonStringAt(prefix, scan, length)
+                                ?: return GEOJSON_COULD_BE
+                            return if (value.first in GEOJSON_TYPES) {
+                                GEOJSON_YES
+                            } else {
+                                GEOJSON_NO
+                            }
+                        }
+                        at = scan + 1
+                        continue
+                    }
+                }
+                at = after
+            }
+            byte == '{'.code.toByte() || byte == '['.code.toByte() -> {
+                depth++
+                at++
+            }
+            byte == '}'.code.toByte() || byte == ']'.code.toByte() -> {
+                depth--
+                if (depth == 0) return GEOJSON_NO
+                at++
+            }
+            else -> at++
+        }
+    }
+    return GEOJSON_COULD_BE
+}
+
+/**
+ * The string opening at [at] and where it ends, or null
+ * when the body ends inside it. Escapes are stepped over
+ * without decoding: the keys and values judged here are
+ * plain words, and an escaped spelling of one is not
+ * claimed.
+ */
+private fun jsonStringAt(
+    prefix: ByteArray,
+    at: Int,
+    length: Int,
+): Pair<String, Int>? {
+    var scan = at + 1
+    while (scan < length) {
+        val byte = prefix[scan]
+        if (byte == '\\'.code.toByte()) {
+            scan += 2
+            continue
+        }
+        if (byte == '"'.code.toByte()) {
+            return String(
+                prefix, at + 1, scan - at - 1, Charsets.UTF_8,
+            ) to scan + 1
+        }
+        scan++
+    }
+    return null
 }
 
 private const val PDF_HEADER = "%pdf-"
@@ -1965,6 +2313,29 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/x-chrome-extension",
     "application/vnd.appimage" to "application/vnd.appimage",
     "application/x-appimage" to "application/vnd.appimage",
+    // The spellings the map and route kinds arrive under
+    // share the one opening, so the declared name is kept:
+    // the XML kinds name themselves in their root element
+    // and the JSON kind in its top-level type, judged
+    // above, while the zipped map kind is a zip archive
+    // inside and shares that opening.
+    "application/vnd.google-earth.kml+xml" to
+        "application/vnd.google-earth.kml+xml",
+    "application/vnd.google-earth.kml" to
+        "application/vnd.google-earth.kml+xml",
+    "application/x-kml" to "application/vnd.google-earth.kml+xml",
+    "application/vnd.google-earth.kmz" to "application/zip",
+    "application/vnd.google-earth.kmz+xml" to "application/zip",
+    "application/x-kmz" to "application/zip",
+    "application/gpx+xml" to "application/gpx+xml",
+    "application/gpx" to "application/gpx+xml",
+    "application/x-gpx+xml" to "application/gpx+xml",
+    "application/vnd.garmin.tcx+xml" to
+        "application/vnd.garmin.tcx+xml",
+    "application/x-osm+xml" to "application/x-osm+xml",
+    "application/geo+json" to "application/geo+json",
+    "application/vnd.geo+json" to "application/geo+json",
+    "text/geo+json" to "application/geo+json",
 )
 
 /**

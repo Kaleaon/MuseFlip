@@ -106,7 +106,8 @@ object FileNames {
         "ppm", "pam", "cur", "jpx", "jpm", "whl", "xpi",
         "msix", "appx", "msixbundle", "appxbundle", "vsix",
         "nupkg", "ipa", "gem", "crate", "snap", "appimage",
-        "crx", "xar", "pkg", "jar", "war", "ear",
+        "crx", "xar", "pkg", "jar", "war", "ear", "kml", "kmz",
+        "gpx", "geojson", "tcx", "osm",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -369,6 +370,20 @@ object FileNames {
         "application/x-chrome-extension" to "crx",
         "application/vnd.appimage" to "AppImage",
         "application/x-appimage" to "AppImage",
+        "application/vnd.google-earth.kml+xml" to "kml",
+        "application/vnd.google-earth.kml" to "kml",
+        "application/x-kml" to "kml",
+        "application/vnd.google-earth.kmz" to "kmz",
+        "application/vnd.google-earth.kmz+xml" to "kmz",
+        "application/x-kmz" to "kmz",
+        "application/gpx+xml" to "gpx",
+        "application/gpx" to "gpx",
+        "application/x-gpx+xml" to "gpx",
+        "application/vnd.garmin.tcx+xml" to "tcx",
+        "application/x-osm+xml" to "osm",
+        "application/geo+json" to "geojson",
+        "application/vnd.geo+json" to "geojson",
+        "text/geo+json" to "geojson",
     )
 
     /**
