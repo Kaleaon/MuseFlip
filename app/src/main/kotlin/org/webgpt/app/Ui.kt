@@ -362,6 +362,15 @@ internal fun AlertDialog.focusFirstListItem() = focusListItem(0)
  * the last row wraps to the first unless wrapDown is false, where it
  * is left unhandled so focus can still find the buttons below.
  *
+ * Home and End land on the first and last row and Page Up / Page
+ * Down move a screenful, the keys a keyboard list answers and
+ * Settings learned last slice; the menu had no way to either end
+ * but wrap or a screenful walk. Plain keys only, like Settings:
+ * a modified Home or Page key is handed back. Page Down already
+ * on the last row hands focus to the buttons under the list when
+ * there are any (wrapDown false), as D-pad Down does; the other
+ * three clamp at their end and stay in the list.
+ *
  * The side volume keys walk the rows too, one row a press with
  * repeats counting, mirroring D-pad Up/Down and its wrap rules —
  * the menu is the longest list in the app and the volume keys are
@@ -411,6 +420,39 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
                         }
                         true
                     }
+                }
+                // Home/End/Page, plain keys only; before the
+                // small-list guard so even a one-row list answers
+                // them itself instead of leaving the press to
+                // whatever the list widget does with it.
+                (keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+                    keyCode == KeyEvent.KEYCODE_MOVE_END ||
+                    keyCode == KeyEvent.KEYCODE_PAGE_UP ||
+                    keyCode == KeyEvent.KEYCODE_PAGE_DOWN) &&
+                    !event.isCtrlPressed && !event.isAltPressed &&
+                    !event.isMetaPressed && !event.isShiftPressed -> {
+                    if (count > 0 && selected in 0 until count) {
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_MOVE_HOME ->
+                                list.setSelection(0)
+                            KeyEvent.KEYCODE_MOVE_END ->
+                                list.setSelection(count - 1)
+                            KeyEvent.KEYCODE_PAGE_UP ->
+                                list.setSelection(maxOf(selected - page, 0))
+                            // Page Down on the last row: buttons
+                            // under the list get focus, as with
+                            // D-pad Down; with none, stay put.
+                            else -> if (selected == count - 1 && !wrapDown) {
+                                list.focusSearch(View.FOCUS_DOWN)
+                                    ?.requestFocus()
+                            } else {
+                                list.setSelection(
+                                    minOf(selected + page, count - 1)
+                                )
+                            }
+                        }
+                    }
+                    true
                 }
                 count <= 1 || selected !in 0 until count -> false
                 keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0 -> {
