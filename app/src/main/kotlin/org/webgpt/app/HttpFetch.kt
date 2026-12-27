@@ -373,10 +373,9 @@ internal sealed interface FileBytesVerdict {
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
  * file, a calendar or contact file, a map or route file,
- * a torrent file, a subtitle or playlist file, a tracker
- * or chiptune file,
- * a font, a sound or a
- * video —
+ * a torrent file, a certificate or key file, a subtitle
+ * or playlist file, a tracker or chiptune file, a font, a
+ * sound or a video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
@@ -489,6 +488,10 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // header inside the prefix.
     if (looksLikeICalendar(prefix, length)) return "text/calendar"
     if (looksLikeVCard(prefix, length)) return "text/vcard"
+    // A certificate or key file before the PDF header
+    // likewise: its first line names the kind, and a header
+    // line under it can carry that header inside the prefix.
+    if (looksLikePem(prefix, length)) return "application/x-pem-file"
     // Subtitles and a playlist before the PDF header for the
     // same reason: each is plain text naming itself in its
     // first line, and a later line can carry that header
@@ -615,6 +618,13 @@ private fun couldBeFileKindStart(
     }
     if (kind == "text/vcard") {
         return couldBeTextKindStart(prefix, length, "begin:vcard")
+    }
+    // A certificate or key file cut off inside its first
+    // line still names itself as far as it goes, the same
+    // way; a body that is only a byte-order mark, or whose
+    // first line is already another opening, does not.
+    if (kind == "application/x-pem-file") {
+        return couldBePemStart(prefix, length)
     }
     // A subtitle or playlist cut off inside its first line
     // still names itself as far as it goes, the same way.
@@ -996,6 +1006,79 @@ private fun looksLikeICalendar(prefix: ByteArray, length: Int): Boolean =
 /** A contact card opening, judged the same way as a calendar. */
 private fun looksLikeVCard(prefix: ByteArray, length: Int): Boolean =
     matchesTextKindLine(prefix, length, "begin:vcard")
+
+/**
+ * The labels a certificate or key file's first line can
+ * carry between its dashes, in the lower case the text
+ * matching folds to. A label outside this list -- an
+ * armoured message of another family, say -- is not
+ * claimed as this kind, and a claimed one wearing it is
+ * refused, which is the safe side for a download. The
+ * binary spellings of a certificate or key open with a
+ * length, not a name, and stay unjudged under their own
+ * types.
+ */
+private val PEM_LABELS = listOf(
+    "certificate",
+    "trusted certificate",
+    "x509 certificate",
+    "attribute certificate",
+    "certificate request",
+    "new certificate request",
+    "x509 crl",
+    "crl",
+    "private key",
+    "encrypted private key",
+    "any private key",
+    "rsa private key",
+    "ec private key",
+    "dsa private key",
+    "openssh private key",
+    "ssh2 encrypted private key",
+    "public key",
+    "rsa public key",
+    "ssh2 public key",
+    "dh parameters",
+    "x9.42 dh parameters",
+    "ec parameters",
+    "parameters",
+    "cms",
+    "pkcs7",
+)
+
+/** A certificate or key opening, judged like a calendar. */
+private fun looksLikePem(prefix: ByteArray, length: Int): Boolean =
+    PEM_LABELS.any { label ->
+        matchesTextKindLine(prefix, length, "-----begin $label-----")
+    }
+
+/**
+ * Whether a body too short to hold a certificate or key
+ * file's whole first line could still be that line's
+ * start, in either case and past a byte-order mark. A
+ * body that is only the mark names nothing.
+ */
+private fun couldBePemStart(prefix: ByteArray, length: Int): Boolean {
+    val start = textKindStart(prefix, length)
+    val held = length - start
+    if (held <= 0) return false
+    val opening = buildString(held) {
+        for (at in start until length) {
+            val byte = prefix[at].toInt() and 0xFF
+            append(
+                if (byte in 'A'.code..'Z'.code) {
+                    (byte + 32).toChar()
+                } else {
+                    byte.toChar()
+                }
+            )
+        }
+    }
+    return PEM_LABELS.any { label ->
+        val line = "-----begin $label-----"
+        held < line.length && line.startsWith(opening)
+    }
+}
 
 /**
  * A WebVTT subtitle opening: its first line is the kind's
@@ -2530,6 +2613,14 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-bittorrent" to "application/x-bittorrent",
     "application/x-torrent" to "application/x-bittorrent",
     "application/torrent" to "application/x-bittorrent",
+    // The spellings a certificate or key file arrives
+    // under share the one opening, judged above, so the
+    // declared name is kept. The binary spellings stay
+    // unjudged, as their opening names nothing.
+    "application/x-pem-file" to "application/x-pem-file",
+    "application/pem-certificate-chain" to
+        "application/x-pem-file",
+    "application/x-pem-certificate" to "application/x-pem-file",
 )
 
 /**

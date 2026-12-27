@@ -107,7 +107,7 @@ object FileNames {
         "msix", "appx", "msixbundle", "appxbundle", "vsix",
         "nupkg", "ipa", "gem", "crate", "snap", "appimage",
         "crx", "xar", "pkg", "jar", "war", "ear", "kml", "kmz",
-        "gpx", "geojson", "tcx", "osm", "torrent",
+        "gpx", "geojson", "tcx", "osm", "torrent", "pem", "crt",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -387,6 +387,9 @@ object FileNames {
         "application/x-bittorrent" to "torrent",
         "application/x-torrent" to "torrent",
         "application/torrent" to "torrent",
+        "application/x-pem-file" to "pem",
+        "application/pem-certificate-chain" to "pem",
+        "application/x-pem-certificate" to "pem",
     )
 
     /**
