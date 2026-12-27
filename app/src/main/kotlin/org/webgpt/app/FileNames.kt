@@ -88,7 +88,8 @@ object FileNames {
         "aac", "exe", "dll", "elf", "dex", "chm", "msi", "parquet",
         "arrow", "avro", "h5", "hdf5", "npy", "gguf", "psd", "glb",
         "blend", "dwg", "qcow2", "vhdx", "vmdk", "vdi", "e01",
-        "simg", "squashfs", "cramfs",
+        "simg", "squashfs", "cramfs", "mobi", "azw", "azw3",
+        "djvu", "djv", "lit", "cbz", "cbr",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -197,6 +198,14 @@ object FileNames {
         "application/vnd.android.sparse-image" to "simg",
         "application/vnd.squashfs" to "squashfs",
         "application/x-cramfs" to "cramfs",
+        "application/x-mobipocket-ebook" to "mobi",
+        "application/vnd.amazon.ebook" to "azw",
+        "application/vnd.amazon.mobi8-ebook" to "azw3",
+        "image/vnd.djvu" to "djvu",
+        "application/x-djvu" to "djvu",
+        "application/x-ms-reader" to "lit",
+        "application/vnd.comicbook+zip" to "cbz",
+        "application/vnd.comicbook-rar" to "cbr",
     )
 
     /**

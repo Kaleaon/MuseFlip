@@ -371,8 +371,8 @@ internal sealed interface FileBytesVerdict {
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
- * file, a disk image, a font, a sound or a video — is judged the
- * same way: bytes naming
+ * file, a disk image, an ebook, a font, a sound or a video —
+ * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -453,6 +453,13 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // zip comes first: its first stored file can carry that
     // header inside the prefix, and the archive is the kind.
     if (looksLikeTar(prefix, length)) return "application/x-tar"
+    // A Mobipocket book before the PDF header likewise: its
+    // name sits at a fixed offset in the Palm database
+    // header, and the book's own opening records can carry
+    // that header inside the prefix.
+    if (looksLikeMobi(prefix, length)) {
+        return "application/x-mobipocket-ebook"
+    }
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -498,6 +505,16 @@ private fun couldBeFileKindStart(
     // than that is not one cut short, and a longer body has
     // already had its whole header judged above.
     if (kind == "application/x-tar") return false
+    // A Mobipocket book's name sits sixty bytes in, so a
+    // body cut off inside the name itself is the only short
+    // start that can be told from anything else; a shorter
+    // body is a header fragment, not a book.
+    if (kind == "application/x-mobipocket-ebook") {
+        return length in 61..67 && matchesAscii(
+            prefix, 60, length,
+            "bookmobi".substring(0, length - 60),
+        )
+    }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
         length < signature.size &&
@@ -609,6 +626,17 @@ private fun looksLikeTar(prefix: ByteArray, length: Int): Boolean {
     }
     return stored == unsigned || stored == signed
 }
+
+/**
+ * A Mobipocket book opening: the Palm database header every
+ * such book (the plain kind, and Amazon's AZW and AZW3
+ * spellings of it) carries, with its type and creator naming
+ * the book sixty bytes in. The first thirty-two bytes are
+ * the book's own name, so there is no signature at the very
+ * start to match.
+ */
+private fun looksLikeMobi(prefix: ByteArray, length: Int): Boolean =
+    matchesAscii(prefix, 60, length, "bookmobi")
 
 private const val PDF_HEADER = "%pdf-"
 
@@ -836,6 +864,16 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         listOf(0x45, 0x3D, 0xCD, 0x28),
         listOf(0x28, 0xCD, 0x3D, 0x45),
     ),
+    // Ebooks name themselves too, and a claimed one whose
+    // bytes name none of these is an error answer, not a
+    // book to hand a reader that would fail on it far from
+    // the download. A Microsoft Reader book opens with its
+    // own letters; a Mobipocket book is judged by the name
+    // in its header above, and a DjVu book, named with a
+    // picture type, by the signatures with the pictures
+    // below. A FictionBook is XML and stays unjudged, as a
+    // JSON error and an honest book open alike.
+    "application/x-ms-reader" to listOf(asciiSignature("ITOLITLS")),
 )
 
 /**
@@ -867,6 +905,12 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-7z-compressed" to "application/x-7z-compressed",
     "application/vnd.rar" to "application/vnd.rar",
     "application/x-rar-compressed" to "application/vnd.rar",
+    // A comic archive is a zip or a RAR inside, so the two
+    // spellings share those openings and keep their name.
+    "application/vnd.comicbook+zip" to "application/zip",
+    "application/x-cbz" to "application/zip",
+    "application/vnd.comicbook-rar" to "application/vnd.rar",
+    "application/x-cbr" to "application/vnd.rar",
     "application/msword" to "application/msword",
     "application/vnd.ms-excel" to "application/msword",
     "application/vnd.ms-powerpoint" to "application/msword",
@@ -1037,6 +1081,23 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/vnd.squashfs" to "application/vnd.squashfs",
     "application/x-squashfs" to "application/vnd.squashfs",
     "application/x-cramfs" to "application/x-cramfs",
+    // Amazon's spellings of a Mobipocket book share its
+    // header name, so the declared one is kept.
+    "application/x-mobipocket-ebook" to
+        "application/x-mobipocket-ebook",
+    "application/vnd.amazon.ebook" to
+        "application/x-mobipocket-ebook",
+    "application/vnd.amazon.mobi8-ebook" to
+        "application/x-mobipocket-ebook",
+    "application/x-ms-reader" to "application/x-ms-reader",
+    // A DjVu book is named with a picture type, so its
+    // signature lives with the pictures below; these
+    // spellings are the ones that arrive as plain
+    // downloads, and they share the family so the declared
+    // name is kept.
+    "image/vnd.djvu" to "image/vnd.djvu",
+    "application/x-djvu" to "image/vnd.djvu",
+    "application/djvu" to "image/vnd.djvu",
 )
 
 /**
@@ -1123,6 +1184,17 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // R10 (a later code in that shape is a newer drawing,
     // not an error), or one of the older dotted codes.
     "image/vnd.adobe.photoshop" to listOf(asciiSignature("8BPS")),
+    // A DjVu book or scan: the form opening, its size, and
+    // the kind word -- a single page, a bundled document or
+    // an included one.
+    "image/vnd.djvu" to listOf(
+        asciiSignature("AT&TFORM") + listOf(-1, -1, -1, -1) +
+            asciiSignature("DJVU"),
+        asciiSignature("AT&TFORM") + listOf(-1, -1, -1, -1) +
+            asciiSignature("DJVM"),
+        asciiSignature("AT&TFORM") + listOf(-1, -1, -1, -1) +
+            asciiSignature("DJVI"),
+    ),
     "image/vnd.dwg" to (0..99).map {
         asciiSignature("AC10" + it.toString().padStart(2, '0'))
     } + listOf(
