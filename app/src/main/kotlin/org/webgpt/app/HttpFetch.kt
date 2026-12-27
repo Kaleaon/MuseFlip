@@ -337,60 +337,61 @@ internal fun resolveImageMime(
     return "image/png"
 }
 
-/** How the first bytes of a page-handed file judged its label. */
-internal sealed interface HandedBytesVerdict {
+/** How the first bytes of a file judged its label. */
+internal sealed interface FileBytesVerdict {
     /** Save or share it under [mime], which the bytes may have corrected. */
-    data class Accepted(val mime: String) : HandedBytesVerdict
+    data class Accepted(val mime: String) : FileBytesVerdict
 
     /** A web page wearing a file's or picture's name; refuse it. */
-    object WebPage : HandedBytesVerdict
+    object WebPage : FileBytesVerdict
 
     /** Bytes that are not the claimed picture at all; refuse them. */
-    object NotImage : HandedBytesVerdict
+    object NotImage : FileBytesVerdict
 }
 
 /**
- * Judges a file the page itself hands over — a blob or data-URL
- * download, a share-file payload — by its first bytes, the way
- * the network fetches already judge theirs. Those paths trusted
- * the type the page named, so a sign-in page handed over as a
- * PDF was saved under the export's name, and a JPEG blob whose
- * type said PNG was shared or saved as a .png some receiving
- * apps refuse to open. A page opening under a label whose
- * honest bytes cannot open like one is refused (a page that
- * is itself the download, named .html, is not), a claimed
- * picture is resolved by its signature, and a generic body
- * whose bytes name a known picture takes that kind. Any other
- * declared type is taken at its word, as before.
+ * Judges a file by its first bytes against the type it was
+ * given, whether the page handed it over — a blob or data-URL
+ * download, a share-file payload — or a server sent it as a
+ * plain download. Those paths trusted the named type, so a
+ * sign-in page handed over as a PDF was saved under the
+ * export's name, and a JPEG whose type said PNG was shared or
+ * saved as a .png some receiving apps refuse to open. A page
+ * opening under a label whose honest bytes cannot open like
+ * one is refused (a page that is itself the download, named
+ * .html, is not), a claimed picture is resolved by its
+ * signature, and a generic body whose bytes name a known
+ * picture takes that kind. Any other declared type is taken
+ * at its word, as before.
  */
-internal fun judgeHandedBytes(
+internal fun judgeFileBytes(
     declaredMime: String?,
     htmlNamed: Boolean,
     prefix: ByteArray,
     length: Int,
-): HandedBytesVerdict {
+): FileBytesVerdict {
     if (declaredMime == "text/html" && !htmlNamed) {
-        return HandedBytesVerdict.WebPage
+        return FileBytesVerdict.WebPage
     }
     if (webPageCheckApplies(declaredMime, htmlNamed) &&
         looksLikeWebPage(prefix, length)
     ) {
-        return HandedBytesVerdict.WebPage
+        return FileBytesVerdict.WebPage
     }
     if (declaredMime != null && declaredMime.startsWith("image/")) {
         val resolved = resolveImageMime(declaredMime, prefix, length)
-            ?: return HandedBytesVerdict.NotImage
-        return HandedBytesVerdict.Accepted(resolved)
+            ?: return FileBytesVerdict.NotImage
+        return FileBytesVerdict.Accepted(resolved)
     }
     if (declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) {
         sniffImageMime(prefix, length)?.let {
-            return HandedBytesVerdict.Accepted(it)
+            return FileBytesVerdict.Accepted(it)
         }
-        return HandedBytesVerdict.Accepted(
+        return FileBytesVerdict.Accepted(
             declaredMime ?: FileNames.DEFAULT_MIME
         )
     }
-    return HandedBytesVerdict.Accepted(declaredMime)
+    return FileBytesVerdict.Accepted(declaredMime)
 }
 
 /**

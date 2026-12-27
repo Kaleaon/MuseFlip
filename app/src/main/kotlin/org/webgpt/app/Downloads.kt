@@ -288,7 +288,7 @@ internal class Downloads(private val activity: MainActivity) {
                 // saved under the export's name, a JPEG blob typed
                 // as PNG lands under its real kind, and bytes
                 // that are not the claimed picture are refused.
-                val verdict = judgeHandedBytes(
+                val verdict = judgeFileBytes(
                     FileNames.cleanMime(mime),
                     htmlNamed = fileName.endsWith(".html", ignoreCase = true) ||
                         fileName.endsWith(".htm", ignoreCase = true),
@@ -296,15 +296,15 @@ internal class Downloads(private val activity: MainActivity) {
                     minOf(bytes.size, 512),
                 )
                 val effectiveMime = when (verdict) {
-                    is HandedBytesVerdict.Accepted -> verdict.mime
-                    HandedBytesVerdict.WebPage -> {
+                    is FileBytesVerdict.Accepted -> verdict.mime
+                    FileBytesVerdict.WebPage -> {
                         toastRes(
                             R.string.download_failed_handed_webpage,
                             long = true,
                         )
                         return@startWorker
                     }
-                    HandedBytesVerdict.NotImage -> {
+                    FileBytesVerdict.NotImage -> {
                         toastRes(R.string.image_failed_not_image, long = true)
                         return@startWorker
                     }
@@ -472,7 +472,6 @@ internal class Downloads(private val activity: MainActivity) {
                 return
             }
 
-            val displayName = withMimeExtension(name, mime)
             // The declared length, read from the header so large files
             // and old Android versions both work. A connection that
             // drops mid-file can end the stream cleanly, and without
@@ -485,7 +484,7 @@ internal class Downloads(private val activity: MainActivity) {
             // is opened; an undeclared or understated one is caught by
             // counting below, so an endless stream cannot fill the phone.
             if (expected != null && expected > MAX_DOWNLOAD_BYTES) {
-                Log.e(TAG, "Download too large: $expected bytes ($displayName)")
+                Log.e(TAG, "Download too large: $expected bytes ($name)")
                 toastRes(R.string.download_too_large, long = true)
                 return
             }
@@ -511,7 +510,40 @@ internal class Downloads(private val activity: MainActivity) {
                 toastRes(R.string.download_failed_webpage, long = true)
                 return
             }
-            val opened = folder.open(displayName, knownMime(mime))
+            // The same first bytes judge a claimed picture, as
+            // they already do for a blob download and the image
+            // menu: a JPEG sent as PNG (or under the generic
+            // binary type) lands under its real kind instead of
+            // a .png some apps refuse to open, and an error body
+            // dressed as a picture is refused before any file
+            // opens instead of saved under a picture name. The
+            // web-page check above stays on the server's own
+            // declared type, so a type the listener guessed
+            // cannot exempt a sign-in page from it.
+            val verdict = judgeFileBytes(
+                mime,
+                htmlNamed = name.endsWith(".html", ignoreCase = true) ||
+                    name.endsWith(".htm", ignoreCase = true),
+                body.prefix,
+                body.prefixLength,
+            )
+            val effectiveMime = when (verdict) {
+                is FileBytesVerdict.Accepted -> verdict.mime
+                FileBytesVerdict.WebPage -> {
+                    Log.e(TAG, "Download got a web page for $name")
+                    runCatching { body.stream.close() }
+                    toastRes(R.string.download_failed_webpage, long = true)
+                    return
+                }
+                FileBytesVerdict.NotImage -> {
+                    Log.e(TAG, "Download got non-image bytes for $name")
+                    runCatching { body.stream.close() }
+                    toastRes(R.string.image_failed_not_image, long = true)
+                    return
+                }
+            }
+            val displayName = withMimeExtension(name, effectiveMime)
+            val opened = folder.open(displayName, knownMime(effectiveMime))
             target = opened
             // The server's own checksum, when it named one, is
             // checked over the same bytes that are saved; a
@@ -572,7 +604,7 @@ internal class Downloads(private val activity: MainActivity) {
                 return
             }
             Log.i(TAG, "Downloaded $total bytes (${opened.displayName})")
-            folder.scanLegacy(opened.legacyFile, mime)
+            folder.scanLegacy(opened.legacyFile, effectiveMime)
             toastRes(R.string.download_saved, opened.displayName, long = true)
         } catch (t: Throwable) {
             // Whatever partial file was written is not the download;

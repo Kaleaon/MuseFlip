@@ -126,7 +126,7 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
             // instead of shared under that name, and bytes that
             // are not the claimed picture are refused.
             var name = FileNames.sanitizeShared(fileName?.takeIf { it.isNotEmpty() } ?: "shared_file")
-            val verdict = judgeHandedBytes(
+            val verdict = judgeFileBytes(
                 declaredMime,
                 htmlNamed = name.endsWith(".html", ignoreCase = true) ||
                     name.endsWith(".htm", ignoreCase = true),
@@ -134,14 +134,14 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 minOf(bytes.size, 512),
             )
             val realMime = when (verdict) {
-                is HandedBytesVerdict.Accepted -> verdict.mime
-                HandedBytesVerdict.WebPage -> {
+                is FileBytesVerdict.Accepted -> verdict.mime
+                FileBytesVerdict.WebPage -> {
                     runCatching {
                         runOnUiThread { toastRes(R.string.share_failed_webpage) }
                     }
                     return@Thread
                 }
-                HandedBytesVerdict.NotImage -> {
+                FileBytesVerdict.NotImage -> {
                     runCatching {
                         runOnUiThread { toastRes(R.string.image_failed_not_image) }
                     }
