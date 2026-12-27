@@ -148,7 +148,8 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // this manager is cancelable, the forced-picker gate
         // (MainActivity) must stay up until a provider is picked —
         // and 1/2 jump straight to the Installed/Downloader tab (the
-        // number is in the tab label) instead of walking focus back
+        // number is in the tab label), 3 refreshes the Installed
+        // list and 4 opens Learn more, instead of walking focus back
         // up to the tabs from deep in a provider list. The tab and
         // volume keys work in the forced gate too; neither picks
         // anything. Home and End land on the first and last row of
@@ -192,6 +193,35 @@ class WebViewManagerDialog @JvmOverloads constructor(
                 }
                 KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
                     selectTab(R.id.btn_downloader)
+                    true
+                }
+                // 3 refreshes the Installed list, matching its
+                // label; the button lives on that tab, so on the
+                // Downloader tab the key is handed back instead of
+                // refreshing a list that is not on screen.
+                KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> {
+                    val installedShowing = dialogView
+                        .findViewById<View>(R.id.lay_installed)
+                        ?.visibility == View.VISIBLE
+                    if (installedShowing) {
+                        runCatching {
+                            dialogView.findViewById<View>(R.id.btn_refresh)
+                                ?.performClick()
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                // 4 opens Learn more, matching its label. OK is
+                // deliberately left unnumbered: it applies the
+                // marked provider and restarts, so no stray digit
+                // should be able to press it.
+                KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> {
+                    runCatching {
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                            ?.performClick()
+                    }
                     true
                 }
                 else -> false
