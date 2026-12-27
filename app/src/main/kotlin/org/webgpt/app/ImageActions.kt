@@ -201,9 +201,13 @@ internal class ImageActions(private val activity: MainActivity) {
             // share. Null beside a content encoding, whose
             // header counts encoded bytes.
             val expected = connection.declaredBodyLength()
+            // As in Downloads: a checksum the server named is
+            // checked over the bytes copied, so a right-sized
+            // wrong picture is not shared as the real one.
+            val digestCheck = BodyDigestCheck.of(connection)
             try {
                 val total = body.use { input ->
-                    FileOutputStream(file).use { copyCapped(input, it) }
+                    FileOutputStream(file).use { copyCapped(input, it, digestCheck) }
                 }
                 if (total < 0) {
                     runCatching { file.delete() }
@@ -222,6 +226,12 @@ internal class ImageActions(private val activity: MainActivity) {
                     Log.e(TAG, "Shared image truncated: $total of $expected bytes")
                     runCatching { file.delete() }
                     toastRes(R.string.download_incomplete, long = true)
+                    return@fetchImage
+                }
+                if (!digestCheck.matches()) {
+                    Log.e(TAG, "Shared image checksum mismatch")
+                    runCatching { file.delete() }
+                    toastRes(R.string.download_checksum_failed, long = true)
                     return@fetchImage
                 }
             } catch (t: Throwable) {
@@ -377,12 +387,13 @@ internal class ImageActions(private val activity: MainActivity) {
             // Null beside a content encoding, whose header counts
             // encoded bytes; the cap in copyCapped still applies.
             val expected = connection.declaredBodyLength()
+            val digestCheck = BodyDigestCheck.of(connection)
             var target: DownloadFolder.Target? = null
             try {
                 val opened = folder.open(fileName, mime)
                 target = opened
                 val total = body.use { input ->
-                    opened.stream.use { copyCapped(input, it) }
+                    opened.stream.use { copyCapped(input, it, digestCheck) }
                 }
                 if (total < 0) {
                     runCatching { folder.discard(opened) }
@@ -401,6 +412,13 @@ internal class ImageActions(private val activity: MainActivity) {
                     runCatching { folder.discard(opened) }
                     target = null
                     toastRes(R.string.download_incomplete, long = true)
+                    return@fetchImage
+                }
+                if (!digestCheck.matches()) {
+                    Log.e(TAG, "Image checksum mismatch ($fileName)")
+                    runCatching { folder.discard(opened) }
+                    target = null
+                    toastRes(R.string.download_checksum_failed, long = true)
                     return@fetchImage
                 }
                 runCatching { folder.scanLegacy(opened.legacyFile, mime) }
@@ -539,7 +557,11 @@ internal class ImageActions(private val activity: MainActivity) {
      * -1 as soon as the stream passes the cap, so a mislabelled or
      * endless image cannot fill the cache or the Download folder.
      */
-    private fun copyCapped(input: InputStream, output: OutputStream): Long {
+    private fun copyCapped(
+        input: InputStream,
+        output: OutputStream,
+        digestCheck: BodyDigestCheck,
+    ): Long {
         val buffer = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
@@ -550,6 +572,7 @@ internal class ImageActions(private val activity: MainActivity) {
             if (read == 0) throw java.io.IOException("image download stalled")
             total += read
             if (total > MAX_IMAGE_BYTES) return -1
+            digestCheck.update(buffer, 0, read)
             output.write(buffer, 0, read)
         }
     }

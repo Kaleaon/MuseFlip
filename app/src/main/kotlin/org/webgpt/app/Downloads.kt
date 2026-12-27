@@ -481,6 +481,11 @@ internal class Downloads(private val activity: MainActivity) {
             }
             val opened = folder.open(displayName, knownMime(mime))
             target = opened
+            // The server's own checksum, when it named one, is
+            // checked over the same bytes that are saved; a
+            // right-sized body with wrong bytes in it would
+            // otherwise pass the length check below as whole.
+            val digestCheck = BodyDigestCheck.of(connection)
             var total = 0L
             var tooLarge = false
             body.stream.use { input ->
@@ -493,6 +498,7 @@ internal class Downloads(private val activity: MainActivity) {
                         // this worker for good; treat it as a stall.
                         if (read == 0) throw java.io.IOException("download stalled")
                         total += read
+                        digestCheck.update(buffer, 0, read)
                         if (total > MAX_DOWNLOAD_BYTES) {
                             tooLarge = true
                             break
@@ -524,6 +530,13 @@ internal class Downloads(private val activity: MainActivity) {
                 folder.discard(opened)
                 target = null
                 toastRes(R.string.download_incomplete, long = true)
+                return
+            }
+            if (!digestCheck.matches()) {
+                Log.e(TAG, "Download checksum mismatch ($displayName)")
+                folder.discard(opened)
+                target = null
+                toastRes(R.string.download_checksum_failed, long = true)
                 return
             }
             Log.i(TAG, "Downloaded $total bytes (${opened.displayName})")

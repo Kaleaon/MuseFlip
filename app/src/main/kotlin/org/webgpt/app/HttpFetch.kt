@@ -1,10 +1,12 @@
 package org.webgpt.app
 
+import android.util.Base64
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -267,6 +269,116 @@ internal fun HttpURLConnection.declaredBodyLength(): Long? {
     return getHeaderField("Content-Length")
         ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 }
+
+/**
+ * The server's own checksum for the body, checked while it is
+ * copied, or a check that always passes when none was named.
+ *
+ * Length alone cannot catch a body that arrived the right size
+ * but with wrong bytes in it — a proxy or storage host serving a
+ * stale or damaged copy of exactly the declared length passes
+ * every counting check and is saved as the real download or
+ * picture. A server that names a digest has said what the bytes
+ * must hash to, so they are held to it: Repr-Digest covers the
+ * representation data this app saves, and Content-Digest covers
+ * the content as sent, which is the same bytes only when no
+ * content encoding wraps them (beside gzip it would hash the
+ * encoded stream, so it is not read there). Only sha-256 and
+ * sha-512 count; a weaker or malformed value names no check,
+ * as a junk Retry-After names no wait, instead of failing a
+ * download over a header this app cannot use. Contradictory
+ * values for one algorithm are kept both, so they fail: at
+ * most one of them can be the body that arrived.
+ */
+internal class BodyDigestCheck private constructor(
+    private val checks: List<Pair<MessageDigest, ByteArray>>,
+) {
+    private var verdict: Boolean? = null
+
+    /** Whether the server named a usable digest at all. */
+    val named: Boolean get() = checks.isNotEmpty()
+
+    fun update(buffer: ByteArray, offset: Int, length: Int) {
+        for ((digest, _) in checks) digest.update(buffer, offset, length)
+    }
+
+    /** True when every named digest matches the bytes fed in. */
+    fun matches(): Boolean {
+        verdict?.let { return it }
+        val result = checks.all { (digest, expected) ->
+            MessageDigest.isEqual(digest.digest(), expected)
+        }
+        verdict = result
+        return result
+    }
+
+    companion object {
+        internal fun of(connection: HttpURLConnection): BodyDigestCheck {
+            val named = ArrayList<Pair<String, ByteArray>>()
+            named += parseDigestHeaders(connection.headerValues("Repr-Digest"))
+            if (connection.contentEncodingTokens().isEmpty()) {
+                named += parseDigestHeaders(connection.headerValues("Content-Digest"))
+            }
+            val checks = named
+                .distinctBy { (algorithm, expected) ->
+                    algorithm + ":" + expected.joinToString(",")
+                }
+                .map { (algorithm, expected) ->
+                    MessageDigest.getInstance(algorithm) to expected
+                }
+            return BodyDigestCheck(checks)
+        }
+    }
+}
+
+/** Every value of [name], however the server capitalised it. */
+private fun HttpURLConnection.headerValues(name: String): List<String> =
+    runCatching {
+        headerFields.entries
+            .filter { it.key != null && it.key.equals(name, ignoreCase = true) }
+            .flatMap { it.value.orEmpty() }
+    }.getOrDefault(emptyList())
+
+/**
+ * Usable digests from structured-field dictionary values such as
+ * sha-256=:base64:, sha-512=:base64: — parameters after a
+ * semicolon are not part of the value. Anything else (another
+ * algorithm, a value not wrapped in colons, base64 that does
+ * not decode to that algorithm's length) is passed over.
+ */
+internal fun parseDigestHeaders(values: List<String>): List<Pair<String, ByteArray>> {
+    val found = ArrayList<Pair<String, ByteArray>>()
+    for (value in values) {
+        if (value.length > MAX_DIGEST_HEADER_CHARS) continue
+        for (entry in value.split(',')) {
+            if (found.size >= MAX_DIGEST_ENTRIES) return found
+            val pair = entry.substringBefore(';')
+            val equals = pair.indexOf('=')
+            if (equals < 0) continue
+            val (algorithm, length) = when (
+                pair.substring(0, equals).trim().lowercase(Locale.ROOT)
+            ) {
+                "sha-256" -> "SHA-256" to 32
+                "sha-512" -> "SHA-512" to 64
+                else -> continue
+            }
+            val encoded = pair.substring(equals + 1).trim()
+            if (encoded.length < 2 || !encoded.startsWith(":") ||
+                !encoded.endsWith(":")
+            ) {
+                continue
+            }
+            val decoded = runCatching {
+                Base64.decode(encoded.substring(1, encoded.length - 1), Base64.DEFAULT)
+            }.getOrNull() ?: continue
+            if (decoded.size == length) found += algorithm to decoded
+        }
+    }
+    return found
+}
+
+private const val MAX_DIGEST_HEADER_CHARS = 4096
+private const val MAX_DIGEST_ENTRIES = 8
 
 /**
  * How long a refused fetch should wait before trying again, in
