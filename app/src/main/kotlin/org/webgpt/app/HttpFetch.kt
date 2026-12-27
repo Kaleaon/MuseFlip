@@ -371,7 +371,8 @@ internal sealed interface FileBytesVerdict {
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
- * file, a font, a sound or a video — is judged the same way: bytes naming
+ * file, a disk image, a font, a sound or a video — is judged the
+ * same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -798,6 +799,43 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("BLENDER-"),
         asciiSignature("BLENDER_"),
     ),
+    // Disk images name themselves at the opening too, and a
+    // claimed one whose bytes name none of these is an error
+    // answer, not an image to hand a hypervisor or a flashing
+    // tool that would fail on it far from the download. The
+    // kinds whose name sits elsewhere stay unjudged rather
+    // than guessed at: a legacy VHD and a Mac disk image
+    // carry theirs in a trailer at the end, and an ISO image
+    // names itself tens of kilobytes in, past what is read
+    // here. A VMDK descriptor is plain text and likewise
+    // stays unjudged; only its binary extent is judged. A
+    // VirtualBox image opens with its banner in either the
+    // Oracle or the older Sun spelling.
+    "application/x-qemu-disk" to listOf(
+        asciiSignature("QFI") + listOf(0xFB),
+    ),
+    "application/x-vhdx" to listOf(asciiSignature("vhdxfile")),
+    "application/x-vmdk" to listOf(asciiSignature("KDMV")),
+    "application/x-virtualbox-vdi" to listOf(
+        asciiSignature("<<< Oracle VM VirtualBox Disk Image >>>"),
+        asciiSignature("<<< Sun xVM VirtualBox Disk Image >>>"),
+    ),
+    "application/x-ewf" to listOf(
+        asciiSignature("EVF") + listOf(0x09, 0x0D, 0x0A, 0xFF, 0x00),
+    ),
+    "application/vnd.android.sparse-image" to listOf(
+        listOf(0x3A, 0xFF, 0x26, 0xED),
+    ),
+    // Two read-only Linux filesystem images, each naming
+    // itself in either byte order.
+    "application/vnd.squashfs" to listOf(
+        asciiSignature("hsqs"),
+        asciiSignature("sqsh"),
+    ),
+    "application/x-cramfs" to listOf(
+        listOf(0x45, 0x3D, 0xCD, 0x28),
+        listOf(0x28, 0xCD, 0x3D, 0x45),
+    ),
 )
 
 /**
@@ -983,6 +1021,22 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-acad" to "image/vnd.dwg",
     "application/dwg" to "image/vnd.dwg",
     "application/x-dwg" to "image/vnd.dwg",
+    "application/x-qemu-disk" to "application/x-qemu-disk",
+    "application/x-qcow2" to "application/x-qemu-disk",
+    "application/x-vhdx" to "application/x-vhdx",
+    "application/x-vmdk" to "application/x-vmdk",
+    "application/vnd.vmware.vmdk" to "application/x-vmdk",
+    "application/x-virtualbox-vdi" to
+        "application/x-virtualbox-vdi",
+    "application/x-vdi" to "application/x-virtualbox-vdi",
+    "application/x-ewf" to "application/x-ewf",
+    "application/vnd.android.sparse-image" to
+        "application/vnd.android.sparse-image",
+    "application/x-android-sparse-image" to
+        "application/vnd.android.sparse-image",
+    "application/vnd.squashfs" to "application/vnd.squashfs",
+    "application/x-squashfs" to "application/vnd.squashfs",
+    "application/x-cramfs" to "application/x-cramfs",
 )
 
 /**

@@ -87,7 +87,8 @@ object FileNames {
         "sqlite3", "wasm", "cab", "rpm", "deb", "aiff", "amr", "awb",
         "aac", "exe", "dll", "elf", "dex", "chm", "msi", "parquet",
         "arrow", "avro", "h5", "hdf5", "npy", "gguf", "psd", "glb",
-        "blend", "dwg",
+        "blend", "dwg", "qcow2", "vhdx", "vmdk", "vdi", "e01",
+        "simg", "squashfs", "cramfs",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -188,6 +189,14 @@ object FileNames {
         "application/x-blender" to "blend",
         "image/vnd.dwg" to "dwg",
         "application/acad" to "dwg",
+        "application/x-qemu-disk" to "qcow2",
+        "application/x-vhdx" to "vhdx",
+        "application/x-vmdk" to "vmdk",
+        "application/x-virtualbox-vdi" to "vdi",
+        "application/x-ewf" to "e01",
+        "application/vnd.android.sparse-image" to "simg",
+        "application/vnd.squashfs" to "squashfs",
+        "application/x-cramfs" to "cramfs",
     )
 
     /**
