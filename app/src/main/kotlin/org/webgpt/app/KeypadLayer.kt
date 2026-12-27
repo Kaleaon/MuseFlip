@@ -197,7 +197,9 @@ internal class KeypadLayer(
             // (the Schok keypad has none of them): the headset button
             // is the Call key by another name, so it starts or ends
             // voice; next/previous track jump between chat messages
-            // like the menu rows; fast-forward/rewind scroll the
+            // like the menu rows, and Channel Up/Down on a remote or
+            // keyboard that carries them do the same; fast-forward/
+            // rewind and skip-forward/skip-backward scroll the
             // visible page, repeats counting so holding one keeps
             // scrolling. Play/pause, stop and mute are deliberately
             // not borrowed — they stay the system's, so music or a
@@ -205,14 +207,16 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_HEADSETHOOK -> {
                 if (event.repeatCount == 0) toggleVoice()
             }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> {
                 if (event.repeatCount == 0) jumpMessage(next = true)
             }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                 if (event.repeatCount == 0) jumpMessage(next = false)
             }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> eval("scrollPage(1)")
-            KeyEvent.KEYCODE_MEDIA_REWIND -> eval("scrollPage(-1)")
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> eval("scrollPage(1)")
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> eval("scrollPage(-1)")
             // Plain Up/Down scroll (caret while typing); Alt+Up/Down
             // jump to the previous / next message, the chat-app
             // chord, explicit like Alt+Left so it acts while typing
@@ -2907,8 +2911,12 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_MEDIA_NEXT,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
             KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_VOLUME_UP,
