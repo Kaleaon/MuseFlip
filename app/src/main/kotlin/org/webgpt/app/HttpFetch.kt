@@ -370,8 +370,8 @@ internal sealed interface FileBytesVerdict {
  * signature, and a generic body whose bytes name a known
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
- * or package, a database, a font, a sound or a video — is
- * judged the same way: bytes naming
+ * or package, a database, a program, a font, a sound or a
+ * video — is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -728,6 +728,33 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // and the newline in each keeps them told apart.
     "audio/amr" to listOf(asciiSignature("#!AMR\n")),
     "audio/amr-wb" to listOf(asciiSignature("#!AMR-WB\n")),
+    // Programs name themselves at the opening too, and a
+    // claimed program whose bytes name none of these is an
+    // error answer, not something to hand an installer or a
+    // loader. The ELF opening covers executables, shared
+    // libraries and object files alike; the declared type
+    // tells those apart. A Windows program or library opens
+    // with the DOS letters every such file still carries.
+    // A Mac program's magic reads either way round, 32- or
+    // 64-bit; the fat-binary magic is left out, as it is
+    // also a Java class file's, and the bytes alone cannot
+    // say which of the two arrived.
+    "application/x-elf" to listOf(listOf(0x7F) + asciiSignature("ELF")),
+    "application/vnd.microsoft.portable-executable" to
+        listOf(asciiSignature("MZ")),
+    "application/x-mach-binary" to listOf(
+        listOf(0xFE, 0xED, 0xFA, 0xCE),
+        listOf(0xFE, 0xED, 0xFA, 0xCF),
+        listOf(0xCE, 0xFA, 0xED, 0xFE),
+        listOf(0xCF, 0xFA, 0xED, 0xFE),
+    ),
+    // Android bytecode, plain and optimised, and a compiled
+    // Windows help file.
+    "application/vnd.android.dex" to listOf(
+        asciiSignature("dex\n"),
+        asciiSignature("dey\n"),
+    ),
+    "application/vnd.ms-htmlhelp" to listOf(asciiSignature("ITSF")),
 )
 
 /**
@@ -849,6 +876,36 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "audio/amr-wb" to "audio/amr-wb",
     "audio/aac" to "aac",
     "audio/x-aac" to "aac",
+    "application/x-elf" to "application/x-elf",
+    "application/x-object" to "application/x-elf",
+    "application/x-sharedlib" to "application/x-elf",
+    "application/x-pie-executable" to "application/x-elf",
+    "application/vnd.microsoft.portable-executable" to
+        "application/vnd.microsoft.portable-executable",
+    "application/x-msdos-program" to
+        "application/vnd.microsoft.portable-executable",
+    "application/x-ms-dos-executable" to
+        "application/vnd.microsoft.portable-executable",
+    // The generic download type some servers use for a
+    // Windows program is left unjudged: it is also sent for
+    // installer packages, whose bytes are the compound-file
+    // kind below, and judging it as a program would rename
+    // those. The plain executable type is left out for the
+    // same reason in the other direction: a script wearing
+    // it opens with its interpreter line, not a program
+    // magic, and refusing it would lose a real download.
+    "application/x-mach-binary" to "application/x-mach-binary",
+    "application/vnd.android.dex" to "application/vnd.android.dex",
+    "application/x-dex" to "application/vnd.android.dex",
+    "application/vnd.ms-htmlhelp" to "application/vnd.ms-htmlhelp",
+    // A Windows installer package and an Outlook message
+    // are compound files inside, like the legacy Office
+    // documents above, so they share that opening and keep
+    // their declared name instead of being renamed a
+    // document.
+    "application/x-msi" to "application/msword",
+    "application/vnd.ms-installer" to "application/msword",
+    "application/vnd.ms-outlook" to "application/msword",
 )
 
 /**
