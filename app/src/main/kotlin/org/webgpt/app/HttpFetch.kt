@@ -369,8 +369,9 @@ internal sealed interface FileBytesVerdict {
  * .html, is not), a claimed picture is resolved by its
  * signature, and a generic body whose bytes name a known
  * picture takes that kind. A claimed file kind whose opening
- * this app knows — a PDF, a zip-family document, an archive,
- * a font, a sound or a video — is judged the same way: bytes naming
+ * this app knows — a PDF, a zip-family document, an archive
+ * or package, a database, a font, a sound or a video — is
+ * judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -446,6 +447,7 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
         if (signatures.any { signatureMatches(prefix, length, it) }) return mime
     }
     if (looksLikeMp3(prefix, length)) return "audio/mpeg"
+    if (looksLikeAac(prefix, length)) return "audio/aac"
     // A tar before the PDF header, for the same reason the
     // zip comes first: its first stored file can carry that
     // header inside the prefix, and the archive is the kind.
@@ -490,6 +492,7 @@ private fun couldBeFileKindStart(
         }
     }
     if (kind == "mp3") return length < 3 && looksLikeMp3Start(prefix, length)
+    if (kind == "aac") return length < 3 && looksLikeAacStart(prefix, length)
     // A tar's first block is 512 bytes, so a body shorter
     // than that is not one cut short, and a longer body has
     // already had its whole header judged above.
@@ -526,6 +529,32 @@ private fun looksLikeMp3Start(prefix: ByteArray, length: Int): Boolean {
     val second = prefix[1].toInt() and 0xFF
     return (first == 0xFF && second and 0xE0 == 0xE0 && second and 0x06 != 0) ||
         (first == 'I'.code && second == 'D'.code)
+}
+
+/**
+ * An AAC opening in its ADTS framing: the twelve-bit sync
+ * with the layer bits zero — what tells it from an MP3 frame,
+ * whose layer is never zero — and a sampling index that is
+ * not the reserved value. A bare sync alone is common enough
+ * in other binary data that claiming it would misname generic
+ * downloads, as with MP3.
+ */
+private fun looksLikeAac(prefix: ByteArray, length: Int): Boolean {
+    if (length < 3) return false
+    val second = prefix[1].toInt() and 0xFF
+    val third = prefix[2].toInt() and 0xFF
+    return (prefix[0].toInt() and 0xFF) == 0xFF &&
+        (second == 0xF1 || second == 0xF9) &&
+        third and 0x3C != 0x3C
+}
+
+/** The first bytes of an ADTS header. */
+private fun looksLikeAacStart(prefix: ByteArray, length: Int): Boolean {
+    if (length == 0) return false
+    if ((prefix[0].toInt() and 0xFF) != 0xFF) return false
+    if (length == 1) return true
+    val second = prefix[1].toInt() and 0xFF
+    return second == 0xF1 || second == 0xF9
 }
 
 /**
@@ -673,6 +702,32 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("ttcf"),
     ),
     "font/otf" to listOf(asciiSignature("OTTO")),
+    // A rich-text document and a PostScript one: words, but
+    // words with an opening no error answer wears by chance.
+    "application/rtf" to listOf(asciiSignature("{\\rtf")),
+    "application/postscript" to listOf(asciiSignature("%!PS")),
+    // A SQLite database names itself whole, NUL and all.
+    "application/vnd.sqlite3" to listOf(
+        asciiSignature("SQLite format 3") + listOf(0),
+    ),
+    "application/wasm" to listOf(listOf(0x00, 0x61, 0x73, 0x6D)),
+    // Installable packages and the archive a Debian package
+    // is: a claimed package whose bytes name none of these
+    // is an error answer, not something to hand an installer.
+    "application/vnd.ms-cab-compressed" to
+        listOf(asciiSignature("MSCF")),
+    "application/x-rpm" to listOf(listOf(0xED, 0xAB, 0xEE, 0xDB)),
+    "application/x-archive" to listOf(asciiSignature("!<arch>\n")),
+    "audio/x-aiff" to listOf(
+        asciiSignature("FORM") + listOf(-1, -1, -1, -1) +
+            asciiSignature("AIFF"),
+        asciiSignature("FORM") + listOf(-1, -1, -1, -1) +
+            asciiSignature("AIFC"),
+    ),
+    // The wideband kind's opening extends the plain one's,
+    // and the newline in each keeps them told apart.
+    "audio/amr" to listOf(asciiSignature("#!AMR\n")),
+    "audio/amr-wb" to listOf(asciiSignature("#!AMR-WB\n")),
 )
 
 /**
@@ -762,6 +817,38 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-font-ttf" to "font/ttf",
     "font/otf" to "font/otf",
     "application/x-font-otf" to "font/otf",
+    "application/rtf" to "application/rtf",
+    "text/rtf" to "application/rtf",
+    "application/x-rtf" to "application/rtf",
+    "application/postscript" to "application/postscript",
+    "application/x-postscript" to "application/postscript",
+    "application/eps" to "application/postscript",
+    "application/x-eps" to "application/postscript",
+    "application/vnd.sqlite3" to "application/vnd.sqlite3",
+    "application/x-sqlite3" to "application/vnd.sqlite3",
+    "application/sqlite3" to "application/vnd.sqlite3",
+    "application/x-sqlite" to "application/vnd.sqlite3",
+    "application/sqlite" to "application/vnd.sqlite3",
+    "application/wasm" to "application/wasm",
+    "application/vnd.ms-cab-compressed" to
+        "application/vnd.ms-cab-compressed",
+    "application/x-cab-compressed" to
+        "application/vnd.ms-cab-compressed",
+    "application/x-rpm" to "application/x-rpm",
+    "application/rpm" to "application/x-rpm",
+    "application/x-redhat-package-manager" to "application/x-rpm",
+    // A Debian package is an ar archive, so the two share
+    // one opening and the declared name is kept.
+    "application/x-archive" to "application/x-archive",
+    "application/vnd.debian.binary-package" to
+        "application/x-archive",
+    "application/x-deb" to "application/x-archive",
+    "audio/x-aiff" to "audio/x-aiff",
+    "audio/aiff" to "audio/x-aiff",
+    "audio/amr" to "audio/amr",
+    "audio/amr-wb" to "audio/amr-wb",
+    "audio/aac" to "aac",
+    "audio/x-aac" to "aac",
 )
 
 /**

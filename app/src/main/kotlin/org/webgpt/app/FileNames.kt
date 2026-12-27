@@ -83,7 +83,9 @@ object FileNames {
         "md", "txt", "html", "htm", "csv", "json", "png", "jpg", "jpeg",
         "webp", "gif", "svg", "avif", "bmp", "mp3", "ogg", "wav", "mp4",
         "webm", "mov", "epub", "ics", "vcf", "tar", "bz2", "xz", "zst",
-        "mid", "avi", "flv", "woff", "woff2", "ttf", "otf",
+        "mid", "avi", "flv", "woff", "woff2", "ttf", "otf", "rtf", "ps",
+        "sqlite3", "wasm", "cab", "rpm", "deb", "aiff", "amr", "awb",
+        "aac",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -150,6 +152,21 @@ object FileNames {
         "font/woff2" to "woff2",
         "font/ttf" to "ttf",
         "font/otf" to "otf",
+        "application/rtf" to "rtf",
+        "text/rtf" to "rtf",
+        "application/postscript" to "ps",
+        "application/eps" to "eps",
+        "application/vnd.sqlite3" to "sqlite3",
+        "application/wasm" to "wasm",
+        "application/vnd.ms-cab-compressed" to "cab",
+        "application/x-rpm" to "rpm",
+        "application/x-archive" to "a",
+        "application/vnd.debian.binary-package" to "deb",
+        "audio/x-aiff" to "aiff",
+        "audio/aiff" to "aiff",
+        "audio/amr" to "amr",
+        "audio/amr-wb" to "awb",
+        "audio/aac" to "aac",
     )
 
     /**
