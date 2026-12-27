@@ -370,8 +370,8 @@ internal sealed interface FileBytesVerdict {
  * signature, and a generic body whose bytes name a known
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
- * or package, a database, a program, a data file, a font, a
- * sound or a video — is judged the same way: bytes naming
+ * or package, a database, a program, a data file, a design
+ * file, a font, a sound or a video — is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -782,6 +782,22 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     "application/x-npy" to
         listOf(listOf(0x93) + asciiSignature("NUMPY")),
     "application/x-gguf" to listOf(asciiSignature("GGUF")),
+    // Design files name themselves too, and a claimed one
+    // whose bytes name none of these is an error answer, not
+    // a scene or drawing to hand an editor that would fail
+    // on it far from the download. A binary glTF carries its
+    // version after the magic, 1 or 2; the text kind is JSON
+    // and stays unjudged, as a JSON error and an honest scene
+    // open alike. A Blender file names its pointer size and
+    // byte order after the word, in either spelling.
+    "model/gltf-binary" to listOf(
+        asciiSignature("glTF") + listOf(0x01, 0x00, 0x00, 0x00),
+        asciiSignature("glTF") + listOf(0x02, 0x00, 0x00, 0x00),
+    ),
+    "application/x-blender" to listOf(
+        asciiSignature("BLENDER-"),
+        asciiSignature("BLENDER_"),
+    ),
 )
 
 /**
@@ -952,6 +968,21 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/hdf5" to "application/x-hdf5",
     "application/x-npy" to "application/x-npy",
     "application/x-gguf" to "application/x-gguf",
+    "model/gltf-binary" to "model/gltf-binary",
+    "application/x-blender" to "application/x-blender",
+    // A Photoshop document and a DWG drawing are named with
+    // picture types, so their signatures live with the
+    // pictures below; these spellings are the ones that
+    // arrive as plain downloads, and they share the family
+    // so the declared name is kept.
+    "image/vnd.adobe.photoshop" to "image/vnd.adobe.photoshop",
+    "application/x-photoshop" to "image/vnd.adobe.photoshop",
+    "application/photoshop" to "image/vnd.adobe.photoshop",
+    "image/vnd.dwg" to "image/vnd.dwg",
+    "application/acad" to "image/vnd.dwg",
+    "application/x-acad" to "image/vnd.dwg",
+    "application/dwg" to "image/vnd.dwg",
+    "application/x-dwg" to "image/vnd.dwg",
 )
 
 /**
@@ -1031,6 +1062,19 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
             0x0D, 0x0A, 0x87, 0x0A,
         ),
         ftypSignature("jp2 "),
+    ),
+    // A Photoshop document opens with its signature and
+    // version word; a DWG drawing opens with its release
+    // code, AC10 and two digits for every release since
+    // R10 (a later code in that shape is a newer drawing,
+    // not an error), or one of the older dotted codes.
+    "image/vnd.adobe.photoshop" to listOf(asciiSignature("8BPS")),
+    "image/vnd.dwg" to (0..99).map {
+        asciiSignature("AC10" + it.toString().padStart(2, '0'))
+    } + listOf(
+        asciiSignature("AC1.2"), asciiSignature("AC1.3"),
+        asciiSignature("AC1.4"), asciiSignature("AC2.10"),
+        asciiSignature("AC2.21"), asciiSignature("AC2.22"),
     ),
 )
 

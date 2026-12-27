@@ -86,7 +86,8 @@ object FileNames {
         "mid", "avi", "flv", "woff", "woff2", "ttf", "otf", "rtf", "ps",
         "sqlite3", "wasm", "cab", "rpm", "deb", "aiff", "amr", "awb",
         "aac", "exe", "dll", "elf", "dex", "chm", "msi", "parquet",
-        "arrow", "avro", "h5", "hdf5", "npy", "gguf",
+        "arrow", "avro", "h5", "hdf5", "npy", "gguf", "psd", "glb",
+        "blend", "dwg",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -181,6 +182,12 @@ object FileNames {
         "application/x-hdf5" to "h5",
         "application/x-npy" to "npy",
         "application/x-gguf" to "gguf",
+        "image/vnd.adobe.photoshop" to "psd",
+        "application/x-photoshop" to "psd",
+        "model/gltf-binary" to "glb",
+        "application/x-blender" to "blend",
+        "image/vnd.dwg" to "dwg",
+        "application/acad" to "dwg",
     )
 
     /**
