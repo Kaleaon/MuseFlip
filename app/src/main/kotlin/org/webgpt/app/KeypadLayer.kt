@@ -320,6 +320,32 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_SETTINGS -> {
                 if (event.repeatCount == 0) openSettings()
             }
+            // The other dedicated keys some phones and keyboards carry
+            // (the Schok keypad has none of them), each its menu row
+            // without the menu and with its guards: Bookmark lists
+            // Saved pages like Ctrl+B, Info shows the page address
+            // like F12, Guide opens this keypad help like F1,
+            // Explorer goes to the muse.ai home page like Alt+Home
+            // (popup refusal included), and Envelope shares the page
+            // on screen like the Share row. All work while typing
+            // too; the dialog or sheet they open is the point.
+            KeyEvent.KEYCODE_BOOKMARK -> {
+                if (event.repeatCount == 0) showSavedPages()
+            }
+            KeyEvent.KEYCODE_INFO -> {
+                if (event.repeatCount == 0) showPageAddress()
+            }
+            KeyEvent.KEYCODE_GUIDE -> {
+                if (event.repeatCount == 0) showHelp()
+            }
+            KeyEvent.KEYCODE_EXPLORER -> {
+                if (event.repeatCount == 0) goHome()
+            }
+            KeyEvent.KEYCODE_ENVELOPE -> {
+                if (event.repeatCount == 0) {
+                    activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
+                }
+            }
             // Function keys on a Bluetooth keyboard, browser meanings:
             // F1 opens this keypad help, F2 edits the last message (the
             // standard edit key, the menu row with its guards), F3 steps the find highlights (Shift+F3 back; repeats
@@ -2891,6 +2917,11 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_CAMERA,
             KeyEvent.KEYCODE_SETTINGS,
+            KeyEvent.KEYCODE_BOOKMARK,
+            KeyEvent.KEYCODE_INFO,
+            KeyEvent.KEYCODE_GUIDE,
+            KeyEvent.KEYCODE_EXPLORER,
+            KeyEvent.KEYCODE_ENVELOPE,
             KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F2,
             KeyEvent.KEYCODE_F3,
