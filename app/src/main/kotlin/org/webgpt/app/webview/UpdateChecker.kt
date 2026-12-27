@@ -1,8 +1,11 @@
 package org.webgpt.app.webview
 
 import org.webgpt.app.SiteConfig
+import org.webgpt.app.declaredBodyLength
+import org.webgpt.app.decodedBodyStream
 import org.webgpt.app.declaresPartialBody
 import org.webgpt.app.isWholeBodyStatus
+import org.webgpt.app.openHttpFollowingRedirects
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -12,7 +15,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 
@@ -393,17 +395,25 @@ object UpdateChecker {
     }
 
     private fun downloadText(url: String): String {
-        val conn = open(url)
+        val conn = open(url, "application/vnd.github+json")
         try {
             // Whole-body statuses only: a 206 slice of the
             // release list, or a status body, is not the list.
             check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
                 "update check failed (HTTP ${conn.responseCode})"
             }
-            val bytes = conn.inputStream.use { input ->
+            // A declared size past the cap is refused before the
+            // body is read; beside a content encoding the header
+            // counts encoded bytes and is not read at all, and
+            // the counting below caps the decoded stream instead.
+            val expected = conn.declaredBodyLength()
+            check(expected == null || expected <= MAX_RELEASES_BYTES) {
+                "release list too large"
+            }
+            var total = 0L
+            val bytes = conn.decodedBodyStream().use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
-                var total = 0L
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
@@ -416,6 +426,15 @@ object UpdateChecker {
                 }
                 out.toByteArray()
             }
+            // A connection that drops mid-list can end the stream
+            // cleanly; without the declared-length check the short
+            // body reaches the JSON parser as a mystery instead of
+            // the incomplete answer it is. An empty body is no
+            // list either.
+            check(total > 0L) { "update check arrived empty" }
+            check(expected == null || total == expected) {
+                "update check incomplete ($total of $expected bytes)"
+            }
             return String(bytes, Charsets.UTF_8)
         } finally {
             conn.disconnect()
@@ -423,17 +442,26 @@ object UpdateChecker {
     }
 
     private fun downloadToFile(url: String, dest: File, maxBytes: Long) {
-        val conn = open(url)
+        val conn = open(url, "application/octet-stream")
         try {
             // Whole-body statuses only: a 206 slice of the APK
             // is not the update, however well its length matches.
             check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
                 "download failed (HTTP ${conn.responseCode})"
             }
-            conn.inputStream.use { input ->
+            // A declared size past the ceiling is refused before
+            // the partial file is opened; beside a content
+            // encoding the header counts encoded bytes and is
+            // not read at all, and the counting below caps the
+            // decoded stream instead.
+            val expected = conn.declaredBodyLength()
+            check(expected == null || expected <= maxBytes) {
+                "download is larger than expected"
+            }
+            var total = 0L
+            conn.decodedBodyStream().use { input ->
                 dest.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var total = 0L
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
@@ -447,20 +475,33 @@ object UpdateChecker {
                     }
                 }
             }
+            // A connection that drops mid-APK can end the stream
+            // cleanly. The release size catches that when GitHub
+            // declared one; the response's own declared length
+            // catches it when it did not, instead of leaving the
+            // short file for the package check to puzzle over.
+            // An empty body is not an update either.
+            check(total > 0L) { "download arrived empty" }
+            check(expected == null || total == expected) {
+                "download incomplete ($total of $expected bytes)"
+            }
         } finally {
             conn.disconnect()
         }
     }
 
-    private fun open(url: String): HttpURLConnection {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", USER_AGENT)
-        conn.instanceFollowRedirects = true
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 60_000
-        return conn
-    }
+    /**
+     * Opens an update fetch through the shared redirect-following
+     * path, not HttpURLConnection's automatic following: a release
+     * asset redirects to a storage host, and that hop gets the
+     * same rules as a page download — hop cap, no https-to-http
+     * downgrade, no non-web scheme, a refused redirect returned
+     * as the 3xx for the caller's status check to refuse out
+     * loud. No cookies and no referer travel: this fetch is not
+     * the page's, and GitHub is not owed either.
+     */
+    private fun open(url: String, accept: String): HttpURLConnection =
+        openHttpFollowingRedirects(url, USER_AGENT, null, accept, referer = null)
 
     /** "v6.18-release" -> "6.18", "v6.18" -> "6.18", "6.18" -> "6.18". */
     @JvmStatic

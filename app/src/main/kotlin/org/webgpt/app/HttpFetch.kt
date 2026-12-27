@@ -34,6 +34,7 @@ internal fun openHttpFollowingRedirects(
     userAgent: String,
     cookies: String?,
     accept: String,
+    referer: String? = SiteConfig.HOME_URL,
 ): HttpURLConnection {
     val clean = url.trim()
     val scheme = clean.substringBefore(':', "").lowercase(Locale.ROOT)
@@ -55,7 +56,12 @@ internal fun openHttpFollowingRedirects(
             ) {
                 setRequestProperty("Cookie", cookies)
             }
-            setRequestProperty("Referer", SiteConfig.HOME_URL)
+            // Page downloads name the page they came from; a fetch
+            // that is not the page's (the update checker's, say)
+            // passes no referer rather than claiming to be Muse.
+            if (!referer.isNullOrEmpty()) {
+                setRequestProperty("Referer", referer)
+            }
             setRequestProperty("Accept", accept)
             // Byte-exact payloads: no transparent gzip around a binary
             // file. A server may still encode anyway; the body is read
