@@ -425,7 +425,8 @@ internal class Downloads(private val activity: MainActivity) {
             // below, parameters and capitals stripped.
             val fallbackMime = FileNames.cleanMime(download.mimeType)
                 ?: FileNames.DEFAULT_MIME
-            val mime = FileNames.cleanMime(connection.contentType) ?: fallbackMime
+            val declaredMime = FileNames.cleanMime(connection.contentType)
+            val mime = declaredMime ?: fallbackMime
 
             // After redirects, the final response's Content-Disposition is authoritative.
             val headerName = FileNames.fromDisposition(connection.getHeaderField("Content-Disposition"))
@@ -460,11 +461,29 @@ internal class Downloads(private val activity: MainActivity) {
                 toastRes(R.string.download_too_large, long = true)
                 return
             }
+            // The type check above trusts a declared type. A
+            // sign-in page under a generic binary type or no type
+            // at all passes it, so when the server named nothing
+            // specific the first bytes decide: a web page in
+            // answer to a download that is not itself a page is
+            // refused before any file opens, instead of being
+            // saved under the download's name.
+            val body = connection.decodedBodyStream().peekBodyPrefix()
+            if ((declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) &&
+                !name.endsWith(".html", ignoreCase = true) &&
+                !name.endsWith(".htm", ignoreCase = true) &&
+                looksLikeWebPage(body.prefix, body.prefixLength)
+            ) {
+                Log.e(TAG, "Download got a web page under a generic type for $name")
+                runCatching { body.stream.close() }
+                toastRes(R.string.download_failed_webpage, long = true)
+                return
+            }
             val opened = folder.open(displayName, knownMime(mime))
             target = opened
             var total = 0L
             var tooLarge = false
-            connection.decodedBodyStream().use { input ->
+            body.stream.use { input ->
                 opened.stream.use { output ->
                     val buffer = ByteArray(COPY_BUFFER_BYTES)
                     while (true) {

@@ -193,7 +193,7 @@ internal class ImageActions(private val activity: MainActivity) {
             shareBlobImage(trimmed)
             return
         }
-        fetchImage("image-share", url) { connection, mime ->
+        fetchImage("image-share", url) { connection, mime, body ->
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
             // Same rule as saving: a stream that ends short of
@@ -202,7 +202,7 @@ internal class ImageActions(private val activity: MainActivity) {
             // header counts encoded bytes.
             val expected = connection.declaredBodyLength()
             try {
-                val total = connection.decodedBodyStream().use { input ->
+                val total = body.use { input ->
                     FileOutputStream(file).use { copyCapped(input, it) }
                 }
                 if (total < 0) {
@@ -368,7 +368,7 @@ internal class ImageActions(private val activity: MainActivity) {
     }
 
     private fun fetchAndSaveImage(url: String) {
-        fetchImage("image-download", url) { connection, mime ->
+        fetchImage("image-download", url) { connection, mime, body ->
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val fileName = "${SiteConfig.IMAGE_FILE_PREFIX}${System.currentTimeMillis()}.$extension"
             // Same rule as file downloads: a stream that ends short of
@@ -381,7 +381,7 @@ internal class ImageActions(private val activity: MainActivity) {
             try {
                 val opened = folder.open(fileName, mime)
                 target = opened
-                val total = connection.decodedBodyStream().use { input ->
+                val total = body.use { input ->
                     opened.stream.use { copyCapped(input, it) }
                 }
                 if (total < 0) {
@@ -416,14 +416,15 @@ internal class ImageActions(private val activity: MainActivity) {
 
     /**
      * Requests [url] on a worker thread with the WebView's cookies and calls
-     * [onImage] with the open connection and the image MIME type. HTTP errors, web
+     * [onImage] with the open connection, the image MIME type and the body
+     * stream (already peeked at and rewound). HTTP errors, web
      * pages in place of an image and exceptions are reported as toasts and never
      * reach [onImage].
      */
     private fun fetchImage(
         threadName: String,
         url: String,
-        onImage: (connection: HttpURLConnection, mime: String) -> Unit,
+        onImage: (connection: HttpURLConnection, mime: String, body: InputStream) -> Unit,
     ) {
         // Both are read on the UI thread, where WebView and CookieManager are safe to use.
         // A cookie or user-agent read that cannot answer falls back
@@ -501,7 +502,23 @@ internal class ImageActions(private val activity: MainActivity) {
                     return@thread
                 }
                 val mime = declared?.takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
-                onImage(connection, mime)
+                // Generic binary types pass the checks above, as
+                // real images are served under them; the bytes
+                // decide. A sign-in page under such a type (or no
+                // type) is refused here, before any cache or
+                // Download file opens, instead of being shared or
+                // saved under a picture name. A declared image
+                // type is taken at its word.
+                val body = connection.decodedBodyStream().peekBodyPrefix()
+                if ((declared == null || declared == FileNames.DEFAULT_MIME) &&
+                    looksLikeWebPage(body.prefix, body.prefixLength)
+                ) {
+                    Log.e(TAG, "Image request got a web page under a generic type: $url")
+                    runCatching { body.stream.close() }
+                    toastRes(R.string.image_failed_webpage, long = true)
+                    return@thread
+                }
+                onImage(connection, mime, body.stream)
             } catch (t: Throwable) {
                 Log.e(TAG, "image request failed", t)
                 toastRes(R.string.image_failed_detail, t.message, long = true)

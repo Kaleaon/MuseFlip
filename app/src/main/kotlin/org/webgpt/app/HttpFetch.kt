@@ -1,5 +1,6 @@
 package org.webgpt.app
 
+import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -151,6 +152,107 @@ internal fun HttpURLConnection.decodedBodyStream(): InputStream {
     repeat(encodings.size) { stream = GZIPInputStream(stream) }
     return stream
 }
+
+/** The first bytes of a body, with [stream] rewound to deliver them again. */
+internal class PeekedBody(
+    val stream: InputStream,
+    val prefix: ByteArray,
+    val prefixLength: Int,
+)
+
+/**
+ * Reads the first bytes of this body and rewinds, so the caller can
+ * judge what actually arrived before opening a file for it and
+ * still copy the whole body from [PeekedBody.stream]. A stream
+ * answering a read with zero bytes stalls the worker for good, as
+ * in the copy loops, so that is refused here too.
+ */
+internal fun InputStream.peekBodyPrefix(): PeekedBody {
+    val buffered = BufferedInputStream(this, BODY_PREFIX_BYTES * 2)
+    buffered.mark(BODY_PREFIX_BYTES * 2)
+    val prefix = ByteArray(BODY_PREFIX_BYTES)
+    var length = 0
+    while (length < prefix.size) {
+        val read = buffered.read(prefix, length, prefix.size - length)
+        if (read < 0) break
+        if (read == 0) throw IOException("download stalled")
+        length += read
+    }
+    buffered.reset()
+    return PeekedBody(buffered, prefix, length)
+}
+
+/**
+ * Whether the first bytes of a body are a web page, whatever type
+ * the server claimed. An expired or signed-out link often answers
+ * 200 with a sign-in page under a generic binary type
+ * (application/octet-stream) or no type at all, so the type checks
+ * in the callers pass it and the page is saved under the file's or
+ * picture's own name. Only a page's own opening counts — a doctype
+ * or an html/head/body tag at the start, past a byte-order mark
+ * and blank space, or after an XML declaration or a comment — so
+ * a text file that merely mentions a tag further in, an SVG, or a
+ * JSON answer is not mistaken for one. Callers apply this only
+ * when the server named no specific type: a declared type is
+ * taken at its word, as before.
+ */
+internal fun looksLikeWebPage(prefix: ByteArray, length: Int): Boolean {
+    var start = 0
+    if (length >= 3 &&
+        prefix[0] == 0xEF.toByte() && prefix[1] == 0xBB.toByte() &&
+        prefix[2] == 0xBF.toByte()
+    ) {
+        start = 3
+    }
+    while (start < length && prefix[start].isPageBlank()) start++
+    if (matchesAscii(prefix, start, length, "<!--") ||
+        matchesAscii(prefix, start, length, "<?xml")
+    ) {
+        // A comment or XML declaration can precede the page itself;
+        // the page tag then sits somewhere in the prefix, not at
+        // its start.
+        return WEB_PAGE_TAGS.any { tag ->
+            (start until length).any { matchesTag(prefix, it, length, tag) }
+        }
+    }
+    if (matchesTag(prefix, start, length, "<!doctype html")) return true
+    return WEB_PAGE_TAGS.any { matchesTag(prefix, start, length, it) }
+}
+
+private val WEB_PAGE_TAGS = listOf("<html", "<head", "<body")
+
+private fun Byte.isPageBlank(): Boolean =
+    this == ' '.code.toByte() || this == '\t'.code.toByte() ||
+        this == '\r'.code.toByte() || this == '\n'.code.toByte() ||
+        this == 0x0C.toByte()
+
+/** [word] at [at] in [prefix], ASCII case-insensitively. */
+private fun matchesAscii(prefix: ByteArray, at: Int, length: Int, word: String): Boolean {
+    if (at + word.length > length) return false
+    for (i in word.indices) {
+        val byte = prefix[at + i].toInt() and 0xFF
+        val lowered = if (byte in 'A'.code..'Z'.code) byte + 32 else byte
+        if (lowered != word[i].code) return false
+    }
+    return true
+}
+
+/**
+ * [tag] at [at], ended like a tag: blank space, a slash, the
+ * closing bracket, or the end of the prefix. A longer name that
+ * merely starts the same way ("<header", "<bodyguard") is a
+ * different element, not the page opening.
+ */
+private fun matchesTag(prefix: ByteArray, at: Int, length: Int, tag: String): Boolean {
+    if (!matchesAscii(prefix, at, length, tag)) return false
+    val after = at + tag.length
+    if (after >= length) return true
+    val byte = prefix[after]
+    return byte.isPageBlank() || byte == '>'.code.toByte() ||
+        byte == '/'.code.toByte()
+}
+
+private const val BODY_PREFIX_BYTES = 512
 
 /**
  * The declared body length, or null when it cannot be trusted as
