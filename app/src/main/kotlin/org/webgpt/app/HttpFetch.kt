@@ -983,6 +983,40 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     "application/x-pcapng" to listOf(
         listOf(0x0A, 0x0D, 0x0D, 0x0A),
     ),
+    // Scene files name themselves too, and a claimed one
+    // whose bytes name none of these is an error answer,
+    // not a scene to hand an editor that would fail on it
+    // far from the download. A binary FBX scene opens with
+    // its maker's banner, two spaces, a NUL and the DOS
+    // end-of-file byte; the text kind opens with its own
+    // comment line naming the format, and either spelling
+    // is the same claimed kind. A USD scene is one kind in
+    // two encodings -- the binary crate naming itself, or
+    // the text kind naming itself and its version -- so
+    // both openings judge the one family below. A VRML
+    // world names its version and encoding in its first
+    // line, the draft spelling included. A STEP product
+    // model opens with the standard's own number. The
+    // scene kinds with no opening of their own stay
+    // unjudged rather than guessed at: a mesh in the
+    // plain-text or raw-triangle spellings, and the XML
+    // scene kinds, open the way an honest file and an
+    // error answer alike can.
+    "application/vnd.autodesk.fbx" to listOf(
+        asciiSignature("Kaydara FBX Binary  ") +
+            listOf(0, 0x1A, 0),
+        asciiSignature("; FBX "),
+    ),
+    "model/vnd.usd" to listOf(
+        asciiSignature("PXR-USDC"),
+        asciiSignature("#usda "),
+    ),
+    "model/vrml" to listOf(
+        asciiSignature("#VRML V1.0 ascii"),
+        asciiSignature("#VRML V2.0 utf8"),
+        asciiSignature("#VRML Draft #2 V2.0 utf8"),
+    ),
+    "application/step" to listOf(asciiSignature("ISO-10303-21;")),
 )
 
 /**
@@ -1226,6 +1260,33 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-pcapng" to "application/x-pcapng",
     "application/vnd.tcpdump.pcapng" to "application/x-pcapng",
     "application/x-nifti" to "application/x-nifti",
+    // The spellings a scene file arrives under share the
+    // one opening, so the declared name is kept: FBX has
+    // no registered type and travels under several, a USD
+    // scene's text and binary spellings are the one kind
+    // in two encodings, and a VRML world still arrives
+    // under its older world type.
+    "application/vnd.autodesk.fbx" to
+        "application/vnd.autodesk.fbx",
+    "model/x-fbx" to "application/vnd.autodesk.fbx",
+    "application/fbx" to "application/vnd.autodesk.fbx",
+    "application/x.autodesk.fbx" to
+        "application/vnd.autodesk.fbx",
+    "model/vnd.usd" to "model/vnd.usd",
+    "model/vnd.usda" to "model/vnd.usd",
+    "model/vnd.usdc" to "model/vnd.usd",
+    "model/vrml" to "model/vrml",
+    "x-world/x-vrml" to "model/vrml",
+    "application/x-cc3d" to "model/vrml",
+    "application/step" to "application/step",
+    "model/step" to "application/step",
+    "application/x-step" to "application/step",
+    // A packaged scene and a 3D-printing model are zip
+    // archives inside, so they share that opening and
+    // keep their declared name instead of being renamed
+    // a plain archive.
+    "model/vnd.usdz+zip" to "application/zip",
+    "model/3mf" to "application/zip",
 )
 
 /**

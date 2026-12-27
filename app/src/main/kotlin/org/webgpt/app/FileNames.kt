@@ -216,6 +216,17 @@ object FileNames {
         "application/x-pcap" to "pcap",
         "application/x-pcapng" to "pcapng",
         "application/x-nifti" to "nii",
+        "application/vnd.autodesk.fbx" to "fbx",
+        "model/x-fbx" to "fbx",
+        "model/vnd.usd" to "usd",
+        "model/vnd.usda" to "usda",
+        "model/vnd.usdc" to "usdc",
+        "model/vnd.usdz+zip" to "usdz",
+        "model/vrml" to "wrl",
+        "x-world/x-vrml" to "wrl",
+        "application/step" to "step",
+        "model/step" to "step",
+        "model/3mf" to "3mf",
     )
 
     /**
