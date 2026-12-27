@@ -94,6 +94,8 @@ object FileNames {
         "usd", "usda", "usdc", "usdz", "wrl", "step", "3mf",
         "vtt", "ass", "ssa", "srt", "m3u", "m3u8", "xm", "it",
         "s3m", "mod", "nsf", "spc", "vgm", "vgz", "sid",
+        "lz", "lzo", "bz3", "sz", "snappy", "arj", "ace",
+        "lzh", "lha", "cpio", "z",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -254,6 +256,22 @@ object FileNames {
         "audio/x-vgz" to "vgz",
         "audio/prs.sid" to "sid",
         "audio/x-sid" to "sid",
+        "application/x-lzip" to "lz",
+        "application/lzip" to "lz",
+        "application/x-lzop" to "lzo",
+        "application/x-bzip3" to "bz3",
+        "application/x-snappy-framed" to "sz",
+        "application/snappy-framed" to "sz",
+        "application/x-arj" to "arj",
+        "application/arj" to "arj",
+        "application/x-ace-compressed" to "ace",
+        "application/x-ace" to "ace",
+        "application/x-lzh-compressed" to "lzh",
+        "application/x-lha" to "lha",
+        "application/x-lzh" to "lzh",
+        "application/x-compress" to "Z",
+        "application/x-cpio" to "cpio",
+        "application/cpio" to "cpio",
     )
 
     /**

@@ -486,6 +486,15 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // PDF header likewise: its name sits past its own title,
     // and that title can carry the header inside the prefix.
     if (looksLikeS3m(prefix, length)) return "audio/x-s3m"
+    // An ACE or LHA archive before the PDF header likewise:
+    // each names itself past its own header fields, and those
+    // fields can carry the header inside the prefix.
+    if (looksLikeAce(prefix, length)) {
+        return "application/x-ace-compressed"
+    }
+    if (looksLikeLha(prefix, length)) {
+        return "application/x-lzh-compressed"
+    }
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -595,6 +604,26 @@ private fun couldBeFileKindStart(
             prefix, 44, length,
             "scrm".substring(0, length - 44),
         )
+    }
+    // An ACE archive names itself seven bytes in, past its
+    // header fields, so a body cut off inside that name is
+    // the only short start that can be told from anything
+    // else; a shorter body is a header fragment, not one.
+    if (kind == "application/x-ace-compressed") {
+        return length in 8..13 && matchesAscii(
+            prefix, 7, length,
+            "**ace**".substring(0, length - 7),
+        )
+    }
+    // An LHA archive names its method two bytes in, past a
+    // header size and checksum that say nothing on their
+    // own, so a body cut off inside that method name still
+    // counts once the dash and a family letter have arrived;
+    // a lone dash names nothing yet.
+    if (kind == "application/x-lzh-compressed") {
+        return length in 4..6 && (2 until length).all { at ->
+            lhaMethodByteMatches(at, prefix[at].toInt() and 0xFF)
+        }
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -774,6 +803,44 @@ private fun looksLikeS3m(prefix: ByteArray, length: Int): Boolean =
     matchesAscii(prefix, 44, length, "scrm")
 
 /**
+ * An ACE archive opening: the main header's own name seven
+ * bytes in, past its checksum, size, type and flags, so
+ * there is no signature at the very start to match. A
+ * self-extracting one carries a program stub in front of
+ * that header and travels under a program type, not this
+ * one, so it stays with the programs rather than guessed
+ * at here.
+ */
+private fun looksLikeAce(prefix: ByteArray, length: Int): Boolean =
+    matchesAscii(prefix, 7, length, "**ace**")
+
+/**
+ * An LHA archive opening: the first entry's method name two
+ * bytes in, past a header size and checksum — a family
+ * letter, a kind letter and a level between dashes, as in
+ * the stored, compressed and directory methods alike. The
+ * shape is judged rather than one spelling, so a method a
+ * later writer adds in the same shape is still the archive
+ * it claims to be.
+ */
+private fun looksLikeLha(prefix: ByteArray, length: Int): Boolean =
+    length >= 7 && (2..6).all { at ->
+        lhaMethodByteMatches(at, prefix[at].toInt() and 0xFF)
+    }
+
+/** Whether [byte] can sit at [at] in an LHA method name. */
+private fun lhaMethodByteMatches(at: Int, byte: Int): Boolean =
+    when (at) {
+        2, 6 -> byte == '-'.code
+        3 -> byte == 'l'.code || byte == 'p'.code
+        4 -> byte == 'h'.code || byte == 'z'.code ||
+            byte == 'm'.code
+        5 -> byte in '0'.code..'9'.code ||
+            byte in 'a'.code..'z'.code
+        else -> false
+    }
+
+/**
  * A calendar opening: its first line names the kind, in
  * either case (the format's names are case-insensitive),
  * past a byte-order mark when one is present. The XML and
@@ -914,7 +981,44 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // first byte runs 0x50 to 0x5F over a fixed tail.
     "application/zstd" to listOf(listOf(0x28, 0xB5, 0x2F, 0xFD)) +
         (0x50..0x5F).map { listOf(it, 0x2A, 0x4D, 0x18) },
-    "application/x-lz4" to listOf(listOf(0x04, 0x22, 0x4D, 0x18)),
+    // The current frame opening and the legacy one an older
+    // writer still produces; both are the one claimed kind.
+    "application/x-lz4" to listOf(
+        listOf(0x04, 0x22, 0x4D, 0x18),
+        listOf(0x02, 0x21, 0x4C, 0x18),
+    ),
+    // The archive and compression kinds the entries above
+    // do not cover name themselves too, and a claimed one
+    // whose bytes name none of these is an error answer,
+    // not an archive to hand a reader that would fail on it
+    // far from the download. The kinds with no opening of
+    // their own stay unjudged under their own types rather
+    // than guessed at: a brotli stream, an LZMA-alone file
+    // and a raw snappy block open with their own data, so
+    // only the framed snappy kind, which names itself
+    // whole, is judged. An ACE or LHA archive names itself
+    // past its header fields and is judged above instead.
+    "application/x-lzip" to listOf(asciiSignature("LZIP")),
+    "application/x-lzop" to listOf(
+        listOf(0x89) + asciiSignature("LZO") +
+            listOf(0x00, 0x0D, 0x0A, 0x1A, 0x0A),
+    ),
+    "application/x-bzip3" to listOf(asciiSignature("BZ3v1")),
+    "application/x-snappy-framed" to listOf(
+        listOf(0xFF, 0x06, 0x00, 0x00) + asciiSignature("sNaPpY"),
+    ),
+    "application/x-arj" to listOf(listOf(0x60, 0xEA)),
+    "application/x-compress" to listOf(listOf(0x1F, 0x9D)),
+    // A cpio archive in its text spellings names the kind
+    // and its checksum habit in the first word; the older
+    // binary kind carries its magic either way round.
+    "application/x-cpio" to listOf(
+        asciiSignature("070701"),
+        asciiSignature("070702"),
+        asciiSignature("070707"),
+        listOf(0xC7, 0x71),
+        listOf(0x71, 0xC7),
+    ),
     // Legacy Office documents (doc, xls, ppt) share one
     // compound-file opening; the declared type tells them apart.
     "application/msword" to listOf(
@@ -1510,6 +1614,30 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "audio/x-vgz" to "application/gzip",
     "audio/prs.sid" to "audio/prs.sid",
     "audio/x-sid" to "audio/prs.sid",
+    // The spellings the remaining archive kinds arrive
+    // under share the one opening, so the declared name is
+    // kept; an ACE or LHA archive names itself past its
+    // header fields above, not by a signature.
+    "application/x-lzip" to "application/x-lzip",
+    "application/lzip" to "application/x-lzip",
+    "application/x-lzop" to "application/x-lzop",
+    "application/x-bzip3" to "application/x-bzip3",
+    "application/x-snappy-framed" to
+        "application/x-snappy-framed",
+    "application/snappy-framed" to
+        "application/x-snappy-framed",
+    "application/x-arj" to "application/x-arj",
+    "application/arj" to "application/x-arj",
+    "application/x-ace-compressed" to
+        "application/x-ace-compressed",
+    "application/x-ace" to "application/x-ace-compressed",
+    "application/x-lzh-compressed" to
+        "application/x-lzh-compressed",
+    "application/x-lha" to "application/x-lzh-compressed",
+    "application/x-lzh" to "application/x-lzh-compressed",
+    "application/x-compress" to "application/x-compress",
+    "application/x-cpio" to "application/x-cpio",
+    "application/cpio" to "application/x-cpio",
 )
 
 /**
