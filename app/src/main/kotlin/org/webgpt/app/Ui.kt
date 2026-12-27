@@ -272,6 +272,17 @@ internal fun AlertDialog.buttonsByNumber(
  * nothing is sounding; while voice or read-aloud plays they stay
  * volume keys (audioPlaying), so a long help opened over a reading
  * reply never traps the volume.
+ *
+ * A long text was still a line-by-line walk to anywhere but the
+ * next line: D-pad Right now reads a screenful down and Left a
+ * screenful back up, the screenful habit the menu lists teach,
+ * and plain Home and End jump to the first and last line while
+ * Page Up and Page Down move a screenful, as Settings, the lists
+ * and the WebView picker learned. Plain keys only, modified ones
+ * handed back; repeats count, so holding Right keeps reading.
+ * Landing stays in the text — Down past the last line and the
+ * numbered buttons remain the way to the buttons, so a screenful
+ * press never decides anything.
  */
 internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): ScrollView {
     val density = activity.resources.displayMetrics.density
@@ -312,17 +323,46 @@ internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): Sc
         // nowhere to go, rather than suddenly changing a volume
         // nothing is using. Sounding audio hands them back.
         setOnKeyListener { view, keyCode, event ->
+            val scroll = view as ScrollView
+            val plain = !event.isCtrlPressed && !event.isAltPressed &&
+                !event.isMetaPressed && !event.isShiftPressed
+            val paging = plain && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+                keyCode == KeyEvent.KEYCODE_MOVE_END ||
+                keyCode == KeyEvent.KEYCODE_PAGE_UP ||
+                keyCode == KeyEvent.KEYCODE_PAGE_DOWN)
             val direction = when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> View.FOCUS_UP
                 KeyEvent.KEYCODE_VOLUME_DOWN -> View.FOCUS_DOWN
                 else -> 0
             }
             when {
+                paging -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        // One screenful less a couple of lines of
+                        // overlap, so the line reading stopped at
+                        // is still on screen after the jump.
+                        val page = (scroll.height - (48 * density).toInt())
+                            .coerceAtLeast(1)
+                        val furthest = (scroll.getChildAt(0)?.height ?: 0) -
+                            scroll.height
+                        val target = when (keyCode) {
+                            KeyEvent.KEYCODE_MOVE_HOME -> 0
+                            KeyEvent.KEYCODE_MOVE_END -> furthest
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_PAGE_UP -> scroll.scrollY - page
+                            else -> scroll.scrollY + page
+                        }
+                        scroll.scrollTo(0, target.coerceIn(0, maxOf(furthest, 0)))
+                    }
+                    true
+                }
                 direction == 0 -> false
                 view.context.audioPlaying() -> false
                 else -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        (view as ScrollView).arrowScroll(direction)
+                        scroll.arrowScroll(direction)
                     }
                     true
                 }
