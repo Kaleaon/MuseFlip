@@ -98,7 +98,8 @@ object FileNames {
         "lzh", "lha", "cpio", "z", "wv", "ape", "mpc",
         "tta", "shn", "dsf", "dff", "ra", "au", "snd",
         "voc", "ac3", "dts", "caf", "w64", "mka", "mkv",
-        "m4a", "m4b", "m4v",
+        "m4a", "m4b", "m4v", "mpg", "mpeg", "vob", "ts",
+        "m2ts", "mts", "rm", "rmvb", "ivf", "f4v", "f4a",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -297,6 +298,18 @@ object FileNames {
         "audio/x-m4b" to "m4b",
         "audio/m4a" to "m4a",
         "video/x-m4v" to "m4v",
+        "video/mpeg" to "mpg",
+        "video/x-mpeg" to "mpg",
+        "video/x-vob" to "vob",
+        "video/dvd" to "vob",
+        "video/mp2t" to "ts",
+        "video/x-mpegts" to "ts",
+        "video/x-m2ts" to "m2ts",
+        "application/vnd.rn-realmedia" to "rm",
+        "video/vnd.rn-realvideo" to "rm",
+        "video/x-ivf" to "ivf",
+        "video/x-f4v" to "f4v",
+        "audio/x-f4a" to "f4a",
     )
 
     /**

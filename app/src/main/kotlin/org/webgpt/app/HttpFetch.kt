@@ -496,6 +496,10 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     if (looksLikeLha(prefix, length)) {
         return "application/x-lzh-compressed"
     }
+    // A transport-stream video before the PDF header
+    // likewise: its packets can carry that header inside
+    // the prefix, and the stream is the kind.
+    if (looksLikeMpegTs(prefix, length)) return "video/mp2t"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -626,6 +630,13 @@ private fun couldBeFileKindStart(
         return length in 4..6 && (2 until length).all { at ->
             lhaMethodByteMatches(at, prefix[at].toInt() and 0xFF)
         }
+    }
+    // A transport stream too short to hold three packets
+    // still counts when every packet start it does hold
+    // syncs the same way; one cut off before its first
+    // sync byte has arrived names nothing yet.
+    if (kind == "video/mp2t") {
+        return couldBeMpegTsStart(prefix, length)
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -868,6 +879,69 @@ private fun lhaMethodByteMatches(at: Int, byte: Int): Boolean =
     }
 
 /**
+ * A transport-stream video opening: no signature at the
+ * start, but a sync byte opening every packet, so three
+ * packets syncing at one spacing name the kind — the
+ * plain spacing, the camcorder spelling whose packets
+ * carry a timestamp in front of the sync, or the
+ * broadcast spelling with its error-correction tail. A
+ * lone sync byte is common enough in other binary data
+ * that claiming it would misname generic downloads, as
+ * with MP3; three at a packet spacing, each with a
+ * header whose adaptation bits are not the reserved
+ * value, are not.
+ */
+private fun looksLikeMpegTs(prefix: ByteArray, length: Int): Boolean =
+    MPEG_TS_LAYOUTS.any { (offset, size) ->
+        length > offset + 2 * size + 3 &&
+            (0..2).all { packet ->
+                mpegTsPacketSyncs(prefix, length, offset + packet * size)
+            }
+    }
+
+/**
+ * Whether a body too short to hold three packets could
+ * still be a transport stream's start: some layout whose
+ * first sync has arrived and whose every later packet
+ * start the body does hold syncs the same way. A body
+ * cut off inside the camcorder spelling's timestamp,
+ * before any sync, names nothing and is refused under
+ * its claimed name, which is the safe side.
+ */
+private fun couldBeMpegTsStart(prefix: ByteArray, length: Int): Boolean =
+    MPEG_TS_LAYOUTS.any { (offset, size) ->
+        offset < length &&
+            mpegTsPacketSyncs(prefix, length, offset) &&
+            generateSequence(offset + size) { it + size }
+                .takeWhile { it < length }
+                .all { mpegTsPacketSyncs(prefix, length, it) }
+    }
+
+/** A sync byte at [at], and no reserved adaptation bits behind it. */
+private fun mpegTsPacketSyncs(
+    prefix: ByteArray,
+    length: Int,
+    at: Int,
+): Boolean {
+    if (at >= length || (prefix[at].toInt() and 0xFF) != 0x47) {
+        return false
+    }
+    // The adaptation-field control sits three bytes into
+    // the packet header; zero there is reserved, so a
+    // header wearing it is not a packet at all. A body
+    // cut off before that byte has nothing to refuse yet.
+    return at + 3 >= length ||
+        (prefix[at + 3].toInt() and 0x30) != 0
+}
+
+/** Where a transport stream's packets start, and how far apart. */
+private val MPEG_TS_LAYOUTS = listOf(
+    0 to 188,
+    4 to 192,
+    0 to 204,
+)
+
+/**
  * A calendar opening: its first line names the kind, in
  * either case (the format's names are case-insensitive),
  * past a byte-order mark when one is present. The XML and
@@ -1067,12 +1141,22 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     "audio/flac" to listOf(asciiSignature("fLaC")),
     "audio/mp4" to listOf(
         ftypSignature("M4A "), ftypSignature("M4B "), ftypSignature("M4P "),
+        ftypSignature("F4A "), ftypSignature("F4B "),
     ),
+    // The brands a video of this family arrives under,
+    // the newer picture codecs and the Flash spelling
+    // included: a claimed one whose brand is missing here
+    // would be refused under its own honest name.
     "video/mp4" to listOf(
         ftypSignature("isom"), ftypSignature("iso2"), ftypSignature("iso3"),
         ftypSignature("iso4"), ftypSignature("iso5"), ftypSignature("iso6"),
-        ftypSignature("mp41"), ftypSignature("mp42"), ftypSignature("avc1"),
-        ftypSignature("M4V "), ftypSignature("dash"),
+        ftypSignature("iso7"), ftypSignature("iso8"), ftypSignature("iso9"),
+        ftypSignature("mp41"), ftypSignature("mp42"), ftypSignature("mp4v"),
+        ftypSignature("mp4s"), ftypSignature("avc1"), ftypSignature("avc2"),
+        ftypSignature("avc3"), ftypSignature("hev1"), ftypSignature("hvc1"),
+        ftypSignature("vp09"), ftypSignature("av01"), ftypSignature("M4V "),
+        ftypSignature("F4V "), ftypSignature("F4P "), ftypSignature("MSNV"),
+        ftypSignature("dash"), ftypSignature("cmfc"), ftypSignature("cmfs"),
     ),
     "video/quicktime" to listOf(ftypSignature("qt  ")),
     "video/webm" to listOf(listOf(0x1A, 0x45, 0xDF, 0xA3)),
@@ -1390,6 +1474,31 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
             0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11,
             0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00,
         ),
+    ),
+    // The remaining video kinds name themselves too, and a
+    // claimed one whose bytes name none of these is an
+    // error answer, not a film to hand a player that would
+    // fail on it far from the download. The older broadcast
+    // kind opens with its pack header, or with the picture
+    // sequence itself when no pack wraps it; a DVD's own
+    // files are that kind inside. A RealMedia film names
+    // itself and its header size whole, and the raw-frame
+    // kind the newer picture codecs travel in names itself
+    // and its version. A transport stream is judged by its
+    // packet syncs above, not by a signature. The video
+    // kinds with no opening of their own stay unjudged
+    // rather than guessed at: a broadcast master file may
+    // carry a run-in before its first named partition, and
+    // a raw picture stream opens with its own data.
+    "video/mpeg" to listOf(
+        listOf(0x00, 0x00, 0x01, 0xBA),
+        listOf(0x00, 0x00, 0x01, 0xB3),
+    ),
+    "application/vnd.rn-realmedia" to listOf(
+        asciiSignature(".RMF") + listOf(0, 0, 0, 0x12, 0, 0),
+    ),
+    "video/x-ivf" to listOf(
+        asciiSignature("DKIF") + listOf(0, 0),
     ),
 )
 
@@ -1756,6 +1865,33 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "audio/dts" to "audio/vnd.dts",
     "audio/x-caf" to "audio/x-caf",
     "audio/x-w64" to "audio/x-w64",
+    // The spellings the remaining video kinds arrive under
+    // share the one opening, so the declared name is kept:
+    // a DVD file is the broadcast kind inside, a camcorder
+    // stream is a transport stream with timestamps, and
+    // the Flash spellings are the MP4 family by brand. A
+    // RealMedia metafile is plain text pointing at the
+    // film, not the film, so its type stays unjudged.
+    "video/mpeg" to "video/mpeg",
+    "video/x-mpeg" to "video/mpeg",
+    "video/mpg" to "video/mpeg",
+    "video/x-vob" to "video/mpeg",
+    "video/dvd" to "video/mpeg",
+    "video/mp2t" to "video/mp2t",
+    "video/x-mpegts" to "video/mp2t",
+    "video/mpegts" to "video/mp2t",
+    "video/x-m2ts" to "video/mp2t",
+    "video/m2ts" to "video/mp2t",
+    "application/vnd.rn-realmedia" to
+        "application/vnd.rn-realmedia",
+    "video/vnd.rn-realvideo" to
+        "application/vnd.rn-realmedia",
+    "video/x-pn-realvideo" to
+        "application/vnd.rn-realmedia",
+    "video/x-ivf" to "video/x-ivf",
+    "video/ivf" to "video/x-ivf",
+    "video/x-f4v" to "video/mp4",
+    "audio/x-f4a" to "audio/mp4",
 )
 
 /**
