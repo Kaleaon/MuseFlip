@@ -407,6 +407,17 @@ internal fun judgeFileBytes(
         // mentioning a PDF header is still a PNG.
         val sniffed = sniffImageMime(prefix, length)
             ?: sniffFileMime(prefix, length)
+        if (sniffed == "application/x-elf" &&
+            declaredKind == "application/vnd.appimage" &&
+            couldBeFileKindStart(declaredKind, prefix, length)
+        ) {
+            // A portable Linux app extends the program
+            // opening, so a body too short to hold its mark
+            // whole is claimed by that opening first; the
+            // claimed name stands while the bytes could
+            // still be the app's start.
+            return FileBytesVerdict.Accepted(declaredMime)
+        }
         if (sniffed != null) {
             // The same family keeps the declared name: a Word
             // document is a zip inside, and renaming it .zip
@@ -1211,6 +1222,40 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         listOf(asciiSignature("MSCF")),
     "application/x-rpm" to listOf(listOf(0xED, 0xAB, 0xEE, 0xDB)),
     "application/x-archive" to listOf(asciiSignature("!<arch>\n")),
+    // The remaining installable packages name themselves
+    // too, and a claimed one whose bytes name none of
+    // these is an error answer, not something to hand an
+    // installer. A Mac installer archive opens with its
+    // own letters and bang; a browser extension package
+    // with its magic and a version word, 2 or 3,
+    // little-endian, so a text file starting with those
+    // letters is not one. A portable Linux app is a
+    // program file whose header padding carries its own
+    // mark and type, 1 or 2, eight bytes in; that
+    // signature sits before the plain program opening
+    // below, so the bytes take the app's name, not the
+    // program kind's. The packages that are a known
+    // archive inside share that opening in the groups
+    // below and keep their declared name. The kinds whose
+    // name sits elsewhere stay unjudged rather than
+    // guessed at: a Mac disk image and a legacy virtual
+    // disk carry theirs in a trailer at the end, an ISO
+    // image names itself tens of kilobytes in, past what
+    // is read here, and a Flatpak bundle opens with its
+    // own data.
+    "application/x-xar" to listOf(asciiSignature("xar!")),
+    "application/x-chrome-extension" to listOf(
+        asciiSignature("Cr24") + listOf(0x02, 0x00, 0x00, 0x00),
+        asciiSignature("Cr24") + listOf(0x03, 0x00, 0x00, 0x00),
+    ),
+    "application/vnd.appimage" to listOf(
+        listOf(0x7F) + asciiSignature("ELF") +
+            listOf(-1, -1, -1, -1) + asciiSignature("AI") +
+            listOf(0x01),
+        listOf(0x7F) + asciiSignature("ELF") +
+            listOf(-1, -1, -1, -1) + asciiSignature("AI") +
+            listOf(0x02),
+    ),
     "audio/x-aiff" to listOf(
         asciiSignature("FORM") + listOf(-1, -1, -1, -1) +
             asciiSignature("AIFF"),
@@ -1892,6 +1937,34 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "video/ivf" to "video/x-ivf",
     "video/x-f4v" to "video/mp4",
     "audio/x-f4a" to "audio/mp4",
+    // The remaining package kinds are a known archive
+    // inside, so they share that opening and keep their
+    // declared name instead of being renamed a plain
+    // archive: a Python wheel, a browser add-on, a
+    // Windows app package or bundle, an editor extension
+    // and a .NET package are zip archives inside, a Java
+    // archive under its other spelling likewise, and a
+    // Snap package is a read-only filesystem image
+    // inside. A Mac installer archive, a browser
+    // extension package and a portable Linux app name
+    // themselves above; the spellings each arrives under
+    // share that opening, so the declared name is kept.
+    "application/x-wheel+zip" to "application/zip",
+    "application/x-xpinstall" to "application/zip",
+    "application/msix" to "application/zip",
+    "application/appx" to "application/zip",
+    "application/msixbundle" to "application/zip",
+    "application/appxbundle" to "application/zip",
+    "application/x-vsix" to "application/zip",
+    "application/x-nupkg" to "application/zip",
+    "application/x-java-archive" to "application/zip",
+    "application/vnd.snap" to "application/vnd.squashfs",
+    "application/x-snap" to "application/vnd.squashfs",
+    "application/x-xar" to "application/x-xar",
+    "application/x-chrome-extension" to
+        "application/x-chrome-extension",
+    "application/vnd.appimage" to "application/vnd.appimage",
+    "application/x-appimage" to "application/vnd.appimage",
 )
 
 /**

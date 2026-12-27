@@ -103,7 +103,10 @@ object FileNames {
         "qoi", "exr", "dds", "ktx", "ktx2", "icns", "mng",
         "jng", "flif", "bpg", "jxr", "hdr", "xpm", "xcf",
         "dpx", "cin", "pcx", "sgi", "ras", "pbm", "pgm",
-        "ppm", "pam", "cur", "jpx", "jpm",
+        "ppm", "pam", "cur", "jpx", "jpm", "whl", "xpi",
+        "msix", "appx", "msixbundle", "appxbundle", "vsix",
+        "nupkg", "ipa", "gem", "crate", "snap", "appimage",
+        "crx", "xar", "pkg", "jar", "war", "ear",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -351,6 +354,21 @@ object FileNames {
         "image/x-pam" to "pam",
         "image/jpx" to "jpx",
         "image/jpm" to "jpm",
+        "application/x-wheel+zip" to "whl",
+        "application/x-xpinstall" to "xpi",
+        "application/msix" to "msix",
+        "application/appx" to "appx",
+        "application/msixbundle" to "msixbundle",
+        "application/appxbundle" to "appxbundle",
+        "application/x-vsix" to "vsix",
+        "application/x-nupkg" to "nupkg",
+        "application/x-java-archive" to "jar",
+        "application/vnd.snap" to "snap",
+        "application/x-snap" to "snap",
+        "application/x-xar" to "xar",
+        "application/x-chrome-extension" to "crx",
+        "application/vnd.appimage" to "AppImage",
+        "application/x-appimage" to "AppImage",
     )
 
     /**
