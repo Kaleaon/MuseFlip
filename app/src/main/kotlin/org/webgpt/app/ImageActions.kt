@@ -119,6 +119,13 @@ internal class ImageActions(private val activity: MainActivity) {
         // and the WebView manager answer, so neither action needs
         // a D-pad walk from the other; right softkey and Escape
         // still cancel, exactly as cancelOnRightSoftkey did here.
+        // Home and Page Up land focus on Share and End and Page
+        // Down on Download, the ends habit Settings and the
+        // WebView picker teach, without doing either — Center
+        // remains the press that shares or saves, so a stray
+        // keyboard key cannot send the image anywhere. Plain
+        // keys only: a modified Home or Page key belongs to the
+        // system or a keyboard macro, handed back untouched.
         // The side volume keys walk Share/Save like D-pad Up/Down
         // (volumeFocusStep, repeats counting, the layout's explicit
         // nextFocus chain honoured) — this dialog's own listener was
@@ -134,6 +141,28 @@ internal class ImageActions(private val activity: MainActivity) {
                 // Number-pad 1 and 2 answer the same printed rows.
                 KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> { share(); true }
                 KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> { download(); true }
+                KeyEvent.KEYCODE_MOVE_HOME,
+                KeyEvent.KEYCODE_PAGE_UP -> {
+                    if (event.isCtrlPressed || event.isAltPressed ||
+                        event.isMetaPressed || event.isShiftPressed
+                    ) {
+                        false
+                    } else {
+                        runCatching { shareButton?.requestFocus() }
+                        true
+                    }
+                }
+                KeyEvent.KEYCODE_MOVE_END,
+                KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    if (event.isCtrlPressed || event.isAltPressed ||
+                        event.isMetaPressed || event.isShiftPressed
+                    ) {
+                        false
+                    } else {
+                        runCatching { downloadButton?.requestFocus() }
+                        true
+                    }
+                }
                 KeyEvent.KEYCODE_SOFT_RIGHT,
                 KeyEvent.KEYCODE_ESCAPE -> { runCatching { dialog.cancel() }; true }
                 else -> false
