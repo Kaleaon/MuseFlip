@@ -314,18 +314,38 @@ object FileNames {
         return if (mime.length <= MAX_MIME_CHARS && MIME_SHAPE.matches(mime)) mime else DEFAULT_MIME
     }
 
+    /**
+     * The bare MIME type in [mime] ("Image/PNG; charset=x" -> "image/png"),
+     * or null if it names none. Server- and page-supplied types reach
+     * intents, MediaStore and the media scanner, none of which want the
+     * parameters, capitals or a malformed token: a share type carrying
+     * "; charset=..." matches no receiving app, and a type that merely
+     * starts with a known one ("text/htmlx") is a different type, not
+     * the web page the download guard refuses. Bound the token before
+     * copying it: parameters after ';' may run long, but the type
+     * itself may not, and a sender-sized string is not trimmed and
+     * lowercased whole to learn that.
+     */
+    fun cleanMime(mime: String?): String? {
+        if (mime == null) return null
+        val window = mime.substring(0, minOf(mime.length, MAX_MIME_CHARS * 4))
+        val semicolon = window.indexOf(';')
+        val tokenLength = when {
+            semicolon >= 0 -> semicolon
+            // No parameter break in the window and more string behind
+            // it: the token itself runs past any real type.
+            mime.length > window.length -> return null
+            else -> window.length
+        }
+        if (tokenLength > MAX_MIME_CHARS * 2) return null
+        val type = window.substring(0, tokenLength)
+            .trim().lowercase(Locale.ROOT).replace(" ", "")
+        return type.takeIf { it.length <= MAX_MIME_CHARS && MIME_SHAPE.matches(it) }
+    }
+
     /** File extension (without the dot) for [mime], or null if unknown. */
     fun extensionForMime(mime: String?): String? {
-        if (mime == null) return null
-        // Bound the token before copying it: parameters after ';' may
-        // run long, but the type itself may not, and a sender-sized
-        // string is not trimmed and lowercased whole to learn that.
-        val semicolon = mime.indexOf(';')
-        val tokenLength = if (semicolon >= 0) semicolon else mime.length
-        if (tokenLength > MAX_MIME_CHARS * 2) return null
-        val type = mime.substring(0, tokenLength)
-            .trim().lowercase(Locale.ROOT).replace(" ", "")
-        if (type.length > MAX_MIME_CHARS || !MIME_SHAPE.matches(type)) return null
+        val type = cleanMime(mime) ?: return null
         val extension = MIME_EXTENSIONS[type]
             ?: runCatching {
                 MimeTypeMap.getSingleton().getExtensionFromMimeType(type)

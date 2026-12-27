@@ -388,11 +388,12 @@ internal class Downloads(private val activity: MainActivity) {
                 return
             }
 
-            val fallbackMime = download.mimeType ?: FileNames.DEFAULT_MIME
-            val mime = connection.contentType
-                ?.takeIf { '/' in it }
-                ?.substringBefore(';')?.trim()
-                ?: fallbackMime
+            // Both types are sender-chosen; only a bare, well-formed
+            // one goes on to MediaStore, the scanner and the checks
+            // below, parameters and capitals stripped.
+            val fallbackMime = FileNames.cleanMime(download.mimeType)
+                ?: FileNames.DEFAULT_MIME
+            val mime = FileNames.cleanMime(connection.contentType) ?: fallbackMime
 
             // After redirects, the final response's Content-Disposition is authoritative.
             val headerName = FileNames.fromDisposition(connection.getHeaderField("Content-Disposition"))
@@ -402,7 +403,7 @@ internal class Downloads(private val activity: MainActivity) {
 
             // A web page in answer to a non-HTML download is an error or login page.
             // Saving it would write HTML into a file named like the download.
-            if (mime.startsWith("text/html", ignoreCase = true) &&
+            if (mime == "text/html" &&
                 !name.endsWith(".html", ignoreCase = true) && !name.endsWith(".htm", ignoreCase = true)
             ) {
                 Log.e(TAG, "Download got HTML interstitial for $name")

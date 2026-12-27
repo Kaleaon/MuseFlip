@@ -15,7 +15,6 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
-import java.util.Locale
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
@@ -416,10 +415,11 @@ internal class ImageActions(private val activity: MainActivity) {
                     toastRes(R.string.image_failed_http, code, long = true)
                     return@thread
                 }
-                val declared = connection.contentType
-                    ?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+                // Bare type only: parameters or a malformed token
+                // must not reach the share intent or MediaStore.
+                val declared = FileNames.cleanMime(connection.contentType)
                 // A web page in place of an image is an expired link or a login redirect.
-                if (declared != null && declared.startsWith("text/html")) {
+                if (declared == "text/html") {
                     Log.e(TAG, "Image request got an HTML interstitial: $url")
                     toastRes(R.string.image_failed_webpage, long = true)
                     return@thread

@@ -106,7 +106,11 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
 
     val worker = Thread {
         try {
-            val realMime = if (mime != null && mime.contains('/')) mime else FileNames.mimeOfDataUrl(dataUrl)
+            // The page's type goes on the share intent as-is no
+            // longer: parameters or capitals there match no
+            // receiving app, so only a bare type is kept and
+            // anything else falls back to the data URL's own.
+            val realMime = FileNames.cleanMime(mime) ?: FileNames.mimeOfDataUrl(dataUrl)
             val extension = FileNames.extensionForMime(realMime)
             var name = FileNames.sanitizeShared(fileName?.takeIf { it.isNotEmpty() } ?: "shared_file")
             if (extension != null && !name.lowercase(Locale.ROOT).endsWith(".$extension")) {
