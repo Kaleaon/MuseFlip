@@ -381,6 +381,9 @@ object UpdateChecker {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
+                // A zero-byte read would spin this worker for
+                // good; the file is unreadable, so say so.
+                if (read == 0) throw java.io.IOException("update file could not be read")
                 md.update(buffer, 0, read)
             }
         }
@@ -400,6 +403,9 @@ object UpdateChecker {
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
+                    // A zero-byte read with more promised would
+                    // spin this worker for good; call it a stall.
+                    if (read == 0) throw java.io.IOException("update check stalled")
                     total += read
                     check(total <= MAX_RELEASES_BYTES) { "release list too large" }
                     out.write(buffer, 0, read)
@@ -423,6 +429,10 @@ object UpdateChecker {
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
+                        // A zero-byte read with more promised would
+                        // spin this worker for good; call it a stall
+                        // and the partial file is removed upstream.
+                        if (read == 0) throw java.io.IOException("download stalled")
                         total += read
                         check(total <= maxBytes) { "download is larger than expected" }
                         output.write(buffer, 0, read)

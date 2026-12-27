@@ -463,6 +463,9 @@ internal class ImageActions(private val activity: MainActivity) {
         while (true) {
             val read = input.read(buffer)
             if (read < 0) return total
+            // A zero-byte read with more promised would spin this
+            // worker for good, as in Downloads; call it a stall.
+            if (read == 0) throw java.io.IOException("image download stalled")
             total += read
             if (total > MAX_IMAGE_BYTES) return -1
             output.write(buffer, 0, read)
