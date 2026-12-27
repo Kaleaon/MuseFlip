@@ -208,8 +208,10 @@ private fun AlertDialog.buttonEndsStep(
  * worse than nothing. Answer with where they live instead,
  * the way Settings answers the Call key, and consume the
  * whole press so no half of it leaks to the chat behind.
- * A headset hook is the Call key by another name on the
- * page, so it gets the same answer here. Plain keys only:
+ * A headset hook and the Assist / Voice Assist keys are
+ * the Call key by another name on the page, and F10 is
+ * the left softkey by another name there, so they get
+ * the same answer here. Plain keys only:
  * a modified Menu or Call key belongs to a keyboard macro,
  * handed back untouched. Returns true when consumed.
  */
@@ -220,8 +222,11 @@ internal fun chatKeysBehindDialog(
 ): Boolean {
     if (keyCode != KeyEvent.KEYCODE_SOFT_LEFT &&
         keyCode != KeyEvent.KEYCODE_MENU &&
+        keyCode != KeyEvent.KEYCODE_F10 &&
         keyCode != KeyEvent.KEYCODE_CALL &&
-        keyCode != KeyEvent.KEYCODE_HEADSETHOOK
+        keyCode != KeyEvent.KEYCODE_HEADSETHOOK &&
+        keyCode != KeyEvent.KEYCODE_ASSIST &&
+        keyCode != KeyEvent.KEYCODE_VOICE_ASSIST
     ) {
         return false
     }

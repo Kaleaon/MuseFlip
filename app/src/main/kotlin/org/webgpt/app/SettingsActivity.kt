@@ -204,22 +204,37 @@ class SettingsActivity : Activity() {
             }
             return true
         }
-        // Left softkey and a keyboard Menu key open the menu on
-        // the chat screen; here there is no menu to open, so
-        // answer with where it lives instead of leaving the key
+        // Left softkey, a keyboard Menu key and F10 open the menu
+        // on the chat screen; here there is no menu to open, so
+        // answer with where it lives instead of leaving the keys
         // the rest of the app teaches as Menu dead on this screen.
-        if (event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT ||
-            event.keyCode == KeyEvent.KEYCODE_MENU
+        // Plain keys only, as in dialogs: a modified Menu or F10
+        // belongs to a keyboard macro, handed back untouched.
+        if ((event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT ||
+                event.keyCode == KeyEvent.KEYCODE_MENU ||
+                event.keyCode == KeyEvent.KEYCODE_F10) &&
+            !event.isCtrlPressed && !event.isAltPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
         ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 longToast(R.string.settings_menu_on_chat)
             }
             return true
         }
-        // Call is the voice toggle on the chat screen; here there is
-        // no voice to toggle, so answer with where voice lives
-        // instead of letting the press fall through unhandled.
-        if (event.keyCode == KeyEvent.KEYCODE_CALL) {
+        // Call is the voice toggle on the chat screen, and a
+        // headset button and the Assist / Voice Assist keys are
+        // Call by another name there (and answer the same way in
+        // dialogs); here there is no voice to toggle, so answer
+        // with where voice lives instead of letting any of those
+        // presses fall through unhandled. Plain keys only, as
+        // with the menu keys above.
+        if ((event.keyCode == KeyEvent.KEYCODE_CALL ||
+                event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK ||
+                event.keyCode == KeyEvent.KEYCODE_ASSIST ||
+                event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) &&
+            !event.isCtrlPressed && !event.isAltPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
+        ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 longToast(R.string.settings_voice_on_chat)
             }
