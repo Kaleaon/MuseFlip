@@ -133,7 +133,11 @@ internal class ImageActions(private val activity: MainActivity) {
         // nothing was using. Sounding voice/read-aloud keeps them
         // volume keys, inside volumeFocusStep, as everywhere else.
         runCatching { dialog.setOnKeyListener { _, keyCode, event ->
-            if (chatKeysBehindDialog(activity, keyCode, event)) {
+            if (modifiedActivationKey(dialog.currentFocus, keyCode, event)) {
+                // Modified Center, Enter or Space shares and
+                // saves nothing through the focused row.
+                true
+            } else if (chatKeysBehindDialog(activity, keyCode, event)) {
                 true
             } else if (volumeFocusStep(dialog.currentFocus, shareButton, keyCode, event)) {
                 true

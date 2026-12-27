@@ -17,6 +17,7 @@ import org.webgpt.app.R
 import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.chatKeysBehindDialog
 import org.webgpt.app.isPlainKey
+import org.webgpt.app.modifiedActivationKey
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
 import org.webgpt.app.volumeFocusStep
@@ -163,6 +164,14 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // nothing, Center still does that.
         dialog.setOnKeyListener { _, keyCode, event ->
             if (runCatching {
+                    modifiedActivationKey(dialog.currentFocus, keyCode, event)
+                }.getOrDefault(false)
+            ) {
+                // Modified Center, Enter or Space marks no
+                // provider, downloads nothing and presses no tab
+                // or OK through the framework.
+                true
+            } else if (runCatching {
                     chatKeysBehindDialog(activity, keyCode, event)
                 }.getOrDefault(false)
             ) {

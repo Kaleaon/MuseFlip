@@ -158,12 +158,22 @@ internal class KeypadLayer(
             return false
         }
         // Enter is borrowed bare (activate / newline while typing) and
-        // with Ctrl alone (send the draft, below); Alt or Meta held
-        // with it is a system or page chord, handed back untouched
-        // instead of activating whatever the highlight sits on.
+        // with Ctrl alone (send the draft, below); Alt, Meta or Shift
+        // held with it is a system or page chord (Shift+Enter is a
+        // newline in chat boxes), handed back untouched instead of
+        // activating whatever the highlight sits on or sending.
+        // Center is borrowed bare only: a modified Center is a
+        // keyboard chord, not the press that works the highlight.
         if ((code == KeyEvent.KEYCODE_ENTER ||
                 code == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
-            (event.isAltPressed || event.isMetaPressed)
+            (event.isAltPressed || event.isMetaPressed ||
+                event.isShiftPressed)
+        ) {
+            return false
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER &&
+            (event.isCtrlPressed || event.isAltPressed ||
+                event.isMetaPressed || event.isShiftPressed)
         ) {
             return false
         }

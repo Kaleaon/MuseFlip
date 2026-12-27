@@ -109,6 +109,12 @@ class SettingsActivity : Activity() {
      * and in dialogs.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A modified Center, Enter or Space must not work the
+        // focused control through the framework -- Apply and
+        // restart included. Dialogs from here guard themselves.
+        if (modifiedActivationKey(currentFocus, event.keyCode, event)) {
+            return true
+        }
         if ((event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
                 event.keyCode == KeyEvent.KEYCODE_ESCAPE) &&
             event.isPlainKey

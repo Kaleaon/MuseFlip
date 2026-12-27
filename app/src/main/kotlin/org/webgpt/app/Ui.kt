@@ -113,14 +113,22 @@ internal fun volumeFocusStep(
  */
 internal fun EditText.onEnterSubmit(action: () -> Unit) {
     setOnEditorActionListener { _, actionId, event ->
+        // Plain Enter only: a modified Enter is a keyboard chord,
+        // not the submit press, even when the IME also reports an
+        // action id for it. An IME button press carries no event
+        // and still submits.
         val enterKey = event?.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0 &&
+            event.repeatCount == 0 && event.isPlainKey &&
             (event.keyCode == KeyEvent.KEYCODE_ENTER ||
                 event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
-        if (enterKey || actionId == EditorInfo.IME_ACTION_SEARCH ||
+        val modifiedEnter = event != null && !event.isPlainKey &&
+            (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+        if (!modifiedEnter && (enterKey ||
+            actionId == EditorInfo.IME_ACTION_SEARCH ||
             actionId == EditorInfo.IME_ACTION_DONE ||
             actionId == EditorInfo.IME_ACTION_GO ||
-            actionId == EditorInfo.IME_ACTION_SEND
+            actionId == EditorInfo.IME_ACTION_SEND)
         ) {
             action()
             true
@@ -218,6 +226,34 @@ private fun AlertDialog.buttonEndsStep(
 internal val KeyEvent.isPlainKey: Boolean
     get() = !isCtrlPressed && !isAltPressed && !isMetaPressed &&
         !isShiftPressed
+
+/**
+ * True for a modified press of a key the framework itself turns
+ * into a click: D-pad Center, Enter, number-pad Enter and Space
+ * work the focused button, list row, switch or provider row
+ * whether or not any custom handler answers them, so guarding
+ * only the numbered picks and movement left Ctrl or Shift held
+ * with Center still sharing, downloading, installing, closing
+ * the app or flipping a switch. Callers consume the whole press
+ * (down and up) before the focused view sees it. A text field
+ * keeps modified Space and Center -- Shift+Space types a space
+ * and an IME may use Center for a candidate -- but modified
+ * Enter there is guarded too, so it cannot submit the field.
+ */
+internal fun modifiedActivationKey(
+    focused: View?,
+    keyCode: Int,
+    event: KeyEvent,
+): Boolean {
+    if (event.isPlainKey) return false
+    return when (keyCode) {
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_SPACE -> focused !is EditText
+        else -> false
+    }
+}
 
 /**
  * LEFT softkey (and a keyboard Menu key) opens the menu and
@@ -327,7 +363,12 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
         // the controls like D-pad Up/Down (a long message body
         // keeps its own reading step while it holds focus;
         // this covers the buttons and fields around it).
-        if (chatKeysBehindDialog(context, keyCode, event)) {
+        if (modifiedActivationKey(
+                (dialog as AlertDialog).currentFocus, keyCode, event,
+            )
+        ) {
+            true
+        } else if (chatKeysBehindDialog(context, keyCode, event)) {
             true
         } else if (volumeFocusStep(
                 (dialog as AlertDialog).currentFocus,
@@ -396,6 +437,11 @@ internal fun AlertDialog.buttonsByNumber(
     setOnKeyListener { dialog, keyCode, event ->
         val index = numberKeyIndex(keyCode) ?: -1
         when {
+            // A modified Center, Enter or Space must not click
+            // the focused button through the framework.
+            modifiedActivationKey(
+                (dialog as AlertDialog).currentFocus, keyCode, event,
+            ) -> true
             // Left softkey/Menu and Call say where the menu and
             // voice live, before the one-press guard below so
             // the whole press is consumed.
@@ -522,6 +568,9 @@ internal fun scrollableDialogMessage(
                 else -> 0
             }
             when {
+                // Modified Center, Enter or Space does not page
+                // or press anything from the reading text.
+                modifiedActivationKey(view, keyCode, event) -> true
                 paging -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         // One screenful less a couple of lines of
@@ -620,6 +669,9 @@ internal fun AlertDialog.focusListItem(index: Int, wrapDown: Boolean = true) {
             val page = (list.lastVisiblePosition - list.firstVisiblePosition + 1)
                 .takeIf { it > 0 } ?: 8
             when {
+                // A modified Center, Enter or Space must not pick
+                // the selected row through the framework.
+                modifiedActivationKey(list, keyCode, event) -> true
                 // Volume keys first, before the small-list guard:
                 // even a one-row list consumes them while nothing
                 // is sounding, rather than changing a volume
@@ -803,6 +855,7 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
     setOnKeyListener { _, keyCode, event ->
         val index = listShortcutIndex(keyCode)
         when {
+            modifiedActivationKey(currentFocus, keyCode, event) -> true
             // Left softkey/Menu and Call say where the menu and
             // voice live; this list is already the menu, or a
             // list over it, so neither opens anything behind it.
