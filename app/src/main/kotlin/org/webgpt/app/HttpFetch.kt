@@ -373,7 +373,8 @@ internal sealed interface FileBytesVerdict {
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
  * file, a calendar or contact file, a map or route file,
- * a torrent file, a certificate or key file, a subtitle
+ * a torrent file, a certificate or key file, a feed
+ * file, a subtitle
  * or playlist file, a tracker or chiptune file, a font, a
  * sound or a video —
  * is judged the same way: bytes naming
@@ -391,7 +392,11 @@ internal fun judgeFileBytes(
     if (declaredMime == "text/html" && !htmlNamed) {
         return FileBytesVerdict.WebPage
     }
-    if (webPageCheckApplies(declaredMime, htmlNamed) &&
+    // A known XML root is not a page, whatever tags its
+    // body carries -- an outline file's own head element
+    // is not a page's -- so it outranks the page check.
+    if (sniffXmlKindMime(prefix, length) == null &&
+        webPageCheckApplies(declaredMime, htmlNamed) &&
         looksLikeWebPage(prefix, length)
     ) {
         return FileBytesVerdict.WebPage
@@ -516,12 +521,13 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // likewise: its packets can carry that header inside
     // the prefix, and the stream is the kind.
     if (looksLikeMpegTs(prefix, length)) return "video/mp2t"
-    // A map or route file before the PDF header likewise:
-    // its root element or top-level type names it near the
-    // start, and its text can carry that header inside the
-    // prefix. The zipped map kind shares the zip opening
-    // above and keeps its declared name in the groups below.
-    sniffMapMime(prefix, length)?.let { return it }
+    // A map, route or feed file before the PDF header
+    // likewise: its root element or top-level type names
+    // it near the start, and its text can carry that
+    // header inside the prefix. The zipped map kind shares
+    // the zip opening above and keeps its declared name
+    // in the groups below.
+    sniffXmlKindMime(prefix, length)?.let { return it }
     // A torrent file before the PDF header likewise: its
     // announce address, comment or file names can carry
     // that header inside the prefix, and the torrent is
@@ -674,13 +680,14 @@ private fun couldBeFileKindStart(
     if (kind == "video/mp2t") {
         return couldBeMpegTsStart(prefix, length)
     }
-    // A map or route file cut off inside its declaration,
-    // its root element's name, or before its top-level type
-    // has arrived still names itself as far as it goes; a
-    // body whose root or type is already another kind, or
-    // that is not markup or an object at all, does not.
-    if (kind in MAP_KIND_ROOTS || kind == "application/geo+json") {
-        return couldBeMapKindStart(kind, prefix, length)
+    // A map, route or feed file cut off inside its
+    // declaration, its root element's name, or before its
+    // top-level type has arrived still names itself as far
+    // as it goes; a body whose root or type is already
+    // another kind, or that is not markup or an object at
+    // all, does not.
+    if (kind in XML_KIND_ROOTS || kind == "application/geo+json") {
+        return couldBeXmlKindStart(kind, prefix, length)
     }
     // A torrent file cut off before its info dictionary
     // has arrived -- a long announce list or comment can
@@ -1176,24 +1183,31 @@ private fun couldBeTextKindStart(
 
 
 /**
- * The XML map and route kinds, by the root element that
- * names each: a claimed one whose root is another element
- * is an error answer or another document, not a map to
- * hand a reader that would fail on it far from the
- * download.
+ * The XML map, route and feed kinds, by the root element
+ * that names each: a claimed one whose root is another
+ * element is an error answer or another document, not a
+ * map or feed to hand a reader that would fail on it far
+ * from the download. A feed in the older RDF spelling
+ * names itself by that root instead, and shares the feed
+ * family below so a claimed feed wearing it keeps its
+ * declared name.
  */
-private val MAP_KIND_ROOTS: Map<String, String> = mapOf(
+private val XML_KIND_ROOTS: Map<String, String> = mapOf(
     "application/vnd.google-earth.kml+xml" to "kml",
     "application/gpx+xml" to "gpx",
     "application/vnd.garmin.tcx+xml" to "trainingcenterdatabase",
     "application/x-osm+xml" to "osm",
+    "application/rss+xml" to "rss",
+    "application/rdf+xml" to "rdf",
+    "application/atom+xml" to "feed",
+    "application/x-opml+xml" to "opml",
 )
 
-/** The map or route kind the opening names, or null. */
-private fun sniffMapMime(prefix: ByteArray, length: Int): String? {
+/** The map, route or feed kind the opening names, or null. */
+private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
     val root = xmlRootName(prefix, length)
     if (root != null) {
-        for ((mime, name) in MAP_KIND_ROOTS) {
+        for ((mime, name) in XML_KIND_ROOTS) {
             if (root == name) return mime
         }
         return null
@@ -1206,7 +1220,7 @@ private fun sniffMapMime(prefix: ByteArray, length: Int): String? {
 }
 
 /** Whether a short body could still be [kind]'s start. */
-private fun couldBeMapKindStart(
+private fun couldBeXmlKindStart(
     kind: String,
     prefix: ByteArray,
     length: Int,
@@ -1214,7 +1228,7 @@ private fun couldBeMapKindStart(
     if (kind == "application/geo+json") {
         return geoJsonVerdict(prefix, length) == GEOJSON_COULD_BE
     }
-    val root = MAP_KIND_ROOTS[kind] ?: return false
+    val root = XML_KIND_ROOTS[kind] ?: return false
     val partial = xmlPartialRootName(prefix, length) ?: return false
     // No root name held yet (the body ends inside its
     // declaration or a comment before it) could still be
@@ -2621,6 +2635,19 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/pem-certificate-chain" to
         "application/x-pem-file",
     "application/x-pem-certificate" to "application/x-pem-file",
+    // The spellings a feed file arrives under share the
+    // one root element, judged above, so the declared
+    // name is kept; the RDF spelling of a feed shares
+    // the family, as its root is the older feed opening.
+    "application/rss+xml" to "application/rss+xml",
+    "application/x-rss+xml" to "application/rss+xml",
+    "text/rss+xml" to "application/rss+xml",
+    "application/rdf+xml" to "application/rss+xml",
+    "application/atom+xml" to "application/atom+xml",
+    "application/x-atom+xml" to "application/atom+xml",
+    "application/x-opml+xml" to "application/x-opml+xml",
+    "application/x-opml" to "application/x-opml+xml",
+    "text/x-opml" to "application/x-opml+xml",
 )
 
 /**

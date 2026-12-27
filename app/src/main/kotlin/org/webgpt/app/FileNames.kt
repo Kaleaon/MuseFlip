@@ -108,6 +108,7 @@ object FileNames {
         "nupkg", "ipa", "gem", "crate", "snap", "appimage",
         "crx", "xar", "pkg", "jar", "war", "ear", "kml", "kmz",
         "gpx", "geojson", "tcx", "osm", "torrent", "pem", "crt",
+        "rss", "atom", "opml", "rdf",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -390,6 +391,15 @@ object FileNames {
         "application/x-pem-file" to "pem",
         "application/pem-certificate-chain" to "pem",
         "application/x-pem-certificate" to "pem",
+        "application/rss+xml" to "rss",
+        "application/x-rss+xml" to "rss",
+        "text/rss+xml" to "rss",
+        "application/rdf+xml" to "rdf",
+        "application/atom+xml" to "atom",
+        "application/x-atom+xml" to "atom",
+        "application/x-opml+xml" to "opml",
+        "application/x-opml" to "opml",
+        "text/x-opml" to "opml",
     )
 
     /**
