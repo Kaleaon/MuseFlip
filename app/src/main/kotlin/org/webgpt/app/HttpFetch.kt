@@ -372,7 +372,8 @@ internal sealed interface FileBytesVerdict {
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
- * file, a calendar or contact file, a font, a sound or a video —
+ * file, a calendar or contact file, a subtitle or playlist
+ * file, a font, a sound or a video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
@@ -473,6 +474,13 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // header inside the prefix.
     if (looksLikeICalendar(prefix, length)) return "text/calendar"
     if (looksLikeVCard(prefix, length)) return "text/vcard"
+    // Subtitles and a playlist before the PDF header for the
+    // same reason: each is plain text naming itself in its
+    // first line, and a later line can carry that header
+    // inside the prefix.
+    if (looksLikeWebVtt(prefix, length)) return "text/vtt"
+    if (looksLikeAss(prefix, length)) return "text/x-ssa"
+    if (looksLikeM3u(prefix, length)) return "audio/x-mpegurl"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -561,6 +569,17 @@ private fun couldBeFileKindStart(
     }
     if (kind == "text/vcard") {
         return couldBeTextKindStart(prefix, length, "begin:vcard")
+    }
+    // A subtitle or playlist cut off inside its first line
+    // still names itself as far as it goes, the same way.
+    if (kind == "text/vtt") {
+        return couldBeTextKindStart(prefix, length, "webvtt")
+    }
+    if (kind == "text/x-ssa") {
+        return couldBeTextKindStart(prefix, length, "[script info]")
+    }
+    if (kind == "audio/x-mpegurl") {
+        return couldBeTextKindStart(prefix, length, "#extm3u")
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -744,6 +763,59 @@ private fun looksLikeICalendar(prefix: ByteArray, length: Int): Boolean =
 /** A contact card opening, judged the same way as a calendar. */
 private fun looksLikeVCard(prefix: ByteArray, length: Int): Boolean =
     matchesTextKindLine(prefix, length, "begin:vcard")
+
+/**
+ * A WebVTT subtitle opening: its first line is the kind's
+ * name, alone or followed by a space or tab and whatever
+ * the writer put after it, past a byte-order mark when one
+ * is present. A plain-text subtitle kind with no such line
+ * (SubRip opens with a cue number) stays unjudged under
+ * its own type.
+ */
+private fun looksLikeWebVtt(prefix: ByteArray, length: Int): Boolean =
+    matchesTextKindOpening(prefix, length, "webvtt")
+
+/**
+ * An ASS/SSA subtitle opening: the script-information
+ * section header every such file opens with, past a
+ * byte-order mark when one is present. One opening with
+ * comment lines before that header stays unjudged under a
+ * generic name and is refused under its claimed one, which
+ * is the safe side for a download.
+ */
+private fun looksLikeAss(prefix: ByteArray, length: Int): Boolean =
+    matchesTextKindOpening(prefix, length, "[script info]")
+
+/**
+ * An extended playlist opening: the header line an HLS or
+ * extended M3U playlist opens with, alone or followed by
+ * a space or tab and its attributes. A plain playlist of
+ * bare paths with no header stays unjudged under a generic
+ * name and is refused under its claimed one, the same way.
+ */
+private fun looksLikeM3u(prefix: ByteArray, length: Int): Boolean =
+    matchesTextKindOpening(prefix, length, "#extm3u")
+
+/**
+ * [opening] whole at a text kind's start, ended by its
+ * line ending, by the end of what was read, or by a space
+ * or tab before whatever follows it on that line — a
+ * longer first word that merely starts the same way is a
+ * different opening, not this kind.
+ */
+private fun matchesTextKindOpening(
+    prefix: ByteArray,
+    length: Int,
+    opening: String,
+): Boolean {
+    val start = textKindStart(prefix, length)
+    if (!matchesAscii(prefix, start, length, opening)) return false
+    val after = start + opening.length
+    if (after >= length) return true
+    val byte = prefix[after]
+    return byte == '\r'.code.toByte() || byte == '\n'.code.toByte() ||
+        byte == ' '.code.toByte() || byte == '\t'.code.toByte()
+}
 
 /**
  * [firstLine] whole at a text kind's start, ended by its
@@ -1368,6 +1440,19 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "text/vcard" to "text/vcard",
     "text/x-vcard" to "text/vcard",
     "text/directory" to "text/vcard",
+    // Subtitles and a playlist name themselves in their
+    // first line above, not by a signature; the spellings
+    // each arrives under share that line, so the declared
+    // name is kept — an HLS playlist keeps its own name
+    // rather than being renamed a plain playlist.
+    "text/vtt" to "text/vtt",
+    "text/x-ssa" to "text/x-ssa",
+    "text/x-ass" to "text/x-ssa",
+    "application/x-ass" to "text/x-ssa",
+    "audio/x-mpegurl" to "audio/x-mpegurl",
+    "audio/mpegurl" to "audio/x-mpegurl",
+    "application/x-mpegurl" to "audio/x-mpegurl",
+    "application/vnd.apple.mpegurl" to "audio/x-mpegurl",
 )
 
 /**

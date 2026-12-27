@@ -92,6 +92,7 @@ object FileNames {
         "djvu", "djv", "lit", "cbz", "cbr", "dcm", "fits", "fit",
         "fts", "nc", "pcap", "pcapng", "cap", "nii", "fbx",
         "usd", "usda", "usdc", "usdz", "wrl", "step", "3mf",
+        "vtt", "ass", "ssa", "srt", "m3u", "m3u8",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -234,6 +235,14 @@ object FileNames {
         "text/vcard" to "vcf",
         "text/x-vcard" to "vcf",
         "text/directory" to "vcf",
+        "text/vtt" to "vtt",
+        "text/x-ssa" to "ass",
+        "text/x-ass" to "ass",
+        "application/x-ass" to "ass",
+        "audio/x-mpegurl" to "m3u",
+        "audio/mpegurl" to "m3u",
+        "application/x-mpegurl" to "m3u",
+        "application/vnd.apple.mpegurl" to "m3u8",
     )
 
     /**
