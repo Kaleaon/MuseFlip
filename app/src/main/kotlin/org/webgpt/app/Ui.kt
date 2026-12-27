@@ -211,23 +211,56 @@ private fun AlertDialog.buttonEndsStep(
  * A headset hook and the Assist / Voice Assist keys are
  * the Call key by another name on the page, and F10 is
  * the left softkey by another name there, so they get
- * the same answer here. Plain keys only:
- * a modified Menu or Call key belongs to a keyboard macro,
- * handed back untouched. Returns true when consumed.
+ * the same answer here. The rest of the page shortcut keys
+ * — Search, Camera, Settings, Bookmark, Info, Guide,
+ * Explorer, Envelope, Zoom In and Zoom Out, the other
+ * function keys, and the media and channel keys that jump
+ * between messages or scroll — were dead behind a dialog
+ * the same way, so they answer here too instead of opening
+ * find, attach, settings or help behind the modal. Media
+ * and channel keys are the exception while sound is
+ * playing: then they belong to the music or voice session,
+ * exactly as the volume keys do, and are handed back.
+ * Plain keys only: a modified Menu or Call key belongs to
+ * a keyboard macro, handed back untouched. Returns true
+ * when consumed.
  */
 internal fun chatKeysBehindDialog(
     context: Context,
     keyCode: Int,
     event: KeyEvent,
 ): Boolean {
+    val mediaKey = keyCode == KeyEvent.KEYCODE_MEDIA_NEXT ||
+        keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+        keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+        keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+        keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+        keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||
+        keyCode == KeyEvent.KEYCODE_CHANNEL_UP ||
+        keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
     if (keyCode != KeyEvent.KEYCODE_SOFT_LEFT &&
         keyCode != KeyEvent.KEYCODE_MENU &&
         keyCode != KeyEvent.KEYCODE_F10 &&
         keyCode != KeyEvent.KEYCODE_CALL &&
         keyCode != KeyEvent.KEYCODE_HEADSETHOOK &&
         keyCode != KeyEvent.KEYCODE_ASSIST &&
-        keyCode != KeyEvent.KEYCODE_VOICE_ASSIST
+        keyCode != KeyEvent.KEYCODE_VOICE_ASSIST &&
+        keyCode != KeyEvent.KEYCODE_SEARCH &&
+        keyCode != KeyEvent.KEYCODE_CAMERA &&
+        keyCode != KeyEvent.KEYCODE_SETTINGS &&
+        keyCode != KeyEvent.KEYCODE_BOOKMARK &&
+        keyCode != KeyEvent.KEYCODE_INFO &&
+        keyCode != KeyEvent.KEYCODE_GUIDE &&
+        keyCode != KeyEvent.KEYCODE_EXPLORER &&
+        keyCode != KeyEvent.KEYCODE_ENVELOPE &&
+        keyCode != KeyEvent.KEYCODE_ZOOM_IN &&
+        keyCode != KeyEvent.KEYCODE_ZOOM_OUT &&
+        keyCode !in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 &&
+        !mediaKey
     ) {
+        return false
+    }
+    if (mediaKey && context.audioPlaying()) {
         return false
     }
     if (event.isCtrlPressed || event.isAltPressed ||

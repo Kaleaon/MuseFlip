@@ -240,6 +240,52 @@ class SettingsActivity : Activity() {
             }
             return true
         }
+        // The rest of the page shortcut keys — Search, Camera,
+        // Bookmark, Info, Guide, Explorer, Envelope, Zoom In and
+        // Zoom Out, the other function keys, and the media and
+        // channel keys — work on the chat screen and answer
+        // behind a dialog, but were dead on this screen, one
+        // screen after the page taught them. Answer with where
+        // they live instead of opening find, attach or help
+        // from Settings. The Settings key itself is already
+        // here, so it says so. Media and channel keys stay the
+        // music or voice session's while sound is playing, as
+        // the volume keys do. Plain keys only, as above.
+        val mediaKey = event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||
+            event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP ||
+            event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+        if ((event.keyCode == KeyEvent.KEYCODE_SEARCH ||
+                event.keyCode == KeyEvent.KEYCODE_CAMERA ||
+                event.keyCode == KeyEvent.KEYCODE_SETTINGS ||
+                event.keyCode == KeyEvent.KEYCODE_BOOKMARK ||
+                event.keyCode == KeyEvent.KEYCODE_INFO ||
+                event.keyCode == KeyEvent.KEYCODE_GUIDE ||
+                event.keyCode == KeyEvent.KEYCODE_EXPLORER ||
+                event.keyCode == KeyEvent.KEYCODE_ENVELOPE ||
+                event.keyCode == KeyEvent.KEYCODE_ZOOM_IN ||
+                event.keyCode == KeyEvent.KEYCODE_ZOOM_OUT ||
+                event.keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ||
+                mediaKey) &&
+            !event.isCtrlPressed && !event.isAltPressed &&
+            !event.isMetaPressed && !event.isShiftPressed &&
+            !(mediaKey && audioPlaying())
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                longToast(
+                    if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+                        R.string.settings_already_here
+                    } else {
+                        R.string.settings_page_keys_on_chat
+                    }
+                )
+            }
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
