@@ -337,6 +337,62 @@ internal fun resolveImageMime(
     return "image/png"
 }
 
+/** How the first bytes of a page-handed file judged its label. */
+internal sealed interface HandedBytesVerdict {
+    /** Save or share it under [mime], which the bytes may have corrected. */
+    data class Accepted(val mime: String) : HandedBytesVerdict
+
+    /** A web page wearing a file's or picture's name; refuse it. */
+    object WebPage : HandedBytesVerdict
+
+    /** Bytes that are not the claimed picture at all; refuse them. */
+    object NotImage : HandedBytesVerdict
+}
+
+/**
+ * Judges a file the page itself hands over — a blob or data-URL
+ * download, a share-file payload — by its first bytes, the way
+ * the network fetches already judge theirs. Those paths trusted
+ * the type the page named, so a sign-in page handed over as a
+ * PDF was saved under the export's name, and a JPEG blob whose
+ * type said PNG was shared or saved as a .png some receiving
+ * apps refuse to open. A page opening under a label whose
+ * honest bytes cannot open like one is refused (a page that
+ * is itself the download, named .html, is not), a claimed
+ * picture is resolved by its signature, and a generic body
+ * whose bytes name a known picture takes that kind. Any other
+ * declared type is taken at its word, as before.
+ */
+internal fun judgeHandedBytes(
+    declaredMime: String?,
+    htmlNamed: Boolean,
+    prefix: ByteArray,
+    length: Int,
+): HandedBytesVerdict {
+    if (declaredMime == "text/html" && !htmlNamed) {
+        return HandedBytesVerdict.WebPage
+    }
+    if (webPageCheckApplies(declaredMime, htmlNamed) &&
+        looksLikeWebPage(prefix, length)
+    ) {
+        return HandedBytesVerdict.WebPage
+    }
+    if (declaredMime != null && declaredMime.startsWith("image/")) {
+        val resolved = resolveImageMime(declaredMime, prefix, length)
+            ?: return HandedBytesVerdict.NotImage
+        return HandedBytesVerdict.Accepted(resolved)
+    }
+    if (declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) {
+        sniffImageMime(prefix, length)?.let {
+            return HandedBytesVerdict.Accepted(it)
+        }
+        return HandedBytesVerdict.Accepted(
+            declaredMime ?: FileNames.DEFAULT_MIME
+        )
+    }
+    return HandedBytesVerdict.Accepted(declaredMime)
+}
+
 /**
  * The whole [signature] at the start of [prefix], naming the
  * kind; -1 in it matches any byte. A body too short to hold

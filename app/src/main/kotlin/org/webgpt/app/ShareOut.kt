@@ -110,15 +110,7 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
             // longer: parameters or capitals there match no
             // receiving app, so only a bare type is kept and
             // anything else falls back to the data URL's own.
-            val realMime = FileNames.cleanMime(mime) ?: FileNames.mimeOfDataUrl(dataUrl)
-            val extension = FileNames.extensionForMime(realMime)
-            var name = FileNames.sanitizeShared(fileName?.takeIf { it.isNotEmpty() } ?: "shared_file")
-            if (extension != null && !name.lowercase(Locale.ROOT).endsWith(".$extension")) {
-                // Sanitise again: appending the extension to a name
-                // already at the length cap would push it past what a
-                // folder entry holds.
-                name = FileNames.sanitizeShared("$name.$extension")
-            }
+            val declaredMime = FileNames.cleanMime(mime) ?: FileNames.mimeOfDataUrl(dataUrl)
             val bytes = decodeDataUrl(dataUrl, MAX_SHARE_FILE_BYTES)
             // A payload that decodes to nothing shares nothing:
             // say so instead of handing the next app an empty
@@ -126,6 +118,56 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
             if (bytes.isEmpty()) {
                 runCatching { runOnUiThread { toastRes(R.string.share_nothing) } }
                 return@Thread
+            }
+            // The page named the type, and its word is judged
+            // by the bytes as on the network path: a blob image
+            // whose type said PNG is shared as the JPEG it is,
+            // a sign-in page handed over as a file is refused
+            // instead of shared under that name, and bytes that
+            // are not the claimed picture are refused.
+            var name = FileNames.sanitizeShared(fileName?.takeIf { it.isNotEmpty() } ?: "shared_file")
+            val verdict = judgeHandedBytes(
+                declaredMime,
+                htmlNamed = name.endsWith(".html", ignoreCase = true) ||
+                    name.endsWith(".htm", ignoreCase = true),
+                bytes,
+                minOf(bytes.size, 512),
+            )
+            val realMime = when (verdict) {
+                is HandedBytesVerdict.Accepted -> verdict.mime
+                HandedBytesVerdict.WebPage -> {
+                    runCatching {
+                        runOnUiThread { toastRes(R.string.share_failed_webpage) }
+                    }
+                    return@Thread
+                }
+                HandedBytesVerdict.NotImage -> {
+                    runCatching {
+                        runOnUiThread { toastRes(R.string.image_failed_not_image) }
+                    }
+                    return@Thread
+                }
+            }
+            val extension = FileNames.extensionForMime(realMime)
+            if (extension != null && !name.lowercase(Locale.ROOT).endsWith(".$extension")) {
+                // When the bytes corrected the kind, a short
+                // extension the name already carries is the
+                // claimed kind's and goes, instead of stacking
+                // the real one behind it ("photo.png.jpg").
+                val stem = if (realMime != declaredMime) {
+                    val dot = name.lastIndexOf('.')
+                    if (dot > 0 && name.length - dot <= 5) {
+                        name.substring(0, dot)
+                    } else {
+                        name
+                    }
+                } else {
+                    name
+                }
+                // Sanitise again: appending the extension to a name
+                // already at the length cap would push it past what a
+                // folder entry holds.
+                name = FileNames.sanitizeShared("$stem.$extension")
             }
             val file = reserveShareFile(CacheCleaner.sharedFilesDir(this), name)
             try {

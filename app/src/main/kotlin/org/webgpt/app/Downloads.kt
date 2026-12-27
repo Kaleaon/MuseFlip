@@ -282,10 +282,38 @@ internal class Downloads(private val activity: MainActivity) {
                     toastRes(R.string.download_empty, long = true)
                     return@startWorker
                 }
-                val opened = folder.open(fileName, knownMime(mime))
+                // The page named the type, and its word is judged
+                // by the bytes as on the network path: a sign-in
+                // page handed over as a PDF is refused instead of
+                // saved under the export's name, a JPEG blob typed
+                // as PNG lands under its real kind, and bytes
+                // that are not the claimed picture are refused.
+                val verdict = judgeHandedBytes(
+                    FileNames.cleanMime(mime),
+                    htmlNamed = fileName.endsWith(".html", ignoreCase = true) ||
+                        fileName.endsWith(".htm", ignoreCase = true),
+                    bytes,
+                    minOf(bytes.size, 512),
+                )
+                val effectiveMime = when (verdict) {
+                    is HandedBytesVerdict.Accepted -> verdict.mime
+                    HandedBytesVerdict.WebPage -> {
+                        toastRes(
+                            R.string.download_failed_handed_webpage,
+                            long = true,
+                        )
+                        return@startWorker
+                    }
+                    HandedBytesVerdict.NotImage -> {
+                        toastRes(R.string.image_failed_not_image, long = true)
+                        return@startWorker
+                    }
+                }
+                val effectiveName = withMimeExtension(fileName, effectiveMime)
+                val opened = folder.open(effectiveName, knownMime(effectiveMime))
                 target = opened
                 opened.stream.use { it.write(bytes) }
-                folder.scanLegacy(opened.legacyFile, mime)
+                folder.scanLegacy(opened.legacyFile, effectiveMime)
                 toastRes(R.string.download_saved, opened.displayName, long = true)
             } catch (_: DataUrlTooLargeException) {
                 toastRes(R.string.download_too_large, long = true)
