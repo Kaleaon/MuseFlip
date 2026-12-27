@@ -185,18 +185,48 @@ internal fun InputStream.peekBodyPrefix(): PeekedBody {
 }
 
 /**
- * Whether the first bytes of a body are a web page, whatever type
- * the server claimed. An expired or signed-out link often answers
- * 200 with a sign-in page under a generic binary type
- * (application/octet-stream) or no type at all, so the type checks
- * in the callers pass it and the page is saved under the file's or
- * picture's own name. Only a page's own opening counts — a doctype
- * or an html/head/body tag at the start, past a byte-order mark
- * and blank space, or after an XML declaration or a comment — so
- * a text file that merely mentions a tag further in, an SVG, or a
- * JSON answer is not mistaken for one. Callers apply this only
- * when the server named no specific type: a declared type is
- * taken at its word, as before.
+ * Whether a body opening as a web page ([looksLikeWebPage])
+ * should be refused under [declaredMime]. An expired or
+ * signed-out link often answers 200 with a sign-in page, and
+ * not only under a generic binary type or no type at all: a
+ * storage host or proxy can dress that page in the file's own
+ * type — application/pdf, image/png — and a check that trusts
+ * a specific label saves the page under the file's or
+ * picture's name. Only types whose honest bytes can open
+ * like a page are exempt, in the body below.
+ */
+internal fun webPageCheckApplies(
+    declaredMime: String?,
+    htmlNamed: Boolean = false,
+): Boolean {
+    // A download that is itself a page may open like one.
+    if (htmlNamed) return false
+    val type = declaredMime ?: return true
+    // Words can legitimately open with a tag (a text file
+    // quoting markup), and an XML body — an SVG picture, an
+    // XHTML page — can carry page tags of its own. Those
+    // declared types are taken at their word.
+    if (type.startsWith("text/") || type == "image/svg+xml" ||
+        type == "application/xml" || type.endsWith("+xml")
+    ) {
+        return false
+    }
+    // Everything else — no type, the generic binary type, or a
+    // specific binary or picture type such as application/pdf
+    // or image/png — cannot honestly open as a web page. A
+    // sign-in page wearing that type is still a sign-in page,
+    // so the bytes decide instead of the label.
+    return true
+}
+
+/**
+ * Whether the first bytes of a body are a web page, whatever
+ * type the server claimed. Only a page's own opening counts —
+ * a doctype or an html/head/body tag at the start, past a
+ * byte-order mark and blank space, or after an XML
+ * declaration or a comment — so a text file that merely
+ * mentions a tag further in, an SVG, or a JSON answer is not
+ * mistaken for one.
  */
 internal fun looksLikeWebPage(prefix: ByteArray, length: Int): Boolean {
     var start = 0

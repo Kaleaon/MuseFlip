@@ -462,16 +462,20 @@ internal class Downloads(private val activity: MainActivity) {
                 return
             }
             // The type check above trusts a declared type. A
-            // sign-in page under a generic binary type or no type
-            // at all passes it, so when the server named nothing
-            // specific the first bytes decide: a web page in
-            // answer to a download that is not itself a page is
-            // refused before any file opens, instead of being
-            // saved under the download's name.
+            // sign-in page can wear a generic binary type, no
+            // type, or the download's own specific type, so
+            // unless the declared type is one whose honest
+            // bytes can open like a page (words, XML), the
+            // first bytes decide: a web page in answer to a
+            // download that is not itself a page is refused
+            // before any file opens, instead of being saved
+            // under the download's name.
             val body = connection.decodedBodyStream().peekBodyPrefix()
-            if ((declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) &&
-                !name.endsWith(".html", ignoreCase = true) &&
-                !name.endsWith(".htm", ignoreCase = true) &&
+            if (webPageCheckApplies(
+                    declaredMime,
+                    htmlNamed = name.endsWith(".html", ignoreCase = true) ||
+                        name.endsWith(".htm", ignoreCase = true),
+                ) &&
                 looksLikeWebPage(body.prefix, body.prefixLength)
             ) {
                 Log.e(TAG, "Download got a web page under a generic type for $name")

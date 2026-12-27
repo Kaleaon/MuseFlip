@@ -522,13 +522,15 @@ internal class ImageActions(private val activity: MainActivity) {
                 val mime = declared?.takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
                 // Generic binary types pass the checks above, as
                 // real images are served under them; the bytes
-                // decide. A sign-in page under such a type (or no
-                // type) is refused here, before any cache or
-                // Download file opens, instead of being shared or
-                // saved under a picture name. A declared image
-                // type is taken at its word.
+                // decide. A sign-in page under such a type, no
+                // type, or the picture's own declared type is
+                // refused here, before any cache or Download
+                // file opens, instead of being shared or saved
+                // under a picture name. Only an SVG — XML that
+                // can carry page tags of its own — is taken at
+                // its word.
                 val body = connection.decodedBodyStream().peekBodyPrefix()
-                if ((declared == null || declared == FileNames.DEFAULT_MIME) &&
+                if (webPageCheckApplies(declared) &&
                     looksLikeWebPage(body.prefix, body.prefixLength)
                 ) {
                     Log.e(TAG, "Image request got a web page under a generic type: $url")
