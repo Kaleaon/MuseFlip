@@ -120,8 +120,18 @@ object FileNames {
         "audio/ogg" to "ogg",
         "audio/wav" to "wav",
         "audio/x-wav" to "wav",
+        "audio/flac" to "flac",
+        "audio/mp4" to "m4a",
         "video/mp4" to "mp4",
+        "video/quicktime" to "mov",
         "video/webm" to "webm",
+        "application/gzip" to "gz",
+        "application/x-7z-compressed" to "7z",
+        "application/vnd.rar" to "rar",
+        "application/epub+zip" to "epub",
+        "application/vnd.oasis.opendocument.text" to "odt",
+        "application/vnd.oasis.opendocument.spreadsheet" to "ods",
+        "application/vnd.oasis.opendocument.presentation" to "odp",
     )
 
     /**

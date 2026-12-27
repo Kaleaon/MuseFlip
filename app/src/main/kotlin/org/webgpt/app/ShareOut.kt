@@ -131,7 +131,7 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 htmlNamed = name.endsWith(".html", ignoreCase = true) ||
                     name.endsWith(".htm", ignoreCase = true),
                 bytes,
-                minOf(bytes.size, 512),
+                minOf(bytes.size, 1024),
             )
             val realMime = when (verdict) {
                 is FileBytesVerdict.Accepted -> verdict.mime
@@ -144,6 +144,12 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 FileBytesVerdict.NotImage -> {
                     runCatching {
                         runOnUiThread { toastRes(R.string.image_failed_not_image) }
+                    }
+                    return@Thread
+                }
+                FileBytesVerdict.WrongKind -> {
+                    runCatching {
+                        runOnUiThread { toastRes(R.string.file_failed_wrong_kind) }
                     }
                     return@Thread
                 }

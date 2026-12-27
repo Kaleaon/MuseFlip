@@ -325,6 +325,10 @@ internal fun resolveImageMime(
     length: Int,
 ): String? {
     sniffImageMime(prefix, length)?.let { return it }
+    // Bytes naming a known non-picture kind are not a picture
+    // under any label, even a picture type whose own
+    // signature this app does not know.
+    if (sniffFileMime(prefix, length) != null) return null
     val declared = declaredMime?.let { IMAGE_MIME_ALIASES[it] ?: it }
     if (declared != null && declared in IMAGE_SIGNATURES) {
         val couldBeStart = IMAGE_SIGNATURES.getValue(declared).any { signature ->
@@ -347,6 +351,9 @@ internal sealed interface FileBytesVerdict {
 
     /** Bytes that are not the claimed picture at all; refuse them. */
     object NotImage : FileBytesVerdict
+
+    /** Bytes that are not the claimed file kind at all; refuse them. */
+    object WrongKind : FileBytesVerdict
 }
 
 /**
@@ -361,8 +368,13 @@ internal sealed interface FileBytesVerdict {
  * one is refused (a page that is itself the download, named
  * .html, is not), a claimed picture is resolved by its
  * signature, and a generic body whose bytes name a known
- * picture takes that kind. Any other declared type is taken
- * at its word, as before.
+ * picture takes that kind. A claimed file kind whose opening
+ * this app knows — a PDF, a zip-family document, an archive,
+ * a sound or a video — is judged the same way: bytes naming
+ * a different known kind take that kind instead, and bytes
+ * naming nothing known (an error answer dressed as the
+ * export) are refused rather than saved under its name.
+ * Any other declared type is taken at its word, as before.
  */
 internal fun judgeFileBytes(
     declaredMime: String?,
@@ -383,16 +395,230 @@ internal fun judgeFileBytes(
             ?: return FileBytesVerdict.NotImage
         return FileBytesVerdict.Accepted(resolved)
     }
-    if (declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) {
-        sniffImageMime(prefix, length)?.let {
-            return FileBytesVerdict.Accepted(it)
+    val declaredKind = declaredMime?.let { FILE_KIND_GROUPS[it] }
+    if (declaredMime != null && declaredKind != null) {
+        // A picture signature at the very start outranks a
+        // file kind named further in, as a PNG text chunk
+        // mentioning a PDF header is still a PNG.
+        val sniffed = sniffImageMime(prefix, length)
+            ?: sniffFileMime(prefix, length)
+        if (sniffed != null) {
+            // The same family keeps the declared name: a Word
+            // document is a zip inside, and renaming it .zip
+            // would lose the kind the person asked for. Bytes
+            // naming another family altogether take that kind.
+            return FileBytesVerdict.Accepted(
+                if (FILE_KIND_GROUPS[sniffed] == declaredKind) {
+                    declaredMime
+                } else {
+                    sniffed
+                }
+            )
         }
+        return if (couldBeFileKindStart(declaredKind, prefix, length)) {
+            FileBytesVerdict.Accepted(declaredMime)
+        } else {
+            FileBytesVerdict.WrongKind
+        }
+    }
+    if (declaredMime == null || declaredMime == FileNames.DEFAULT_MIME) {
+        (sniffImageMime(prefix, length) ?: sniffFileMime(prefix, length))
+            ?.let { return FileBytesVerdict.Accepted(it) }
         return FileBytesVerdict.Accepted(
             declaredMime ?: FileNames.DEFAULT_MIME
         )
     }
     return FileBytesVerdict.Accepted(declaredMime)
 }
+
+/**
+ * The file kind the first bytes actually are, or null when
+ * they name none this app knows. Only a format's own opening
+ * counts — the PDF header (which readers accept a little way
+ * into the body, past leading junk), the zip, gzip, 7z, RAR
+ * and legacy Office signatures, and the sound and video
+ * openings — so an error body that merely mentions a format
+ * further in is not mistaken for one.
+ */
+internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
+    for ((mime, signatures) in FILE_SIGNATURES) {
+        if (signatures.any { signatureMatches(prefix, length, it) }) return mime
+    }
+    if (looksLikeMp3(prefix, length)) return "audio/mpeg"
+    // The PDF header last: it is the one opening allowed to
+    // sit past leading junk, so a zip holding a stored PDF
+    // near its start must be claimed by its own signature
+    // first, not by the header inside it.
+    if ((0 until length).any { matchesAscii(prefix, it, length, PDF_HEADER) }) {
+        return "application/pdf"
+    }
+    return null
+}
+
+/**
+ * Whether a body too short to hold its claimed kind's whole
+ * opening could still be that kind's start, as a short
+ * picture body can. A PDF header cut off mid-word counts,
+ * since the header may also sit past leading junk.
+ */
+private fun couldBeFileKindStart(
+    kind: String,
+    prefix: ByteArray,
+    length: Int,
+): Boolean {
+    if (length == 0) return false
+    if (kind == "pdf") {
+        // A whole body that is the header's start, or a header
+        // beginning in the prefix's last bytes and running
+        // past what was read. A lone trailing percent sign is
+        // not enough of a header to claim.
+        if (length < PDF_HEADER.length) {
+            return matchesAscii(
+                prefix, 0, length, PDF_HEADER.substring(0, length),
+            )
+        }
+        return (length - PDF_HEADER.length + 1 until length - 1).any { at ->
+            val tail = length - at
+            matchesAscii(
+                prefix, at, length, PDF_HEADER.substring(0, tail),
+            )
+        }
+    }
+    if (kind == "mp3") return length < 3 && looksLikeMp3Start(prefix, length)
+    val signatures = FILE_SIGNATURES[kind] ?: return false
+    return signatures.any { signature ->
+        length < signature.size &&
+            signatureStartMatches(prefix, length, signature)
+    }
+}
+
+/** An MP3 opening: an ID3 tag, or a frame header that parses. */
+private fun looksLikeMp3(prefix: ByteArray, length: Int): Boolean {
+    if (matchesAscii(prefix, 0, length, "id3")) return true
+    if (length < 3) return false
+    val second = prefix[1].toInt() and 0xFF
+    val third = prefix[2].toInt() and 0xFF
+    // Frame sync, a real layer, and bitrate and sampling
+    // indexes that are not the reserved values — a bare
+    // eleven-bit sync is common enough in other binary data
+    // that claiming it would misname generic downloads.
+    return (prefix[0].toInt() and 0xFF) == 0xFF &&
+        second and 0xE0 == 0xE0 &&
+        second and 0x06 != 0 &&
+        third and 0xF0 != 0xF0 &&
+        third and 0x0C != 0x0C
+}
+
+/** The first bytes of an ID3 tag or an MP3 frame header. */
+private fun looksLikeMp3Start(prefix: ByteArray, length: Int): Boolean {
+    if (length == 0) return false
+    val first = prefix[0].toInt() and 0xFF
+    if (length == 1) return first == 0xFF || first == 'I'.code
+    val second = prefix[1].toInt() and 0xFF
+    return (first == 0xFF && second and 0xE0 == 0xE0 && second and 0x06 != 0) ||
+        (first == 'I'.code && second == 'D'.code)
+}
+
+private const val PDF_HEADER = "%pdf-"
+
+/**
+ * Signatures by the kind they name, keyed by that kind's
+ * canonical type. The zip entry covers the whole zip family
+ * (Office documents, EPUB, APK and kin, told apart by the
+ * declared type, not the opening bytes); the ftyp entries
+ * name the MP4 family by brand, audio brands apart.
+ */
+private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
+    "application/zip" to listOf(
+        listOf(0x50, 0x4B, 0x03, 0x04),
+        listOf(0x50, 0x4B, 0x05, 0x06),
+        listOf(0x50, 0x4B, 0x07, 0x08),
+    ),
+    "application/gzip" to listOf(listOf(0x1F, 0x8B)),
+    "application/x-7z-compressed" to listOf(
+        listOf(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C),
+    ),
+    "application/vnd.rar" to listOf(
+        listOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00),
+        listOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00),
+    ),
+    // Legacy Office documents (doc, xls, ppt) share one
+    // compound-file opening; the declared type tells them apart.
+    "application/msword" to listOf(
+        listOf(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1),
+    ),
+    "audio/wav" to listOf(
+        asciiSignature("RIFF") + listOf(-1, -1, -1, -1) +
+            asciiSignature("WAVE"),
+        asciiSignature("RIFX") + listOf(-1, -1, -1, -1) +
+            asciiSignature("WAVE"),
+    ),
+    "audio/ogg" to listOf(asciiSignature("OggS")),
+    "audio/flac" to listOf(asciiSignature("fLaC")),
+    "audio/mp4" to listOf(
+        ftypSignature("M4A "), ftypSignature("M4B "), ftypSignature("M4P "),
+    ),
+    "video/mp4" to listOf(
+        ftypSignature("isom"), ftypSignature("iso2"), ftypSignature("iso3"),
+        ftypSignature("iso4"), ftypSignature("iso5"), ftypSignature("iso6"),
+        ftypSignature("mp41"), ftypSignature("mp42"), ftypSignature("avc1"),
+        ftypSignature("M4V "), ftypSignature("dash"),
+    ),
+    "video/quicktime" to listOf(ftypSignature("qt  ")),
+    "video/webm" to listOf(listOf(0x1A, 0x45, 0xDF, 0xA3)),
+)
+
+/**
+ * The family each known file type belongs to, for judging a
+ * declared type against the bytes. Types in one family share
+ * an opening the bytes cannot tell apart, so a match inside
+ * the family keeps the declared name. The pdf and mp3
+ * families are judged by their own openings above, not by
+ * [FILE_SIGNATURES].
+ */
+private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
+    "application/pdf" to "pdf",
+    "application/zip" to "application/zip",
+    "application/x-zip-compressed" to "application/zip",
+    "application/epub+zip" to "application/zip",
+    "application/java-archive" to "application/zip",
+    "application/vnd.android.package-archive" to "application/zip",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        to "application/zip",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        to "application/zip",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        to "application/zip",
+    "application/vnd.oasis.opendocument.text" to "application/zip",
+    "application/vnd.oasis.opendocument.spreadsheet" to "application/zip",
+    "application/vnd.oasis.opendocument.presentation" to "application/zip",
+    "application/gzip" to "application/gzip",
+    "application/x-gzip" to "application/gzip",
+    "application/x-7z-compressed" to "application/x-7z-compressed",
+    "application/vnd.rar" to "application/vnd.rar",
+    "application/x-rar-compressed" to "application/vnd.rar",
+    "application/msword" to "application/msword",
+    "application/vnd.ms-excel" to "application/msword",
+    "application/vnd.ms-powerpoint" to "application/msword",
+    "audio/mpeg" to "mp3",
+    "audio/mp3" to "mp3",
+    "audio/wav" to "audio/wav",
+    "audio/x-wav" to "audio/wav",
+    "audio/wave" to "audio/wav",
+    "audio/vnd.wave" to "audio/wav",
+    "audio/ogg" to "audio/ogg",
+    "video/ogg" to "audio/ogg",
+    "application/ogg" to "audio/ogg",
+    "audio/flac" to "audio/flac",
+    "audio/x-flac" to "audio/flac",
+    "audio/mp4" to "audio/mp4",
+    "audio/x-m4a" to "audio/mp4",
+    "video/mp4" to "video/mp4",
+    "video/quicktime" to "video/quicktime",
+    "video/webm" to "video/webm",
+    "audio/webm" to "video/webm",
+    "video/x-matroska" to "video/webm",
+)
 
 /**
  * The whole [signature] at the start of [prefix], naming the
@@ -511,7 +737,9 @@ private fun looksLikeSvg(prefix: ByteArray, length: Int): Boolean {
     return false
 }
 
-private const val BODY_PREFIX_BYTES = 512
+// A kilobyte, so a PDF header sitting past leading junk
+// (readers accept it within the first kilobyte) is seen.
+private const val BODY_PREFIX_BYTES = 1024
 
 /**
  * The declared body length, or null when it cannot be trusted as

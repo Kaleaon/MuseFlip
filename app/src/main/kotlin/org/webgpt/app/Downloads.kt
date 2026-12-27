@@ -293,7 +293,7 @@ internal class Downloads(private val activity: MainActivity) {
                     htmlNamed = fileName.endsWith(".html", ignoreCase = true) ||
                         fileName.endsWith(".htm", ignoreCase = true),
                     bytes,
-                    minOf(bytes.size, 512),
+                    minOf(bytes.size, 1024),
                 )
                 val effectiveMime = when (verdict) {
                     is FileBytesVerdict.Accepted -> verdict.mime
@@ -306,6 +306,10 @@ internal class Downloads(private val activity: MainActivity) {
                     }
                     FileBytesVerdict.NotImage -> {
                         toastRes(R.string.image_failed_not_image, long = true)
+                        return@startWorker
+                    }
+                    FileBytesVerdict.WrongKind -> {
+                        toastRes(R.string.file_failed_wrong_kind, long = true)
                         return@startWorker
                     }
                 }
@@ -510,13 +514,15 @@ internal class Downloads(private val activity: MainActivity) {
                 toastRes(R.string.download_failed_webpage, long = true)
                 return
             }
-            // The same first bytes judge a claimed picture, as
-            // they already do for a blob download and the image
-            // menu: a JPEG sent as PNG (or under the generic
-            // binary type) lands under its real kind instead of
-            // a .png some apps refuse to open, and an error body
-            // dressed as a picture is refused before any file
-            // opens instead of saved under a picture name. The
+            // The same first bytes judge a claimed picture or
+            // file kind, as they already do for a blob download
+            // and the image menu: a JPEG sent as PNG (or under
+            // the generic binary type) lands under its real kind
+            // instead of a .png some apps refuse to open, a PDF
+            // or document whose bytes name another known kind
+            // lands under that kind, and an error body dressed
+            // as the claimed kind is refused before any file
+            // opens instead of saved under its name. The
             // web-page check above stays on the server's own
             // declared type, so a type the listener guessed
             // cannot exempt a sign-in page from it.
@@ -539,6 +545,12 @@ internal class Downloads(private val activity: MainActivity) {
                     Log.e(TAG, "Download got non-image bytes for $name")
                     runCatching { body.stream.close() }
                     toastRes(R.string.image_failed_not_image, long = true)
+                    return
+                }
+                FileBytesVerdict.WrongKind -> {
+                    Log.e(TAG, "Download bytes do not match its type for $name")
+                    runCatching { body.stream.close() }
+                    toastRes(R.string.file_failed_wrong_kind, long = true)
                     return
                 }
             }
