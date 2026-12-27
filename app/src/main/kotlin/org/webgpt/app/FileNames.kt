@@ -108,7 +108,10 @@ object FileNames {
         "nupkg", "ipa", "gem", "crate", "snap", "appimage",
         "crx", "xar", "pkg", "jar", "war", "ear", "kml", "kmz",
         "gpx", "geojson", "tcx", "osm", "torrent", "pem", "crt",
-        "rss", "atom", "opml", "rdf",
+        "rss", "atom", "opml", "rdf", "dotx", "docm", "dotm",
+        "xltx", "xlsm", "xltm", "xlsb", "potx", "ppsx", "pptm",
+        "potm", "ppsm", "vsdx", "vstx", "vssx", "odg", "odf",
+        "odc", "odb", "odi", "ott", "ots", "otp", "otg",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -400,6 +403,30 @@ object FileNames {
         "application/x-opml+xml" to "opml",
         "application/x-opml" to "opml",
         "text/x-opml" to "opml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template" to "dotx",
+        "application/vnd.ms-word.document.macroenabled.12" to "docm",
+        "application/vnd.ms-word.template.macroenabled.12" to "dotm",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.template" to "xltx",
+        "application/vnd.ms-excel.sheet.macroenabled.12" to "xlsm",
+        "application/vnd.ms-excel.template.macroenabled.12" to "xltm",
+        "application/vnd.ms-excel.sheet.binary.macroenabled.12" to "xlsb",
+        "application/vnd.openxmlformats-officedocument.presentationml.template" to "potx",
+        "application/vnd.openxmlformats-officedocument.presentationml.slideshow" to "ppsx",
+        "application/vnd.ms-powerpoint.presentation.macroenabled.12" to "pptm",
+        "application/vnd.ms-powerpoint.template.macroenabled.12" to "potm",
+        "application/vnd.ms-powerpoint.slideshow.macroenabled.12" to "ppsm",
+        "application/vnd.ms-visio.drawing" to "vsdx",
+        "application/vnd.ms-visio.template" to "vstx",
+        "application/vnd.ms-visio.stencil" to "vssx",
+        "application/vnd.oasis.opendocument.graphics" to "odg",
+        "application/vnd.oasis.opendocument.formula" to "odf",
+        "application/vnd.oasis.opendocument.chart" to "odc",
+        "application/vnd.oasis.opendocument.database" to "odb",
+        "application/vnd.oasis.opendocument.image" to "odi",
+        "application/vnd.oasis.opendocument.text-template" to "ott",
+        "application/vnd.oasis.opendocument.spreadsheet-template" to "ots",
+        "application/vnd.oasis.opendocument.presentation-template" to "otp",
+        "application/vnd.oasis.opendocument.graphics-template" to "otg",
     )
 
     /**

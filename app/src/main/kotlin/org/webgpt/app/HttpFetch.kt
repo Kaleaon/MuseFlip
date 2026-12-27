@@ -2204,6 +2204,55 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/vnd.oasis.opendocument.text" to "application/zip",
     "application/vnd.oasis.opendocument.spreadsheet" to "application/zip",
     "application/vnd.oasis.opendocument.presentation" to "application/zip",
+    // The remaining office kinds are zip archives inside
+    // too: macro-bearing and template spellings of the
+    // three main kinds, the binary spreadsheet, a drawing
+    // and the rest of the open-document family. They share
+    // that opening and keep their declared name instead of
+    // being renamed a plain archive, and an error body
+    // dressed as one is refused instead of landing under
+    // its name. The flat open-document spellings are plain
+    // XML inside, not an archive, so they stay unjudged.
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+        to "application/zip",
+    "application/vnd.ms-word.document.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-word.template.macroenabled.12"
+        to "application/zip",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.template"
+        to "application/zip",
+    "application/vnd.ms-excel.sheet.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-excel.template.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-excel.sheet.binary.macroenabled.12"
+        to "application/zip",
+    "application/vnd.openxmlformats-officedocument.presentationml.template"
+        to "application/zip",
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+        to "application/zip",
+    "application/vnd.ms-powerpoint.presentation.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-powerpoint.template.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-powerpoint.slideshow.macroenabled.12"
+        to "application/zip",
+    "application/vnd.ms-visio.drawing" to "application/zip",
+    "application/vnd.ms-visio.template" to "application/zip",
+    "application/vnd.ms-visio.stencil" to "application/zip",
+    "application/vnd.oasis.opendocument.graphics" to "application/zip",
+    "application/vnd.oasis.opendocument.formula" to "application/zip",
+    "application/vnd.oasis.opendocument.chart" to "application/zip",
+    "application/vnd.oasis.opendocument.database" to "application/zip",
+    "application/vnd.oasis.opendocument.image" to "application/zip",
+    "application/vnd.oasis.opendocument.text-template"
+        to "application/zip",
+    "application/vnd.oasis.opendocument.spreadsheet-template"
+        to "application/zip",
+    "application/vnd.oasis.opendocument.presentation-template"
+        to "application/zip",
+    "application/vnd.oasis.opendocument.graphics-template"
+        to "application/zip",
     "application/gzip" to "application/gzip",
     "application/x-gzip" to "application/gzip",
     "application/x-7z-compressed" to "application/x-7z-compressed",
