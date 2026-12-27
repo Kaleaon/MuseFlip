@@ -82,7 +82,8 @@ object FileNames {
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "apk", "zip",
         "md", "txt", "html", "htm", "csv", "json", "png", "jpg", "jpeg",
         "webp", "gif", "svg", "avif", "bmp", "mp3", "ogg", "wav", "mp4",
-        "webm", "mov", "epub", "ics", "vcf",
+        "webm", "mov", "epub", "ics", "vcf", "tar", "bz2", "xz", "zst",
+        "mid", "avi", "flv", "woff", "woff2", "ttf", "otf",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -132,6 +133,23 @@ object FileNames {
         "application/vnd.oasis.opendocument.text" to "odt",
         "application/vnd.oasis.opendocument.spreadsheet" to "ods",
         "application/vnd.oasis.opendocument.presentation" to "odp",
+        "application/x-tar" to "tar",
+        "application/x-bzip2" to "bz2",
+        "application/x-xz" to "xz",
+        "application/zstd" to "zst",
+        "application/x-lz4" to "lz4",
+        "audio/midi" to "mid",
+        "video/x-msvideo" to "avi",
+        "video/x-ms-asf" to "asf",
+        "video/x-ms-wmv" to "wmv",
+        "audio/x-ms-wma" to "wma",
+        "video/x-flv" to "flv",
+        "video/3gpp" to "3gp",
+        "video/3gpp2" to "3g2",
+        "font/woff" to "woff",
+        "font/woff2" to "woff2",
+        "font/ttf" to "ttf",
+        "font/otf" to "otf",
     )
 
     /**

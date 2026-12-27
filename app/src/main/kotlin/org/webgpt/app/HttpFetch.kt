@@ -370,7 +370,7 @@ internal sealed interface FileBytesVerdict {
  * signature, and a generic body whose bytes name a known
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive,
- * a sound or a video — is judged the same way: bytes naming
+ * a font, a sound or a video — is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
  * export) are refused rather than saved under its name.
@@ -435,16 +435,21 @@ internal fun judgeFileBytes(
  * The file kind the first bytes actually are, or null when
  * they name none this app knows. Only a format's own opening
  * counts — the PDF header (which readers accept a little way
- * into the body, past leading junk), the zip, gzip, 7z, RAR
- * and legacy Office signatures, and the sound and video
- * openings — so an error body that merely mentions a format
- * further in is not mistaken for one.
+ * into the body, past leading junk), the zip, gzip, bzip2, xz,
+ * zstd, lz4, 7z, RAR and legacy Office signatures, the tar
+ * header, and the font, sound and video openings — so an
+ * error body that merely mentions a format further in is not
+ * mistaken for one.
  */
 internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     for ((mime, signatures) in FILE_SIGNATURES) {
         if (signatures.any { signatureMatches(prefix, length, it) }) return mime
     }
     if (looksLikeMp3(prefix, length)) return "audio/mpeg"
+    // A tar before the PDF header, for the same reason the
+    // zip comes first: its first stored file can carry that
+    // header inside the prefix, and the archive is the kind.
+    if (looksLikeTar(prefix, length)) return "application/x-tar"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -485,6 +490,10 @@ private fun couldBeFileKindStart(
         }
     }
     if (kind == "mp3") return length < 3 && looksLikeMp3Start(prefix, length)
+    // A tar's first block is 512 bytes, so a body shorter
+    // than that is not one cut short, and a longer body has
+    // already had its whole header judged above.
+    if (kind == "application/x-tar") return false
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
         length < signature.size &&
@@ -519,6 +528,58 @@ private fun looksLikeMp3Start(prefix: ByteArray, length: Int): Boolean {
         (first == 'I'.code && second == 'D'.code)
 }
 
+/**
+ * A tar opening: the ustar magic at byte 257 (POSIX ends it
+ * with a NUL, GNU tar with a space), or, for an archive older
+ * than that magic, a first header block whose stored octal
+ * checksum matches the block summed with the checksum field
+ * counted as spaces. Old writers summed signed bytes, so
+ * that sum counts too. The name field must name something:
+ * zero blocks alone are an empty archive at best, and a
+ * zero-filled error body at worst.
+ */
+private fun looksLikeTar(prefix: ByteArray, length: Int): Boolean {
+    if (length >= 263 && prefix[0] != 0.toByte()) {
+        val magic = "ustar"
+        val magicMatches = magic.indices.all { i ->
+            prefix[257 + i] == magic[i].code.toByte()
+        }
+        val magicEnd = prefix[262]
+        if (magicMatches && (magicEnd == 0.toByte() ||
+                magicEnd == ' '.code.toByte())
+        ) {
+            return true
+        }
+    }
+    if (length < 512 || prefix[0] == 0.toByte()) return false
+    var stored = 0
+    var digits = 0
+    for (i in 148 until 156) {
+        val byte = prefix[i].toInt() and 0xFF
+        when {
+            byte in '0'.code..'7'.code -> {
+                stored = stored * 8 + (byte - '0'.code)
+                digits++
+            }
+            byte == ' '.code || byte == 0 -> Unit
+            else -> return false
+        }
+    }
+    if (digits == 0) return false
+    var unsigned = 0
+    var signed = 0
+    for (i in 0 until 512) {
+        if (i in 148 until 156) {
+            unsigned += ' '.code
+            signed += ' '.code
+        } else {
+            unsigned += prefix[i].toInt() and 0xFF
+            signed += prefix[i].toInt()
+        }
+    }
+    return stored == unsigned || stored == signed
+}
+
 private const val PDF_HEADER = "%pdf-"
 
 /**
@@ -542,6 +603,17 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         listOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00),
         listOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00),
     ),
+    // The block-size digit is part of a bzip2 opening: a
+    // body that merely starts with the letters is not one.
+    "application/x-bzip2" to (1..9).map { asciiSignature("BZh$it") },
+    "application/x-xz" to listOf(
+        listOf(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00),
+    ),
+    // A zstd frame, or one of its skippable frames, whose
+    // first byte runs 0x50 to 0x5F over a fixed tail.
+    "application/zstd" to listOf(listOf(0x28, 0xB5, 0x2F, 0xFD)) +
+        (0x50..0x5F).map { listOf(it, 0x2A, 0x4D, 0x18) },
+    "application/x-lz4" to listOf(listOf(0x04, 0x22, 0x4D, 0x18)),
     // Legacy Office documents (doc, xls, ppt) share one
     // compound-file opening; the declared type tells them apart.
     "application/msword" to listOf(
@@ -566,13 +638,48 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     ),
     "video/quicktime" to listOf(ftypSignature("qt  ")),
     "video/webm" to listOf(listOf(0x1A, 0x45, 0xDF, 0xA3)),
+    "audio/midi" to listOf(asciiSignature("MThd")),
+    "video/x-msvideo" to listOf(
+        asciiSignature("RIFF") + listOf(-1, -1, -1, -1) +
+            asciiSignature("AVI "),
+    ),
+    // The ASF header GUID, shared by WMV and WMA alike; the
+    // declared type tells those apart, as with legacy Office.
+    "video/x-ms-asf" to listOf(
+        listOf(
+            0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11,
+            0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C,
+        ),
+    ),
+    "video/x-flv" to listOf(asciiSignature("FLV") + listOf(0x01)),
+    "video/3gpp" to listOf(
+        ftypSignature("3gp4"), ftypSignature("3gp5"),
+        ftypSignature("3gp6"), ftypSignature("3gp7"),
+        ftypSignature("3gp8"), ftypSignature("3gp9"),
+        ftypSignature("3ge6"), ftypSignature("3ge7"),
+        ftypSignature("3gg6"),
+    ),
+    "video/3gpp2" to listOf(
+        ftypSignature("3g2a"), ftypSignature("3g2b"),
+        ftypSignature("3g2c"),
+    ),
+    "font/woff" to listOf(asciiSignature("wOFF")),
+    "font/woff2" to listOf(asciiSignature("wOF2")),
+    // A TrueType font, an Apple-flavoured one, or a
+    // collection of them under the one family name.
+    "font/ttf" to listOf(
+        listOf(0x00, 0x01, 0x00, 0x00),
+        asciiSignature("true"),
+        asciiSignature("ttcf"),
+    ),
+    "font/otf" to listOf(asciiSignature("OTTO")),
 )
 
 /**
  * The family each known file type belongs to, for judging a
  * declared type against the bytes. Types in one family share
  * an opening the bytes cannot tell apart, so a match inside
- * the family keeps the declared name. The pdf and mp3
+ * the family keeps the declared name. The pdf, mp3 and tar
  * families are judged by their own openings above, not by
  * [FILE_SIGNATURES].
  */
@@ -618,6 +725,43 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "video/webm" to "video/webm",
     "audio/webm" to "video/webm",
     "video/x-matroska" to "video/webm",
+    "application/x-tar" to "application/x-tar",
+    "application/tar" to "application/x-tar",
+    "application/x-bzip2" to "application/x-bzip2",
+    "application/x-bzip" to "application/x-bzip2",
+    "application/bzip2" to "application/x-bzip2",
+    "application/x-xz" to "application/x-xz",
+    "application/xz" to "application/x-xz",
+    "application/zstd" to "application/zstd",
+    "application/x-zstd" to "application/zstd",
+    "application/x-lz4" to "application/x-lz4",
+    "application/lz4" to "application/x-lz4",
+    "audio/midi" to "audio/midi",
+    "audio/x-midi" to "audio/midi",
+    "audio/mid" to "audio/midi",
+    "video/x-msvideo" to "video/x-msvideo",
+    "video/avi" to "video/x-msvideo",
+    "application/x-troff-msvideo" to "video/x-msvideo",
+    "video/x-ms-asf" to "video/x-ms-asf",
+    "video/x-ms-wmv" to "video/x-ms-asf",
+    "video/x-ms-wm" to "video/x-ms-asf",
+    "audio/x-ms-wma" to "video/x-ms-asf",
+    "video/x-flv" to "video/x-flv",
+    "video/flv" to "video/x-flv",
+    "video/3gpp" to "video/3gpp",
+    "audio/3gpp" to "video/3gpp",
+    "video/3gpp2" to "video/3gpp2",
+    "audio/3gpp2" to "video/3gpp2",
+    "font/woff" to "font/woff",
+    "application/font-woff" to "font/woff",
+    "application/x-font-woff" to "font/woff",
+    "font/woff2" to "font/woff2",
+    "application/font-woff2" to "font/woff2",
+    "application/x-font-woff2" to "font/woff2",
+    "font/ttf" to "font/ttf",
+    "application/x-font-ttf" to "font/ttf",
+    "font/otf" to "font/otf",
+    "application/x-font-otf" to "font/otf",
 )
 
 /**
