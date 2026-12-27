@@ -283,8 +283,19 @@ internal fun AlertDialog.buttonsByNumber(
  * Landing stays in the text — Down past the last line and the
  * numbered buttons remain the way to the buttons, so a screenful
  * press never decides anything.
+ *
+ * Down past the last line lands on [downFocusId], the positive
+ * button unless the caller names the safe one: a question whose
+ * positive side leaves or deletes (a page confirm, the
+ * not-saved warning) must not hand Center to that side just
+ * because its text was long enough to scroll, when the same
+ * question with short text starts focus on Cancel or Stay here.
  */
-internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): ScrollView {
+internal fun scrollableDialogMessage(
+    activity: Activity,
+    text: CharSequence,
+    downFocusId: Int = android.R.id.button1,
+): ScrollView {
     val density = activity.resources.displayMetrics.density
     val sidePad = (24 * density).toInt()
     val topPad = (8 * density).toInt()
@@ -314,7 +325,7 @@ internal fun scrollableDialogMessage(activity: Activity, text: CharSequence): Sc
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         isVerticalScrollBarEnabled = true
         isScrollbarFadingEnabled = false
-        nextFocusDownId = android.R.id.button1
+        nextFocusDownId = downFocusId
         // Volume keys mirror D-pad Up/Down while the text holds
         // focus (repeats count, so holding one keeps reading);
         // arrowScroll is the same step D-pad makes, including
@@ -631,10 +642,11 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
 /**
  * Page JS dialogs (alert/confirm/prompt). Without these overrides the page's
  * call simply never answers, which reads as a hang on a keypad phone. Each
- * dialog lands focus on its primary control; Back cancels the JS call.
+ * dialog lands focus on its primary control — Cancel for a confirm, whose
+ * page may be asking about deleting something; Back cancels the JS call.
  * A long page message gets the same D-pad-scrollable body as help/welcome
- * (focus on the text, Down past the end reaches the buttons); a short one
- * keeps plain message + button focus so Center dismisses in one press.
+ * (focus on the text, Down past the end reaches the buttons, the safe one
+ * first for a confirm); a short one keeps plain message + button focus.
  */
 private fun String?.isLongDialogMessage(): Boolean {
     val text = this ?: return false
@@ -696,8 +708,12 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
         result.cancelQuietly()
         return true
     }
+    // The page may be asking about deleting something, so Cancel
+    // is the safe side: short text starts focus there, and Down
+    // past long text lands there too. OK takes a deliberate move,
+    // like the clear and sign-out questions.
     val scroll = if (message.isLongDialogMessage()) {
-        scrollableDialogMessage(activity, message ?: "")
+        scrollableDialogMessage(activity, message ?: "", android.R.id.button2)
     } else {
         null
     }
@@ -708,7 +724,7 @@ internal fun showJsConfirm(activity: Activity, message: String?, result: JsResul
     if (scroll != null) builder.setView(scroll) else builder.setMessage(message ?: "")
     val dialog = builder.showOrNull()?.cancelOnRightSoftkey()
         ?: run { result.cancelQuietly(); return true }
-    if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusPositiveButton()
+    if (scroll != null) scroll.post { scroll.requestFocus() } else dialog.focusNegativeButton()
     return true
 }
 
@@ -729,7 +745,9 @@ internal fun showJsBeforeUnload(activity: Activity, message: String?, result: Js
     val text = message?.takeIf { it.isNotBlank() }
         ?: activity.getString(R.string.before_unload_message)
     val scroll = if (text.isLongDialogMessage()) {
-        scrollableDialogMessage(activity, text)
+        // Down past the long warning lands on Stay here, the same
+        // safe button short text starts on.
+        scrollableDialogMessage(activity, text, android.R.id.button2)
     } else {
         null
     }
