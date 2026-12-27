@@ -1,6 +1,8 @@
 package org.webgpt.app.webview
 
 import org.webgpt.app.SiteConfig
+import org.webgpt.app.declaresPartialBody
+import org.webgpt.app.isWholeBodyStatus
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -393,7 +395,9 @@ object UpdateChecker {
     private fun downloadText(url: String): String {
         val conn = open(url)
         try {
-            check(conn.responseCode in 200..299) {
+            // Whole-body statuses only: a 206 slice of the
+            // release list, or a status body, is not the list.
+            check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
                 "update check failed (HTTP ${conn.responseCode})"
             }
             val bytes = conn.inputStream.use { input ->
@@ -421,7 +425,11 @@ object UpdateChecker {
     private fun downloadToFile(url: String, dest: File, maxBytes: Long) {
         val conn = open(url)
         try {
-            check(conn.responseCode in 200..299) { "download failed (HTTP ${conn.responseCode})" }
+            // Whole-body statuses only: a 206 slice of the APK
+            // is not the update, however well its length matches.
+            check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
+                "download failed (HTTP ${conn.responseCode})"
+            }
             conn.inputStream.use { input ->
                 dest.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)

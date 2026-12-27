@@ -439,9 +439,20 @@ internal class ImageActions(private val activity: MainActivity) {
             try {
                 connection = openConnection(url, cookies, userAgent)
                 val code = connection.responseCode
-                // 2xx only, as in Downloads: a refused redirect's
-                // body is a redirect page, not the image.
-                if (code !in 200..299) {
+                // 204/205 carry no body by design: no picture
+                // arrived, whatever a stray body might claim.
+                if (code == 204 || code == 205) {
+                    toastRes(R.string.image_empty, long = true)
+                    return@thread
+                }
+                // Whole-body statuses only, as in Downloads: a
+                // refused redirect's body is a redirect page, a
+                // 206 is one range of the picture whose length
+                // matches the slice, and the other 2xx answers
+                // are status or delta bodies — none is the
+                // image. A declared range beside a whole-body
+                // status is a piece too.
+                if (!isWholeBodyStatus(code) || connection.declaresPartialBody()) {
                     toastRes(R.string.image_failed_http, code, long = true)
                     return@thread
                 }

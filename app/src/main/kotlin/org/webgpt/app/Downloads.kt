@@ -387,18 +387,22 @@ internal class Downloads(private val activity: MainActivity) {
         try {
             connection = openConnection(download, cookies)
             val code = connection.responseCode
-            // 2xx only: a 3xx here is a redirect openHttpFollowingRedirects
-            // refused (downgrade, hop cap), and its body is a redirect
-            // page, not the download.
-            if (code !in 200..299) {
-                toastRes(R.string.download_failed_http, code, long = true)
-                return
-            }
             // 204/205 answer with no body by design: the server
             // took the request and sent no file, so there is
             // nothing to save under the download's name.
             if (code == 204 || code == 205) {
                 toastRes(R.string.download_empty, long = true)
+                return
+            }
+            // Whole-body statuses only: a 3xx here is a redirect
+            // openHttpFollowingRedirects refused (downgrade, hop
+            // cap) and its body is a redirect page, a 206 is one
+            // range of the file whose length matches the slice,
+            // and the other 2xx answers are status or delta
+            // bodies — none of them is the download. A declared
+            // range beside a whole-body status is a piece too.
+            if (!isWholeBodyStatus(code) || connection.declaresPartialBody()) {
+                toastRes(R.string.download_failed_http, code, long = true)
                 return
             }
 

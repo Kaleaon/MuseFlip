@@ -10,7 +10,8 @@ import java.util.zip.GZIPInputStream
 /**
  * Opens [url] for a native download or image fetch, following
  * redirects by hand, and returns the final response for the
- * caller to judge (callers accept 2xx only).
+ * caller to judge (callers accept a whole-body status only,
+ * see [isWholeBodyStatus]).
  *
  * HttpURLConnection's own redirect following stops at a protocol
  * change, and the callers used to accept any 2xx or 3xx answer —
@@ -25,8 +26,8 @@ import java.util.zip.GZIPInputStream
  *
  * A redirect that must not be followed — past the hop cap, to a
  * non-web scheme, or an https-to-http downgrade — is returned
- * as the 3xx response it is, so the caller's 2xx check refuses
- * it out loud instead of saving its body.
+ * as the 3xx response it is, so the caller's status check
+ * refuses it out loud instead of saving its body.
  */
 internal fun openHttpFollowingRedirects(
     url: String,
@@ -87,6 +88,32 @@ internal fun openHttpFollowingRedirects(
         redirects++
     }
 }
+
+/**
+ * Whether [code] answers a GET with the whole representation.
+ *
+ * Only 200 and 203 do. The rest of the 2xx family describes
+ * something else: 201 and 202 are status answers about a
+ * request, 204 and 205 carry no body at all (callers word
+ * those as empty), 206 is one range of the file, and 226 is a
+ * delta against a copy the phone does not hold. Accepting any
+ * 2xx saved those bodies under the file's own name — worst,
+ * a 206 slice, whose Content-Length honestly matches the
+ * slice, so the truncation check passed and a piece of the
+ * file was reported as the whole download, image or update.
+ */
+internal fun isWholeBodyStatus(code: Int): Boolean =
+    code == 200 || code == 203
+
+/**
+ * Whether the response declares itself one range of a larger
+ * body. A Content-Range header belongs on a 206; beside a
+ * whole-body status it means the bytes are a piece wearing a
+ * whole answer's clothes, and Content-Length will match the
+ * piece, so no length check downstream can catch it.
+ */
+internal fun HttpURLConnection.declaresPartialBody(): Boolean =
+    !getHeaderField("Content-Range").isNullOrBlank()
 
 /**
  * The response body with any content encoding undone, ready to save.
