@@ -452,6 +452,7 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     }
     if (looksLikeMp3(prefix, length)) return "audio/mpeg"
     if (looksLikeAac(prefix, length)) return "audio/aac"
+    if (looksLikeAc3(prefix, length)) return "audio/ac3"
     // A tar before the PDF header, for the same reason the
     // zip comes first: its first stored file can carry that
     // header inside the prefix, and the archive is the kind.
@@ -536,6 +537,7 @@ private fun couldBeFileKindStart(
     }
     if (kind == "mp3") return length < 3 && looksLikeMp3Start(prefix, length)
     if (kind == "aac") return length < 3 && looksLikeAacStart(prefix, length)
+    if (kind == "ac3") return length < 5 && looksLikeAc3Start(prefix, length)
     // A tar's first block is 512 bytes, so a body shorter
     // than that is not one cut short, and a longer body has
     // already had its whole header judged above.
@@ -683,6 +685,31 @@ private fun looksLikeAacStart(prefix: ByteArray, length: Int): Boolean {
     if (length == 1) return true
     val second = prefix[1].toInt() and 0xFF
     return second == 0xF1 || second == 0xF9
+}
+
+/**
+ * A Dolby Digital opening: the sync word, then past its
+ * checksum a sample-rate code that is not the reserved one
+ * and a frame-size code in range. A bare sync word alone is
+ * common enough in other binary data that claiming it would
+ * misname generic downloads, as with MP3 and AAC.
+ */
+private fun looksLikeAc3(prefix: ByteArray, length: Int): Boolean {
+    if (length < 5) return false
+    if ((prefix[0].toInt() and 0xFF) != 0x0B ||
+        (prefix[1].toInt() and 0xFF) != 0x77
+    ) {
+        return false
+    }
+    val fifth = prefix[4].toInt() and 0xFF
+    return fifth shr 6 != 3 && fifth and 0x3F <= 37
+}
+
+/** The first bytes of a Dolby Digital frame. */
+private fun looksLikeAc3Start(prefix: ByteArray, length: Int): Boolean {
+    if (length == 0) return false
+    if ((prefix[0].toInt() and 0xFF) != 0x0B) return false
+    return length == 1 || (prefix[1].toInt() and 0xFF) == 0x77
 }
 
 /**
@@ -1029,6 +1056,12 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
             asciiSignature("WAVE"),
         asciiSignature("RIFX") + listOf(-1, -1, -1, -1) +
             asciiSignature("WAVE"),
+        // The large-file spellings of the same kind, naming
+        // themselves where the plain one does.
+        asciiSignature("RF64") + listOf(-1, -1, -1, -1) +
+            asciiSignature("WAVE"),
+        asciiSignature("BW64") + listOf(-1, -1, -1, -1) +
+            asciiSignature("WAVE"),
     ),
     "audio/ogg" to listOf(asciiSignature("OggS")),
     "audio/flac" to listOf(asciiSignature("fLaC")),
@@ -1307,6 +1340,57 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("PSID"),
         asciiSignature("RSID"),
     ),
+    // The remaining sound kinds name themselves too, and a
+    // claimed one whose bytes name none of these is an
+    // error answer, not a song to hand a player that would
+    // fail on it far from the download. The lossless kinds
+    // open with their own names, the older Musepack
+    // spelling included; a DSD file names itself at the
+    // start or, in the interchange spelling, past its
+    // chunk size; the older streaming and workstation
+    // kinds name themselves whole; a DTS stream names its
+    // byte order and packing in its sync word, either way
+    // round; a Dolby Digital stream is judged by its frame
+    // header above, not by a signature. A sound kind with
+    // no opening of its own -- a raw GSM or Speex stream, a
+    // headerless sample dump -- stays unjudged under its
+    // own type rather than guessed at.
+    "audio/x-wavpack" to listOf(asciiSignature("wvpk")),
+    "audio/x-ape" to listOf(asciiSignature("MAC ")),
+    "audio/x-musepack" to listOf(
+        asciiSignature("MPCK"),
+        asciiSignature("MP+"),
+    ),
+    "audio/x-tta" to listOf(asciiSignature("TTA1")),
+    "audio/x-shorten" to listOf(asciiSignature("ajkg")),
+    "audio/x-dsf" to listOf(asciiSignature("DSD ")),
+    "audio/x-dff" to listOf(
+        asciiSignature("FRM8") +
+            listOf(-1, -1, -1, -1, -1, -1, -1, -1) +
+            asciiSignature("DSD "),
+    ),
+    "audio/vnd.rn-realaudio" to listOf(
+        asciiSignature(".ra") + listOf(0xFD),
+    ),
+    "audio/basic" to listOf(asciiSignature(".snd")),
+    "audio/x-voc" to listOf(
+        asciiSignature("Creative Voice File") + listOf(0x1A),
+    ),
+    "audio/vnd.dts" to listOf(
+        listOf(0x7F, 0xFE, 0x80, 0x01),
+        listOf(0xFE, 0x7F, 0x01, 0x80),
+        listOf(0x1F, 0xFF, 0xE8, 0x00),
+        listOf(0xFF, 0x1F, 0x00, 0xE8),
+    ),
+    "audio/x-caf" to listOf(asciiSignature("caff")),
+    // A Wave64 file opens with its first chunk's identifier,
+    // whole, where the plain kind opens with its name.
+    "audio/x-w64" to listOf(
+        listOf(
+            0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11,
+            0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00,
+        ),
+    ),
 )
 
 /**
@@ -1360,11 +1444,15 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "audio/x-flac" to "audio/flac",
     "audio/mp4" to "audio/mp4",
     "audio/x-m4a" to "audio/mp4",
+    "audio/m4a" to "audio/mp4",
+    "audio/x-m4b" to "audio/mp4",
     "video/mp4" to "video/mp4",
+    "video/x-m4v" to "video/mp4",
     "video/quicktime" to "video/quicktime",
     "video/webm" to "video/webm",
     "audio/webm" to "video/webm",
     "video/x-matroska" to "video/webm",
+    "audio/x-matroska" to "video/webm",
     "application/x-tar" to "application/x-tar",
     "application/tar" to "application/x-tar",
     "application/x-bzip2" to "application/x-bzip2",
@@ -1638,6 +1726,36 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-compress" to "application/x-compress",
     "application/x-cpio" to "application/x-cpio",
     "application/cpio" to "application/x-cpio",
+    // The spellings the remaining sound kinds arrive under
+    // share the one opening, so the declared name is kept;
+    // a Dolby Digital stream names itself in its frame
+    // header above, not by a signature.
+    "audio/x-wavpack" to "audio/x-wavpack",
+    "audio/wavpack" to "audio/x-wavpack",
+    "audio/x-ape" to "audio/x-ape",
+    "audio/ape" to "audio/x-ape",
+    "audio/x-musepack" to "audio/x-musepack",
+    "audio/musepack" to "audio/x-musepack",
+    "audio/x-tta" to "audio/x-tta",
+    "audio/x-shorten" to "audio/x-shorten",
+    "audio/x-dsf" to "audio/x-dsf",
+    "audio/dsf" to "audio/x-dsf",
+    "audio/x-dff" to "audio/x-dff",
+    "audio/dff" to "audio/x-dff",
+    "audio/vnd.rn-realaudio" to "audio/vnd.rn-realaudio",
+    "audio/x-pn-realaudio" to "audio/vnd.rn-realaudio",
+    "audio/x-realaudio" to "audio/vnd.rn-realaudio",
+    "audio/basic" to "audio/basic",
+    "audio/x-au" to "audio/basic",
+    "audio/au" to "audio/basic",
+    "audio/x-voc" to "audio/x-voc",
+    "audio/ac3" to "ac3",
+    "audio/vnd.dolby.dd-raw" to "ac3",
+    "audio/vnd.dts" to "audio/vnd.dts",
+    "audio/x-dts" to "audio/vnd.dts",
+    "audio/dts" to "audio/vnd.dts",
+    "audio/x-caf" to "audio/x-caf",
+    "audio/x-w64" to "audio/x-w64",
 )
 
 /**

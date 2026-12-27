@@ -95,7 +95,10 @@ object FileNames {
         "vtt", "ass", "ssa", "srt", "m3u", "m3u8", "xm", "it",
         "s3m", "mod", "nsf", "spc", "vgm", "vgz", "sid",
         "lz", "lzo", "bz3", "sz", "snappy", "arj", "ace",
-        "lzh", "lha", "cpio", "z",
+        "lzh", "lha", "cpio", "z", "wv", "ape", "mpc",
+        "tta", "shn", "dsf", "dff", "ra", "au", "snd",
+        "voc", "ac3", "dts", "caf", "w64", "mka", "mkv",
+        "m4a", "m4b", "m4v",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -272,6 +275,28 @@ object FileNames {
         "application/x-compress" to "Z",
         "application/x-cpio" to "cpio",
         "application/cpio" to "cpio",
+        "audio/x-wavpack" to "wv",
+        "audio/x-ape" to "ape",
+        "audio/x-musepack" to "mpc",
+        "audio/x-tta" to "tta",
+        "audio/x-shorten" to "shn",
+        "audio/x-dsf" to "dsf",
+        "audio/x-dff" to "dff",
+        "audio/vnd.rn-realaudio" to "ra",
+        "audio/x-pn-realaudio" to "ra",
+        "audio/basic" to "au",
+        "audio/x-au" to "au",
+        "audio/x-voc" to "voc",
+        "audio/ac3" to "ac3",
+        "audio/vnd.dts" to "dts",
+        "audio/x-dts" to "dts",
+        "audio/x-caf" to "caf",
+        "audio/x-w64" to "w64",
+        "audio/x-matroska" to "mka",
+        "video/x-matroska" to "mkv",
+        "audio/x-m4b" to "m4b",
+        "audio/m4a" to "m4a",
+        "video/x-m4v" to "m4v",
     )
 
     /**
