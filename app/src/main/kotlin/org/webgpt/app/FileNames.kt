@@ -90,7 +90,8 @@ object FileNames {
         "blend", "dwg", "qcow2", "vhdx", "vmdk", "vdi", "e01",
         "simg", "squashfs", "cramfs", "mobi", "azw", "azw3",
         "djvu", "djv", "lit", "cbz", "cbr", "dcm", "fits", "fit",
-        "fts", "nc", "pcap", "pcapng", "cap", "nii",
+        "fts", "nc", "pcap", "pcapng", "cap", "nii", "fbx",
+        "usd", "usda", "usdc", "usdz", "wrl", "step", "3mf",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -227,6 +228,12 @@ object FileNames {
         "application/step" to "step",
         "model/step" to "step",
         "model/3mf" to "3mf",
+        "text/calendar" to "ics",
+        "text/x-vcalendar" to "ics",
+        "application/ics" to "ics",
+        "text/vcard" to "vcf",
+        "text/x-vcard" to "vcf",
+        "text/directory" to "vcf",
     )
 
     /**

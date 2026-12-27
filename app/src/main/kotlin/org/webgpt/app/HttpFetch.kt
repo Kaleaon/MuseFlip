@@ -372,7 +372,7 @@ internal sealed interface FileBytesVerdict {
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
- * file, a font, a sound or a video —
+ * file, a calendar or contact file, a font, a sound or a video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
@@ -467,6 +467,12 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // PDF words inside the prefix.
     if (looksLikeDicom(prefix, length)) return "application/dicom"
     if (looksLikeNifti(prefix, length)) return "application/x-nifti"
+    // A calendar and a contact card before the PDF header
+    // likewise: both are plain text naming themselves in
+    // their first line, and a later line can carry that
+    // header inside the prefix.
+    if (looksLikeICalendar(prefix, length)) return "text/calendar"
+    if (looksLikeVCard(prefix, length)) return "text/vcard"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -545,6 +551,16 @@ private fun couldBeFileKindStart(
                     name.substring(0, length - 344),
                 )
             }
+    }
+    // A calendar or contact card cut off inside its first
+    // line still names itself as far as it goes, byte-order
+    // mark and all; a body that is only that mark names
+    // nothing yet.
+    if (kind == "text/calendar") {
+        return couldBeTextKindStart(prefix, length, "begin:vcalendar")
+    }
+    if (kind == "text/vcard") {
+        return couldBeTextKindStart(prefix, length, "begin:vcard")
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -713,6 +729,61 @@ private fun niftiHeaderSizeMatches(prefix: ByteArray, length: Int): Boolean {
     val size = listOf(0x5C, 0x01, 0x00, 0x00)
     return signatureStartMatches(prefix, 4, size) ||
         signatureStartMatches(prefix, 4, size.reversed())
+}
+
+/**
+ * A calendar opening: its first line names the kind, in
+ * either case (the format's names are case-insensitive),
+ * past a byte-order mark when one is present. The XML and
+ * JSON spellings of a calendar open like any other such
+ * body and stay unjudged under their own types.
+ */
+private fun looksLikeICalendar(prefix: ByteArray, length: Int): Boolean =
+    matchesTextKindLine(prefix, length, "begin:vcalendar")
+
+/** A contact card opening, judged the same way as a calendar. */
+private fun looksLikeVCard(prefix: ByteArray, length: Int): Boolean =
+    matchesTextKindLine(prefix, length, "begin:vcard")
+
+/**
+ * [firstLine] whole at a text kind's start, ended by its
+ * line ending or by the end of what was read — a longer
+ * first line that merely starts the same way is a
+ * different opening, not this kind.
+ */
+private fun matchesTextKindLine(
+    prefix: ByteArray,
+    length: Int,
+    firstLine: String,
+): Boolean {
+    val start = textKindStart(prefix, length)
+    if (!matchesAscii(prefix, start, length, firstLine)) return false
+    val after = start + firstLine.length
+    return after >= length || prefix[after] == '\r'.code.toByte() ||
+        prefix[after] == '\n'.code.toByte()
+}
+
+/** Where a text kind's first line starts, past a byte-order mark. */
+private fun textKindStart(prefix: ByteArray, length: Int): Int =
+    if (length >= 3 && prefix[0] == 0xEF.toByte() &&
+        prefix[1] == 0xBB.toByte() && prefix[2] == 0xBF.toByte()
+    ) 3 else 0
+
+/**
+ * Whether a body too short to hold a text kind's whole
+ * first line could still be that line's start, in either
+ * case and past a byte-order mark. A body that is only
+ * the mark, or a mark cut short, names nothing.
+ */
+private fun couldBeTextKindStart(
+    prefix: ByteArray,
+    length: Int,
+    firstLine: String,
+): Boolean {
+    val start = textKindStart(prefix, length)
+    val held = length - start
+    if (held <= 0 || held >= firstLine.length) return false
+    return matchesAscii(prefix, start, length, firstLine.substring(0, held))
 }
 
 private const val PDF_HEADER = "%pdf-"
@@ -1287,6 +1358,16 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     // a plain archive.
     "model/vnd.usdz+zip" to "application/zip",
     "model/3mf" to "application/zip",
+    // A calendar and a contact card name themselves in
+    // their first line above, not by a signature; the
+    // spellings each arrives under share that line, so
+    // the declared name is kept.
+    "text/calendar" to "text/calendar",
+    "text/x-vcalendar" to "text/calendar",
+    "application/ics" to "text/calendar",
+    "text/vcard" to "text/vcard",
+    "text/x-vcard" to "text/vcard",
+    "text/directory" to "text/vcard",
 )
 
 /**
