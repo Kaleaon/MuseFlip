@@ -197,7 +197,7 @@ internal class ImageActions(private val activity: MainActivity) {
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
             try {
-                val total = connection.inputStream.use { input ->
+                val total = connection.decodedBodyStream().use { input ->
                     FileOutputStream(file).use { copyCapped(input, it) }
                 }
                 if (total < 0) {
@@ -351,13 +351,14 @@ internal class ImageActions(private val activity: MainActivity) {
             // Same rule as file downloads: a stream that ends short of
             // the declared length, or a write that dies partway, removes
             // the partial image instead of saving a broken one.
-            val expected = connection.getHeaderField("Content-Length")
-                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            // Null beside a content encoding, whose header counts
+            // encoded bytes; the cap in copyCapped still applies.
+            val expected = connection.declaredBodyLength()
             var target: DownloadFolder.Target? = null
             try {
                 val opened = folder.open(fileName, mime)
                 target = opened
-                val total = connection.inputStream.use { input ->
+                val total = connection.decodedBodyStream().use { input ->
                     opened.stream.use { copyCapped(input, it) }
                 }
                 if (total < 0) {

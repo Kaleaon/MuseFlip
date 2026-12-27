@@ -416,8 +416,10 @@ internal class Downloads(private val activity: MainActivity) {
             // and old Android versions both work. A connection that
             // drops mid-file can end the stream cleanly, and without
             // this check the short file would be reported as saved.
-            val expected = connection.getHeaderField("Content-Length")
-                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            // Beside a content encoding the header counts encoded
+            // bytes, so it is not read at all; the counting below
+            // still caps the decoded stream.
+            val expected = connection.declaredBodyLength()
             // A declared size past the cap is refused before any file
             // is opened; an undeclared or understated one is caught by
             // counting below, so an endless stream cannot fill the phone.
@@ -430,7 +432,7 @@ internal class Downloads(private val activity: MainActivity) {
             target = opened
             var total = 0L
             var tooLarge = false
-            connection.inputStream.use { input ->
+            connection.decodedBodyStream().use { input ->
                 opened.stream.use { output ->
                     val buffer = ByteArray(COPY_BUFFER_BYTES)
                     while (true) {

@@ -1,8 +1,11 @@
 package org.webgpt.app
 
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.zip.GZIPInputStream
 
 /**
  * Opens [url] for a native download or image fetch, following
@@ -53,7 +56,10 @@ internal fun openHttpFollowingRedirects(
             }
             setRequestProperty("Referer", SiteConfig.HOME_URL)
             setRequestProperty("Accept", accept)
-            // Byte-exact payloads: no transparent gzip around a binary file.
+            // Byte-exact payloads: no transparent gzip around a binary
+            // file. A server may still encode anyway; the body is read
+            // through [decodedBodyStream], which undoes that instead of
+            // saving the encoded bytes under the file's own name.
             setRequestProperty("Accept-Encoding", "identity")
         }
         val code = connection.responseCode
@@ -82,7 +88,60 @@ internal fun openHttpFollowingRedirects(
     }
 }
 
+/**
+ * The response body with any content encoding undone, ready to save.
+ *
+ * The fetch asks for identity encoding, but a server (or a CDN in
+ * front of it) may gzip anyway. Because the request named an
+ * encoding itself, HttpURLConnection does no transparent decoding,
+ * so reading the raw stream would save gzip bytes as the .pdf or
+ * .png and report success. Gzip is undone here — a layer or two of
+ * it, since the header may list it twice — and any other encoding
+ * (brotli, deflate) is refused out loud: saving bytes this app
+ * cannot decode under the file's own name is worse than failing
+ * the download with a reason. Callers count and cap the decoded
+ * bytes, so an encoding that expands without end still meets the
+ * same size ceiling as a plain body.
+ */
+internal fun HttpURLConnection.decodedBodyStream(): InputStream {
+    val encodings = contentEncodingTokens()
+    if (encodings.isEmpty()) return inputStream
+    if (encodings.size > MAX_ENCODING_LAYERS || encodings.any { it != "gzip" }) {
+        throw IOException(
+            "unsupported content encoding: " +
+                encodings.joinToString(", ").take(MAX_ENCODING_NAME_CHARS)
+        )
+    }
+    var stream: InputStream = inputStream
+    repeat(encodings.size) { stream = GZIPInputStream(stream) }
+    return stream
+}
+
+/**
+ * The declared body length, or null when it cannot be trusted as
+ * the length of what [decodedBodyStream] will produce. Content-
+ * Length counts the encoded bytes, so beside a content encoding
+ * it would make every honest download look truncated (or, past
+ * the size cap, refuse one that would have decoded small); the
+ * callers' counting and caps still guard the decoded stream.
+ */
+internal fun HttpURLConnection.declaredBodyLength(): Long? {
+    if (contentEncodingTokens().isNotEmpty()) return null
+    return getHeaderField("Content-Length")
+        ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+}
+
+/** Bare encoding tokens from the header, identity (no encoding) dropped. */
+private fun HttpURLConnection.contentEncodingTokens(): List<String> =
+    getHeaderField("Content-Encoding")
+        ?.split(',')
+        ?.map { it.trim().lowercase(Locale.ROOT) }
+        ?.filter { it.isNotEmpty() && it != "identity" }
+        .orEmpty()
+
 private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+private const val MAX_ENCODING_LAYERS = 3
+private const val MAX_ENCODING_NAME_CHARS = 64
 private const val MAX_REDIRECTS = 5
 private const val CONNECT_TIMEOUT_MS = 15_000
 private const val READ_TIMEOUT_MS = 60_000
