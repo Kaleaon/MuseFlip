@@ -373,7 +373,8 @@ internal sealed interface FileBytesVerdict {
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
  * file, a calendar or contact file, a map or route file,
- * a subtitle or playlist file, a tracker or chiptune file,
+ * a torrent file, a subtitle or playlist file, a tracker
+ * or chiptune file,
  * a font, a sound or a
  * video —
  * is judged the same way: bytes naming
@@ -518,6 +519,13 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // prefix. The zipped map kind shares the zip opening
     // above and keeps its declared name in the groups below.
     sniffMapMime(prefix, length)?.let { return it }
+    // A torrent file before the PDF header likewise: its
+    // announce address, comment or file names can carry
+    // that header inside the prefix, and the torrent is
+    // the kind.
+    if (torrentVerdict(prefix, length) == TORRENT_YES) {
+        return "application/x-bittorrent"
+    }
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -663,6 +671,14 @@ private fun couldBeFileKindStart(
     // that is not markup or an object at all, does not.
     if (kind in MAP_KIND_ROOTS || kind == "application/geo+json") {
         return couldBeMapKindStart(kind, prefix, length)
+    }
+    // A torrent file cut off before its info dictionary
+    // has arrived -- a long announce list or comment can
+    // push it past what was read -- still names itself as
+    // far as it goes; a dictionary that closes without
+    // one, or whose info is no dictionary, does not.
+    if (kind == "application/x-bittorrent") {
+        return torrentVerdict(prefix, length) == TORRENT_COULD_BE
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -1406,6 +1422,178 @@ private fun jsonStringAt(
         scan++
     }
     return null
+}
+
+private const val TORRENT_NO = 0
+private const val TORRENT_YES = 1
+private const val TORRENT_COULD_BE = 2
+
+/**
+ * Judges a bencoded opening as the torrent kind: yes when
+ * its top-level dictionary holds an info dictionary, the
+ * one entry every torrent carries, could-be when the body
+ * ends before that entry has arrived (a long announce
+ * list or comment can push it past what was read), and no
+ * when the dictionary closes without one, the info is no
+ * dictionary, or the opening is not a dictionary at all.
+ * An info nested inside another value, or named inside a
+ * string, does not count: a plain answer that merely
+ * carries the word is not itself the torrent file.
+ */
+private fun torrentVerdict(prefix: ByteArray, length: Int): Int {
+    if (length == 0 || prefix[0] != 'd'.code.toByte()) {
+        return TORRENT_NO
+    }
+    val scan = BencodeScan(prefix, length, 1)
+    while (true) {
+        if (scan.at >= length) return TORRENT_COULD_BE
+        if (prefix[scan.at] == 'e'.code.toByte()) return TORRENT_NO
+        val key = scan.string() ?: return scan.verdict
+        if (key == "info") {
+            if (scan.at >= length) return TORRENT_COULD_BE
+            return if (prefix[scan.at] == 'd'.code.toByte()) {
+                TORRENT_YES
+            } else {
+                TORRENT_NO
+            }
+        }
+        if (!scan.skipValue()) return scan.verdict
+    }
+}
+
+/**
+ * A walk over bencoded bytes that only steps over values,
+ * telling a body cut off inside one (could-be) from bytes
+ * no writer of the format produces (no).
+ */
+private class BencodeScan(
+    private val prefix: ByteArray,
+    private val length: Int,
+    var at: Int,
+) {
+    var verdict: Int = TORRENT_NO
+        private set
+
+    /**
+     * The string at the walk, or null with [verdict] set:
+     * cut off inside its length or its bytes, or not a
+     * string opening at all.
+     */
+    fun string(): String? {
+        val start = stringStart() ?: return null
+        val text = String(
+            prefix, start, at - start, Charsets.US_ASCII,
+        )
+        return text
+    }
+
+    /** Steps over one whole value; false with [verdict] set. */
+    fun skipValue(): Boolean {
+        if (at >= length) {
+            verdict = TORRENT_COULD_BE
+            return false
+        }
+        return when (prefix[at]) {
+            'i'.code.toByte() -> skipInteger()
+            'l'.code.toByte(), 'd'.code.toByte() -> skipContainer()
+            in '0'.code.toByte()..'9'.code.toByte() ->
+                stringStart() != null
+            else -> {
+                verdict = TORRENT_NO
+                false
+            }
+        }
+    }
+
+    /**
+     * Where the string at the walk begins, with the walk
+     * moved past its bytes, or null with [verdict] set.
+     * A length naming more bytes than were read is a body
+     * cut off inside the string, however long it claims.
+     */
+    private fun stringStart(): Int? {
+        var size = 0L
+        var digits = 0
+        while (at < length &&
+            prefix[at] in '0'.code.toByte()..'9'.code.toByte()
+        ) {
+            size = size * 10 + (prefix[at] - '0'.code.toByte())
+            if (size > length) {
+                // Past every byte read, the exact length no
+                // longer matters; cap it so a long digit run
+                // cannot overflow.
+                size = length + 1L
+            }
+            digits++
+            at++
+        }
+        if (at >= length) {
+            verdict = if (digits > 0) TORRENT_COULD_BE else TORRENT_NO
+            return null
+        }
+        if (digits == 0 || prefix[at] != ':'.code.toByte()) {
+            verdict = TORRENT_NO
+            return null
+        }
+        at++
+        if (size > length - at) {
+            verdict = TORRENT_COULD_BE
+            return null
+        }
+        val start = at
+        at += size.toInt()
+        return start
+    }
+
+    private fun skipInteger(): Boolean {
+        at++
+        if (at < length && prefix[at] == '-'.code.toByte()) at++
+        var digits = 0
+        while (at < length &&
+            prefix[at] in '0'.code.toByte()..'9'.code.toByte()
+        ) {
+            digits++
+            at++
+        }
+        if (at >= length) {
+            verdict = TORRENT_COULD_BE
+            return false
+        }
+        if (digits == 0 || prefix[at] != 'e'.code.toByte()) {
+            verdict = TORRENT_NO
+            return false
+        }
+        at++
+        return true
+    }
+
+    private fun skipContainer(): Boolean {
+        var depth = 0
+        while (true) {
+            if (at >= length) {
+                verdict = TORRENT_COULD_BE
+                return false
+            }
+            when (prefix[at]) {
+                'l'.code.toByte(), 'd'.code.toByte() -> {
+                    depth++
+                    at++
+                }
+                'e'.code.toByte() -> {
+                    depth--
+                    at++
+                    if (depth == 0) return true
+                }
+                'i'.code.toByte() -> if (!skipInteger()) return false
+                in '0'.code.toByte()..'9'.code.toByte() ->
+                    if (stringStart() == null) return false
+                else -> {
+                    verdict = TORRENT_NO
+                    return false
+                }
+            }
+        }
+    }
 }
 
 private const val PDF_HEADER = "%pdf-"
@@ -2336,6 +2524,12 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/geo+json" to "application/geo+json",
     "application/vnd.geo+json" to "application/geo+json",
     "text/geo+json" to "application/geo+json",
+    // The spellings the torrent kind arrives under share
+    // the one opening, judged above, so the declared name
+    // is kept.
+    "application/x-bittorrent" to "application/x-bittorrent",
+    "application/x-torrent" to "application/x-bittorrent",
+    "application/torrent" to "application/x-bittorrent",
 )
 
 /**

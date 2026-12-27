@@ -107,7 +107,7 @@ object FileNames {
         "msix", "appx", "msixbundle", "appxbundle", "vsix",
         "nupkg", "ipa", "gem", "crate", "snap", "appimage",
         "crx", "xar", "pkg", "jar", "war", "ear", "kml", "kmz",
-        "gpx", "geojson", "tcx", "osm",
+        "gpx", "geojson", "tcx", "osm", "torrent",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -384,6 +384,9 @@ object FileNames {
         "application/geo+json" to "geojson",
         "application/vnd.geo+json" to "geojson",
         "text/geo+json" to "geojson",
+        "application/x-bittorrent" to "torrent",
+        "application/x-torrent" to "torrent",
+        "application/torrent" to "torrent",
     )
 
     /**
