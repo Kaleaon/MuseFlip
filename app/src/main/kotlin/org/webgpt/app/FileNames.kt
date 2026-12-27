@@ -343,6 +343,34 @@ object FileNames {
         return type.takeIf { it.length <= MAX_MIME_CHARS && MIME_SHAPE.matches(it) }
     }
 
+    /**
+     * True when [mime] plainly names something that is not image
+     * bytes: a text, audio, video, font, message, model or
+     * multipart body, or a JSON, XML or script answer. An image
+     * fetch that meets one of those has met a sign-in, error or
+     * API answer in place of the picture, and relabelling it
+     * image/png would share or save that answer under a picture
+     * name. No type, an image type, and the generic binary types
+     * real images are sometimes served under
+     * (application/octet-stream and kin) are not clearly
+     * anything, so they pass and the bytes decide.
+     */
+    fun isClearlyNotImageMime(mime: String?): Boolean {
+        val type = cleanMime(mime) ?: return false
+        if (type.startsWith("image/")) return false
+        val topLevel = type.substringBefore('/')
+        if (topLevel in NON_IMAGE_TOP_LEVELS) return true
+        val subtype = type.substringAfter('/')
+        return subtype == "json" || subtype.endsWith("+json") ||
+            subtype == "xml" || subtype.endsWith("+xml") ||
+            subtype == "javascript" || subtype == "ecmascript" ||
+            subtype == "x-javascript"
+    }
+
+    private val NON_IMAGE_TOP_LEVELS = setOf(
+        "text", "audio", "video", "font", "message", "model", "multipart",
+    )
+
     /** File extension (without the dot) for [mime], or null if unknown. */
     fun extensionForMime(mime: String?): String? {
         val type = cleanMime(mime) ?: return null

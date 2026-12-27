@@ -196,6 +196,11 @@ internal class ImageActions(private val activity: MainActivity) {
         fetchImage("image-share", url) { connection, mime ->
             val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
             val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
+            // Same rule as saving: a stream that ends short of
+            // the declared length is a partial picture, not a
+            // share. Null beside a content encoding, whose
+            // header counts encoded bytes.
+            val expected = connection.declaredBodyLength()
             try {
                 val total = connection.decodedBodyStream().use { input ->
                     FileOutputStream(file).use { copyCapped(input, it) }
@@ -211,6 +216,12 @@ internal class ImageActions(private val activity: MainActivity) {
                 if (total == 0L) {
                     runCatching { file.delete() }
                     toastRes(R.string.image_empty, long = true)
+                    return@fetchImage
+                }
+                if (expected != null && total != expected) {
+                    Log.e(TAG, "Shared image truncated: $total of $expected bytes")
+                    runCatching { file.delete() }
+                    toastRes(R.string.download_incomplete, long = true)
                     return@fetchImage
                 }
             } catch (t: Throwable) {
@@ -441,6 +452,27 @@ internal class ImageActions(private val activity: MainActivity) {
                 if (declared == "text/html") {
                     Log.e(TAG, "Image request got an HTML interstitial: $url")
                     toastRes(R.string.image_failed_webpage, long = true)
+                    return@thread
+                }
+                // The same answer in another dress — a JSON or
+                // text error, an XML or script body — is not the
+                // picture either; relabelling it image/png would
+                // share or save the error under a picture name.
+                // Generic binary types still pass: real images
+                // are served under those, and the bytes decide.
+                if (FileNames.isClearlyNotImageMime(declared)) {
+                    Log.e(TAG, "Image request got $declared instead of an image: $url")
+                    toastRes(R.string.image_failed_not_image, long = true)
+                    return@thread
+                }
+                // A declared size past the cap is refused before
+                // any cache or Download file is opened; an
+                // undeclared or understated one is caught by
+                // counting in copyCapped, as in Downloads.
+                val expected = connection.declaredBodyLength()
+                if (expected != null && expected > MAX_IMAGE_BYTES) {
+                    Log.e(TAG, "Image too large: $expected bytes ($url)")
+                    toastRes(R.string.image_too_large, long = true)
                     return@thread
                 }
                 val mime = declared?.takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
