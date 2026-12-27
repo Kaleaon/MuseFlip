@@ -133,7 +133,7 @@ internal class KeypadLayer(
         // below likewise stay unborrowed under Alt/Meta.
         val altChord = event.isAltPressed && !event.isCtrlPressed &&
             !event.isMetaPressed && !event.isShiftPressed
-        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S, Ctrl+comma/period/slash and Ctrl+plus/minus/0 are browser
+        // Ctrl+F/G/L/K/E/R/T/N/W/B/D/H/J/O/P/S, Ctrl+comma/period/slash, Ctrl+Shift+Delete and Ctrl+plus/minus/0 are browser
         // shortcuts and Ctrl+A/C/V/X/Z/Y the editing ones on a
         // Bluetooth keyboard; the plain keys must still type, and
         // Ctrl+Alt/Meta combos belong to the system or the page, not
@@ -175,6 +175,17 @@ internal class KeypadLayer(
                 code == KeyEvent.KEYCODE_PAGE_UP ||
                 code == KeyEvent.KEYCODE_PAGE_DOWN) &&
             (event.isAltPressed || event.isMetaPressed)
+        ) {
+            return false
+        }
+        // Ctrl+Shift+Delete is the browser clear-data chord; here it
+        // asks about clearing the page cache (see below), sign-in
+        // untouched. Every other Delete combination belongs to the
+        // page — plain forward-delete and Ctrl+Delete word-delete
+        // while typing included — so hand those back untouched.
+        if (code == KeyEvent.KEYCODE_FORWARD_DEL &&
+            !(event.isCtrlPressed && event.isShiftPressed &&
+                !event.isAltPressed && !event.isMetaPressed)
         ) {
             return false
         }
@@ -520,6 +531,14 @@ internal class KeypadLayer(
             }
             KeyEvent.KEYCODE_SLASH -> {
                 if (event.repeatCount == 0) showHelp()
+            }
+            // Ctrl+Shift+Delete (the only Delete chord borrowed, see
+            // the guard above) runs the Clear page cache menu row:
+            // it asks first and starts on Keep cache, and clearing
+            // never signs out — the browser chord without the
+            // browser's sign-in loss.
+            KeyEvent.KEYCODE_FORWARD_DEL -> {
+                if (event.repeatCount == 0) clearPageCache()
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -2990,6 +3009,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_X,
             KeyEvent.KEYCODE_Z,
             KeyEvent.KEYCODE_Y,
+            KeyEvent.KEYCODE_FORWARD_DEL,
         )
 
         /** Function keys borrowed bare or with Ctrl/Shift, never Alt/Meta. */
@@ -3042,6 +3062,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_X,
             KeyEvent.KEYCODE_Z,
             KeyEvent.KEYCODE_Y,
+            KeyEvent.KEYCODE_FORWARD_DEL,
         )
 
         /**
