@@ -1,7 +1,6 @@
 package org.webgpt.app
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.util.Log
@@ -17,7 +16,6 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 import kotlin.concurrent.thread
 import org.json.JSONObject
@@ -423,7 +421,9 @@ internal class ImageActions(private val activity: MainActivity) {
             try {
                 connection = openConnection(url, cookies, userAgent)
                 val code = connection.responseCode
-                if (code !in 200..399) {
+                // 2xx only, as in Downloads: a refused redirect's
+                // body is a redirect page, not the image.
+                if (code !in 200..299) {
                     toastRes(R.string.image_failed_http, code, long = true)
                     return@thread
                 }
@@ -474,24 +474,8 @@ internal class ImageActions(private val activity: MainActivity) {
         runCatching { activity.runOnUiThread { runCatching(block) } }
     }
 
-    private fun openConnection(url: String, cookies: String?, userAgent: String): HttpURLConnection {
-        // java.net.URL tolerates surrounding whitespace, Uri.parse does not (v6.29 used URL only).
-        val clean = url.trim()
-        val scheme = Uri.parse(clean).scheme?.lowercase(Locale.ROOT)
-        require(scheme == "http" || scheme == "https") { "unsupported image link (${scheme ?: "no scheme"})" }
-        return (URL(clean).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            if (!cookies.isNullOrEmpty()) setRequestProperty("Cookie", cookies)
-            setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Referer", SiteConfig.HOME_URL)
-            setRequestProperty("Accept", "image/*,*/*")
-            // Byte-exact image data: no transparent gzip around the file.
-            setRequestProperty("Accept-Encoding", "identity")
-        }
-    }
+    private fun openConnection(url: String, cookies: String?, userAgent: String): HttpURLConnection =
+        openHttpFollowingRedirects(url, userAgent, cookies, "image/*,*/*")
 
     /** Shows a toast from any thread; the word must not crash the work. */
     private fun toast(message: String, long: Boolean = false) {
@@ -510,9 +494,6 @@ internal class ImageActions(private val activity: MainActivity) {
 
     private companion object {
         const val TAG = SiteConfig.LOG_TAG
-
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 60_000
 
         /** Ceiling for one shared/saved image; past it the partial is dropped. */
         const val MAX_IMAGE_BYTES = 64L * 1024 * 1024

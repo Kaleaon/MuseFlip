@@ -2,7 +2,6 @@ package org.webgpt.app
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
@@ -13,8 +12,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
@@ -384,7 +381,10 @@ internal class Downloads(private val activity: MainActivity) {
         try {
             connection = openConnection(download, cookies)
             val code = connection.responseCode
-            if (code !in 200..399) {
+            // 2xx only: a 3xx here is a redirect openHttpFollowingRedirects
+            // refused (downgrade, hop cap), and its body is a redirect
+            // page, not the download.
+            if (code !in 200..299) {
                 toastRes(R.string.download_failed_http, code, long = true)
                 return
             }
@@ -477,21 +477,8 @@ internal class Downloads(private val activity: MainActivity) {
     }
 
     private fun openConnection(download: PendingDownload, cookies: String?): HttpURLConnection {
-        val scheme = Uri.parse(download.url).scheme?.lowercase(Locale.ROOT)
-        require(scheme == "http" || scheme == "https") { "unsupported link" }
         val agent = download.userAgent?.takeIf { it.isNotEmpty() } ?: SiteConfig.USER_AGENT
-        return (URL(download.url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", agent)
-            if (!cookies.isNullOrEmpty()) setRequestProperty("Cookie", cookies)
-            setRequestProperty("Accept", "*/*")
-            setRequestProperty("Referer", SiteConfig.HOME_URL)
-            // Byte-exact downloads: no transparent gzip around a binary file.
-            setRequestProperty("Accept-Encoding", "identity")
-        }
+        return openHttpFollowingRedirects(download.url, agent, cookies, "*/*")
     }
 
     /** [mime] if it names a specific type, null for the generic or an unknown one. */
@@ -534,8 +521,6 @@ internal class Downloads(private val activity: MainActivity) {
         const val BLOB_TIMEOUT_MS = 30_000L
         const val DEDUP_WINDOW_MS = 4_000L
         const val FALLBACK_SUPPRESS_MS = 8_000L
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 60_000
         const val LOG_URL_CHARS = 100
 
         /** Same hold limit as a file shared into MuseFlip. */
