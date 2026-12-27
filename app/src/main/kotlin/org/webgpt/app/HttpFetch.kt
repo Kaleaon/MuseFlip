@@ -1949,7 +1949,14 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         listOf(0x49, 0x49, 0x2B, 0x00),
         listOf(0x4D, 0x4D, 0x00, 0x2B),
     ),
-    "image/x-icon" to listOf(listOf(0x00, 0x00, 0x01, 0x00)),
+    // An icon, or a cursor in the same container with its
+    // own kind word: both travel under the icon type, and a
+    // claimed one wearing the cursor word was refused under
+    // its own honest name.
+    "image/x-icon" to listOf(
+        listOf(0x00, 0x00, 0x01, 0x00),
+        listOf(0x00, 0x00, 0x02, 0x00),
+    ),
     "image/avif" to listOf(ftypSignature("avif"), ftypSignature("avis")),
     "image/heic" to listOf(
         ftypSignature("heic"),
@@ -1970,7 +1977,8 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
             0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20,
             0x0D, 0x0A, 0x87, 0x0A,
         ),
-        ftypSignature("jp2 "),
+        ftypSignature("jp2 "), ftypSignature("jpx "),
+        ftypSignature("jpm "),
     ),
     // A Photoshop document opens with its signature and
     // version word; a DWG drawing opens with its release
@@ -2001,7 +2009,87 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("AC1.4"), asciiSignature("AC2.10"),
         asciiSignature("AC2.21"), asciiSignature("AC2.22"),
     ),
+    // The remaining picture kinds name themselves too, and
+    // a claimed one whose bytes name none of these is an
+    // error answer, not a picture to hand a viewer that
+    // would fail on it far from the download. The newer
+    // still kinds and the texture kinds open with their own
+    // names whole, the animated and Mac icon kinds with
+    // theirs, and the layered and film kinds likewise; a
+    // Radiance picture and a pixmap name themselves in
+    // their first line, and a Netpbm picture by its kind
+    // letter, digit and the blank that must follow. The
+    // older workstation kinds are judged by the fields
+    // that tell them from chance bytes: a PCX version,
+    // encoding and depth in range, an SGI storage and depth
+    // in range, a DDS header of its one size. A picture
+    // kind with no opening of its own stays unjudged under
+    // its own type rather than guessed at: a Targa file
+    // names itself only in a footer at its end, and a
+    // bitmap in C source opens with a define line any
+    // header can wear.
+    "image/qoi" to listOf(asciiSignature("qoif")),
+    "image/x-exr" to listOf(listOf(0x76, 0x2F, 0x31, 0x01)),
+    "image/vnd.ms-dds" to listOf(
+        asciiSignature("DDS ") + listOf(0x7C, 0x00, 0x00, 0x00),
+    ),
+    "image/ktx" to listOf(
+        listOf(
+            0xAB, 0x4B, 0x54, 0x58, 0x20, 0x31,
+            0x31, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+        ),
+    ),
+    "image/ktx2" to listOf(
+        listOf(
+            0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32,
+            0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+        ),
+    ),
+    "image/x-icns" to listOf(asciiSignature("icns")),
+    "image/x-mng" to listOf(
+        listOf(0x8A) + asciiSignature("MNG") +
+            listOf(0x0D, 0x0A, 0x1A, 0x0A),
+    ),
+    "image/x-jng" to listOf(
+        listOf(0x8B) + asciiSignature("JNG") +
+            listOf(0x0D, 0x0A, 0x1A, 0x0A),
+    ),
+    "image/flif" to listOf(asciiSignature("FLIF")),
+    "image/bpg" to listOf(listOf(0x42, 0x50, 0x47, 0xFB)),
+    // The JPEG XR opening shares its first two bytes with
+    // a little-endian TIFF and parts from it at the third.
+    "image/vnd.ms-photo" to listOf(listOf(0x49, 0x49, 0xBC)),
+    "image/vnd.radiance" to listOf(
+        asciiSignature("#?RADIANCE\n"),
+        asciiSignature("#?RGBE\n"),
+    ),
+    "image/x-xpixmap" to listOf(asciiSignature("/* XPM */")),
+    "image/x-xcf" to listOf(asciiSignature("gimp xcf ")),
+    "image/x-dpx" to listOf(
+        asciiSignature("SDPX"),
+        asciiSignature("XPDS"),
+    ),
+    "image/x-cineon" to listOf(listOf(0x80, 0x2A, 0x5F, 0xD7)),
+    "image/vnd.zbrush.pcx" to listOf(0, 2, 3, 4, 5).flatMap { version ->
+        listOf(1, 2, 4, 8).map { depth ->
+            listOf(0x0A, version, 0x01, depth)
+        }
+    },
+    "image/x-sgi" to listOf(0, 1).flatMap { storage ->
+        listOf(1, 2).map { depth -> listOf(0x01, 0xDA, storage, depth) }
+    },
+    "image/x-sun-raster" to listOf(listOf(0x59, 0xA6, 0x6A, 0x95)),
+    "image/x-portable-bitmap" to netpbmSignatures("P1", "P4"),
+    "image/x-portable-graymap" to netpbmSignatures("P2", "P5"),
+    "image/x-portable-pixmap" to netpbmSignatures("P3", "P6"),
+    "image/x-portable-anymap" to netpbmSignatures("P7"),
 )
+
+/** A Netpbm kind word and the blank that must follow it. */
+private fun netpbmSignatures(vararg kinds: String): List<List<Int>> =
+    kinds.flatMap { kind ->
+        listOf('\n', '\r', ' ', '\t').map { asciiSignature(kind + it) }
+    }
 
 /** Declared spellings of a kind whose signature is known above. */
 private val IMAGE_MIME_ALIASES = mapOf(
@@ -2010,6 +2098,32 @@ private val IMAGE_MIME_ALIASES = mapOf(
     "image/x-png" to "image/png",
     "image/x-ms-bmp" to "image/bmp",
     "image/vnd.microsoft.icon" to "image/x-icon",
+    "image/jpx" to "image/jp2",
+    "image/jpm" to "image/jp2",
+    "image/exr" to "image/x-exr",
+    "image/x-openexr" to "image/x-exr",
+    "image/x-dds" to "image/vnd.ms-dds",
+    "image/x-ktx" to "image/ktx",
+    "image/x-ktx2" to "image/ktx2",
+    "image/icns" to "image/x-icns",
+    "image/mng" to "image/x-mng",
+    "image/jng" to "image/x-jng",
+    "image/x-flif" to "image/flif",
+    "image/x-bpg" to "image/bpg",
+    "image/jxr" to "image/vnd.ms-photo",
+    "image/x-hdr" to "image/vnd.radiance",
+    "image/hdr" to "image/vnd.radiance",
+    "image/x-pcx" to "image/vnd.zbrush.pcx",
+    "image/sgi" to "image/x-sgi",
+    "image/x-rgb" to "image/x-sgi",
+    "image/x-cmu-raster" to "image/x-sun-raster",
+    "image/dpx" to "image/x-dpx",
+    "image/vnd.smpte.dpx" to "image/x-dpx",
+    "image/cineon" to "image/x-cineon",
+    "image/x-pbm" to "image/x-portable-bitmap",
+    "image/x-pgm" to "image/x-portable-graymap",
+    "image/x-ppm" to "image/x-portable-pixmap",
+    "image/x-pam" to "image/x-portable-anymap",
 )
 
 /**
