@@ -146,6 +146,58 @@ internal fun AlertDialog.focusNegativeButton() {
 }
 
 /**
+ * Home and End (and Page Up / Page Down) for a dialog whose
+ * controls are its buttons: plain Home or Page Up lands focus
+ * on the first of [ordered] and plain End or Page Down on the
+ * last, without pressing either — the ends habit Settings, the
+ * menu lists, the WebView picker, long dialog text and the
+ * image dialog already teach, which these button dialogs still
+ * ignored, so reaching the far button meant a Left/Right walk
+ * from wherever focus started. Landing only: Center remains
+ * the press, so End on a question whose far side deletes or
+ * leaves still decides nothing, exactly as End in Settings
+ * lands on apply and restart without pressing it. Numbered
+ * dialogs pass their number order, so Home is the 1 button and
+ * End the last numbered one; unnumbered questions pass
+ * negative, neutral, positive, so Home is the safe side focus
+ * starts on and End the far side.
+ *
+ * Only while a button (or nothing yet) holds focus. A text
+ * field keeps Home and End for its caret and a long message
+ * body keeps them for its first and last line — both already
+ * answer the keys, and this listener runs before the focused
+ * view sees them, so taking them there would break typing and
+ * reading to land on a button instead. Modified keys are
+ * handed back, as everywhere else. Returns true when consumed.
+ */
+private fun AlertDialog.buttonEndsStep(
+    ordered: List<Int>,
+    keyCode: Int,
+    event: KeyEvent,
+): Boolean {
+    val first = keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+        keyCode == KeyEvent.KEYCODE_PAGE_UP
+    val last = keyCode == KeyEvent.KEYCODE_MOVE_END ||
+        keyCode == KeyEvent.KEYCODE_PAGE_DOWN
+    if (!first && !last) return false
+    if (event.isCtrlPressed || event.isAltPressed ||
+        event.isMetaPressed || event.isShiftPressed
+    ) {
+        return false
+    }
+    val focused = currentFocus
+    if (focused != null && focused !is android.widget.Button) return false
+    val shown = ordered.mapNotNull { getButton(it) }
+        .filter { it.visibility == View.VISIBLE && it.isEnabled }
+    val target = if (first) shown.firstOrNull() else shown.lastOrNull()
+    target ?: return false
+    if (event.action == KeyEvent.ACTION_DOWN) {
+        runCatching { target.requestFocus() }
+    }
+    return true
+}
+
+/**
  * RIGHT softkey is Back on this phone, but a dialog window only
  * answers the hardware Back key by itself: pressing the right
  * softkey on the menu lists cancelled them (pickListRowByKey),
@@ -177,6 +229,16 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
         if (volumeFocusStep(
                 (dialog as AlertDialog).currentFocus,
                 getButton(DialogInterface.BUTTON_POSITIVE),
+                keyCode, event,
+            )
+        ) {
+            true
+        } else if (buttonEndsStep(
+                listOf(
+                    DialogInterface.BUTTON_NEGATIVE,
+                    DialogInterface.BUTTON_NEUTRAL,
+                    DialogInterface.BUTTON_POSITIVE,
+                ),
                 keyCode, event,
             )
         ) {
@@ -238,6 +300,9 @@ internal fun AlertDialog.buttonsByNumber(
                 getButton(DialogInterface.BUTTON_POSITIVE),
                 keyCode, event,
             ) -> true
+            // Home/End land on the first/last numbered button
+            // without pressing it, before the one-press guard.
+            buttonEndsStep(buttons.toList(), keyCode, event) -> true
             event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
                 false
             (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
