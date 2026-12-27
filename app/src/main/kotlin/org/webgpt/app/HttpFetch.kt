@@ -371,7 +371,8 @@ internal sealed interface FileBytesVerdict {
  * picture takes that kind. A claimed file kind whose opening
  * this app knows — a PDF, a zip-family document, an archive
  * or package, a database, a program, a data file, a design
- * file, a disk image, an ebook, a font, a sound or a video —
+ * file, a disk image, an ebook, a scientific or capture
+ * file, a font, a sound or a video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
@@ -460,6 +461,12 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     if (looksLikeMobi(prefix, length)) {
         return "application/x-mobipocket-ebook"
     }
+    // A medical image and a brain scan before the PDF header
+    // likewise: both name themselves at a fixed offset past
+    // a header of their own, and that header can carry the
+    // PDF words inside the prefix.
+    if (looksLikeDicom(prefix, length)) return "application/dicom"
+    if (looksLikeNifti(prefix, length)) return "application/x-nifti"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -514,6 +521,30 @@ private fun couldBeFileKindStart(
             prefix, 60, length,
             "bookmobi".substring(0, length - 60),
         )
+    }
+    // A medical image names itself after a 128-byte preamble
+    // of its own, so a body cut off inside that name is the
+    // only short start that can be told from anything else.
+    if (kind == "application/dicom") {
+        return length in 129..131 && matchesAscii(
+            prefix, 128, length,
+            "dicm".substring(0, length - 128),
+        )
+    }
+    // A brain scan's name sits 344 bytes in, past a header
+    // whose first word is that header's own size; both must
+    // agree, and a body cut off inside the name is the only
+    // short start that can be told from anything else. The
+    // newer kind names itself near the start instead, so it
+    // has no short start this can judge.
+    if (kind == "application/x-nifti") {
+        return length in 345..347 && niftiHeaderSizeMatches(prefix, length) &&
+            listOf("n+1", "ni1").any { name ->
+                matchesAscii(
+                    prefix, 344, length,
+                    name.substring(0, length - 344),
+                )
+            }
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -637,6 +668,52 @@ private fun looksLikeTar(prefix: ByteArray, length: Int): Boolean {
  */
 private fun looksLikeMobi(prefix: ByteArray, length: Int): Boolean =
     matchesAscii(prefix, 60, length, "bookmobi")
+
+/**
+ * A medical image opening: a 128-byte preamble the format
+ * leaves to whoever wrote the file, then its own name. An
+ * older scan without that preamble stays unjudged under a
+ * generic name and is refused under its claimed one, which
+ * is the safe side for a download.
+ */
+private fun looksLikeDicom(prefix: ByteArray, length: Int): Boolean =
+    matchesAscii(prefix, 128, length, "dicm")
+
+/**
+ * A brain scan opening: the header's own size as its first
+ * word, either way round, and its name at the header's end
+ * — the single-file kind and the header-of-a-pair kind
+ * alike. The newer kind carries a larger header and names
+ * itself just past that first word, with the line endings
+ * its name is defined with.
+ */
+private fun looksLikeNifti(prefix: ByteArray, length: Int): Boolean {
+    if (niftiHeaderSizeMatches(prefix, length) && length >= 348 &&
+        prefix[347] == 0.toByte() &&
+        (matchesAscii(prefix, 344, length, "n+1") ||
+            matchesAscii(prefix, 344, length, "ni1"))
+    ) {
+        return true
+    }
+    if (length < 12) return false
+    val size = listOf(0x1C, 0x02, 0x00, 0x00)
+    val sizeMatches = signatureStartMatches(prefix, 4, size) ||
+        signatureStartMatches(prefix, 4, size.reversed())
+    return sizeMatches && matchesAscii(prefix, 4, length, "n+2") &&
+        prefix[7] == 0.toByte() &&
+        prefix[8] == '\r'.code.toByte() &&
+        prefix[9] == '\n'.code.toByte() &&
+        prefix[10] == 0x1A.toByte() &&
+        prefix[11] == '\n'.code.toByte()
+}
+
+/** The 348-byte header size a brain scan opens with, either way round. */
+private fun niftiHeaderSizeMatches(prefix: ByteArray, length: Int): Boolean {
+    if (length < 4) return false
+    val size = listOf(0x5C, 0x01, 0x00, 0x00)
+    return signatureStartMatches(prefix, 4, size) ||
+        signatureStartMatches(prefix, 4, size.reversed())
+}
 
 private const val PDF_HEADER = "%pdf-"
 
@@ -874,6 +951,38 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // below. A FictionBook is XML and stays unjudged, as a
     // JSON error and an honest book open alike.
     "application/x-ms-reader" to listOf(asciiSignature("ITOLITLS")),
+    // Scientific and capture files name themselves too, and
+    // a claimed one whose bytes name none of these is an
+    // error answer, not a dataset or a recording to hand a
+    // reader that would fail on it far from the download.
+    // A telescope image opens with its first header card
+    // whole, value and all, so a text file that merely
+    // starts with the word is not claimed as one; it is
+    // named with a picture type as often as a plain one,
+    // so its signature lives with the pictures below too.
+    // A climate dataset names its kind and version in four
+    // bytes; the newer kind is a database file inside and
+    // shares that family below. A packet capture names its
+    // byte order and clock in its magic, either way round;
+    // the newer capture kind opens with a section header
+    // whose magic reads the same both ways.
+    "application/fits" to listOf(
+        asciiSignature("SIMPLE  =" + " ".repeat(19) + "T"),
+    ),
+    "application/x-netcdf" to listOf(
+        asciiSignature("CDF") + listOf(0x01),
+        asciiSignature("CDF") + listOf(0x02),
+        asciiSignature("CDF") + listOf(0x05),
+    ),
+    "application/vnd.tcpdump.pcap" to listOf(
+        listOf(0xA1, 0xB2, 0xC3, 0xD4),
+        listOf(0xD4, 0xC3, 0xB2, 0xA1),
+        listOf(0xA1, 0xB2, 0x3C, 0x4D),
+        listOf(0x4D, 0x3C, 0xB2, 0xA1),
+    ),
+    "application/x-pcapng" to listOf(
+        listOf(0x0A, 0x0D, 0x0D, 0x0A),
+    ),
 )
 
 /**
@@ -1098,6 +1207,25 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "image/vnd.djvu" to "image/vnd.djvu",
     "application/x-djvu" to "image/vnd.djvu",
     "application/djvu" to "image/vnd.djvu",
+    "application/dicom" to "application/dicom",
+    "application/x-dicom" to "application/dicom",
+    // A telescope image is named with a picture type as
+    // often as a plain one; the two spellings share the
+    // opening and keep whichever name arrived.
+    "application/fits" to "application/fits",
+    "image/fits" to "application/fits",
+    // The newer climate dataset is a database file inside,
+    // so the two share that opening and the declared name
+    // is kept instead of renaming the dataset a database.
+    "application/x-netcdf" to "application/x-hdf5",
+    "application/netcdf" to "application/x-hdf5",
+    "application/vnd.tcpdump.pcap" to
+        "application/vnd.tcpdump.pcap",
+    "application/x-pcap" to "application/vnd.tcpdump.pcap",
+    "application/pcap" to "application/vnd.tcpdump.pcap",
+    "application/x-pcapng" to "application/x-pcapng",
+    "application/vnd.tcpdump.pcapng" to "application/x-pcapng",
+    "application/x-nifti" to "application/x-nifti",
 )
 
 /**
@@ -1194,6 +1322,11 @@ private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
             asciiSignature("DJVM"),
         asciiSignature("AT&TFORM") + listOf(-1, -1, -1, -1) +
             asciiSignature("DJVI"),
+    ),
+    // A telescope image, named with a picture type: its
+    // first header card whole, as with the plain spelling.
+    "image/fits" to listOf(
+        asciiSignature("SIMPLE  =" + " ".repeat(19) + "T"),
     ),
     "image/vnd.dwg" to (0..99).map {
         asciiSignature("AC10" + it.toString().padStart(2, '0'))

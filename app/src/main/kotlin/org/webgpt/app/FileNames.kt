@@ -89,7 +89,8 @@ object FileNames {
         "arrow", "avro", "h5", "hdf5", "npy", "gguf", "psd", "glb",
         "blend", "dwg", "qcow2", "vhdx", "vmdk", "vdi", "e01",
         "simg", "squashfs", "cramfs", "mobi", "azw", "azw3",
-        "djvu", "djv", "lit", "cbz", "cbr",
+        "djvu", "djv", "lit", "cbz", "cbr", "dcm", "fits", "fit",
+        "fts", "nc", "pcap", "pcapng", "cap", "nii",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -206,6 +207,15 @@ object FileNames {
         "application/x-ms-reader" to "lit",
         "application/vnd.comicbook+zip" to "cbz",
         "application/vnd.comicbook-rar" to "cbr",
+        "application/dicom" to "dcm",
+        "application/fits" to "fits",
+        "image/fits" to "fits",
+        "application/x-netcdf" to "nc",
+        "application/netcdf" to "nc",
+        "application/vnd.tcpdump.pcap" to "pcap",
+        "application/x-pcap" to "pcap",
+        "application/x-pcapng" to "pcapng",
+        "application/x-nifti" to "nii",
     )
 
     /**
