@@ -346,6 +346,18 @@ internal class KeypadLayer(
                     activity.shareText(null, activeView()?.url ?: SiteConfig.HOME_URL)
                 }
             }
+            // Assist and Voice Assist keys, on phones and keyboards
+            // that carry them, are the Call key by another name:
+            // start or end voice, repeat-guarded, typing or not.
+            // Dedicated Zoom In / Zoom Out keys zoom the visible
+            // page like the menu rows and Ctrl+plus/minus; repeats
+            // count, so holding one keeps zooming, and the limit
+            // toast is zoomPage's.
+            KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST -> {
+                if (event.repeatCount == 0) toggleVoice()
+            }
+            KeyEvent.KEYCODE_ZOOM_IN -> zoomPage(inward = true)
+            KeyEvent.KEYCODE_ZOOM_OUT -> zoomPage(inward = false)
             // Function keys on a Bluetooth keyboard, browser meanings:
             // F1 opens this keypad help, F2 edits the last message (the
             // standard edit key, the menu row with its guards), F3 steps the find highlights (Shift+F3 back; repeats
@@ -2922,6 +2934,10 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_GUIDE,
             KeyEvent.KEYCODE_EXPLORER,
             KeyEvent.KEYCODE_ENVELOPE,
+            KeyEvent.KEYCODE_ASSIST,
+            KeyEvent.KEYCODE_VOICE_ASSIST,
+            KeyEvent.KEYCODE_ZOOM_IN,
+            KeyEvent.KEYCODE_ZOOM_OUT,
             KeyEvent.KEYCODE_F1,
             KeyEvent.KEYCODE_F2,
             KeyEvent.KEYCODE_F3,
