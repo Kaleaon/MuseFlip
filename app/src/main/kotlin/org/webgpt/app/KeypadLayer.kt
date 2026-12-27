@@ -180,12 +180,25 @@ internal class KeypadLayer(
         }
         // Ctrl+Shift+Delete is the browser clear-data chord; here it
         // asks about clearing the page cache (see below), sign-in
-        // untouched. Every other Delete combination belongs to the
-        // page — plain forward-delete and Ctrl+Delete word-delete
-        // while typing included — so hand those back untouched.
+        // untouched. Shift+Delete alone is the older editing chord
+        // for cut, like Ctrl+X (see below), guards included. Every
+        // other Delete combination belongs to the page — plain
+        // forward-delete and Ctrl+Delete word-delete while typing
+        // included — so hand those back untouched.
         if (code == KeyEvent.KEYCODE_FORWARD_DEL &&
-            !(event.isCtrlPressed && event.isShiftPressed &&
+            !(event.isShiftPressed &&
                 !event.isAltPressed && !event.isMetaPressed)
+        ) {
+            return false
+        }
+        // The other older editing chords ride Insert: Ctrl+Insert
+        // copies like Ctrl+C and Shift+Insert pastes like Ctrl+V
+        // (see below). Plain Insert, Ctrl+Shift+Insert and any
+        // Alt/Meta combination belong to the page or the system,
+        // so hand those back untouched.
+        if (code == KeyEvent.KEYCODE_INSERT &&
+            (!(event.isCtrlPressed xor event.isShiftPressed) ||
+                event.isAltPressed || event.isMetaPressed)
         ) {
             return false
         }
@@ -538,7 +551,20 @@ internal class KeypadLayer(
             // never signs out — the browser chord without the
             // browser's sign-in loss.
             KeyEvent.KEYCODE_FORWARD_DEL -> {
-                if (event.repeatCount == 0) clearPageCache()
+                if (event.repeatCount == 0) {
+                    // Ctrl+Shift+Delete asks about clearing the
+                    // cache; Shift+Delete alone cuts, like Ctrl+X.
+                    if (event.isCtrlPressed) clearPageCache()
+                    else cutText()
+                }
+            }
+            KeyEvent.KEYCODE_INSERT -> {
+                if (event.repeatCount == 0) {
+                    // Ctrl+Insert copies, Shift+Insert pastes —
+                    // the same actions and guards as Ctrl+C/Ctrl+V.
+                    if (event.isCtrlPressed) copyHighlighted()
+                    else pasteFromClipboard()
+                }
             }
             KeyEvent.KEYCODE_EQUALS,
             KeyEvent.KEYCODE_PLUS,
@@ -3010,6 +3036,7 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_Z,
             KeyEvent.KEYCODE_Y,
             KeyEvent.KEYCODE_FORWARD_DEL,
+            KeyEvent.KEYCODE_INSERT,
         )
 
         /** Function keys borrowed bare or with Ctrl/Shift, never Alt/Meta. */
@@ -3062,7 +3089,9 @@ internal class KeypadLayer(
             KeyEvent.KEYCODE_X,
             KeyEvent.KEYCODE_Z,
             KeyEvent.KEYCODE_Y,
-            KeyEvent.KEYCODE_FORWARD_DEL,
+            // Forward-delete is not here: Shift+Delete cuts without
+            // Ctrl, so its own guard in handle() sorts every Delete
+            // combination instead of this Ctrl-only one.
         )
 
         /**
