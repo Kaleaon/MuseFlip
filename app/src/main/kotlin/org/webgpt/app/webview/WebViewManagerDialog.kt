@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.buttonsByNumber
 import org.webgpt.app.chatKeysBehindDialog
+import org.webgpt.app.isPlainKey
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
 import org.webgpt.app.volumeFocusStep
@@ -181,6 +182,12 @@ class WebViewManagerDialog @JvmOverloads constructor(
             ) {
                 true
             } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+                false
+            } else if (!event.isPlainKey) {
+                // A modified digit is a keyboard chord, not the
+                // printed tab or button number, and a modified
+                // right softkey or Escape is not Back. Handed
+                // back untouched.
                 false
             } else when (keyCode) {
                 KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_ESCAPE ->

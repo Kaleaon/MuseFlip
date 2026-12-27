@@ -139,6 +139,12 @@ internal class ImageActions(private val activity: MainActivity) {
                 true
             } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
+            } else if (!event.isPlainKey) {
+                // A modified 1 or 2 is a keyboard chord, not the
+                // printed row: it must not share or save the image,
+                // and a modified right softkey or Escape must not
+                // cancel. Handed back untouched.
+                false
             } else when (keyCode) {
                 // Number-pad 1 and 2 answer the same printed rows.
                 KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> { share(); true }

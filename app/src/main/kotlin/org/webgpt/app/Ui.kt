@@ -198,6 +198,21 @@ private fun AlertDialog.buttonEndsStep(
 }
 
 /**
+ * True for a key press with no Ctrl, Alt, Meta or Shift held.
+ * The numbered picks and the Back mirrors in the native windows
+ * answer plain keys only: a modified digit is a keyboard chord
+ * (Ctrl+1, Shift+1), not the printed number, and letting it
+ * through clicked whatever the number named -- sharing an image,
+ * downloading or installing an update, closing the app from the
+ * connection-problem dialog -- while a modified right softkey
+ * or Escape cancelled a dialog the same way. Modified presses
+ * are handed back untouched, as everywhere else in the app.
+ */
+internal val KeyEvent.isPlainKey: Boolean
+    get() = !isCtrlPressed && !isAltPressed && !isMetaPressed &&
+        !isShiftPressed
+
+/**
  * LEFT softkey (and a keyboard Menu key) opens the menu and
  * the Call key toggles voice, but only on the chat screen: a
  * dialog is a separate window the page layer never sees, so
@@ -325,7 +340,7 @@ internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
         ) {
             true
         } else if (event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0 &&
+            event.repeatCount == 0 && event.isPlainKey &&
             (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
                 keyCode == KeyEvent.KEYCODE_ESCAPE)
         ) {
@@ -391,11 +406,12 @@ internal fun AlertDialog.buttonsByNumber(
             event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ->
                 false
             (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
-                keyCode == KeyEvent.KEYCODE_ESCAPE) && rightSoftkeyCancels -> {
+                keyCode == KeyEvent.KEYCODE_ESCAPE) &&
+                rightSoftkeyCancels && event.isPlainKey -> {
                 cancel()
                 true
             }
-            index in buttons.indices -> {
+            index in buttons.indices && event.isPlainKey -> {
                 val button = getButton(buttons[index])
                 if (button != null && button.isEnabled) {
                     button.performClick()
@@ -771,7 +787,7 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
             // list over it, so neither opens anything behind it.
             chatKeysBehindDialog(context, keyCode, event) -> true
             event.action == KeyEvent.ACTION_DOWN &&
-                event.repeatCount == 0 &&
+                event.repeatCount == 0 && event.isPlainKey &&
                 (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
                     keyCode == KeyEvent.KEYCODE_ESCAPE) -> {
                 // A cancel that throws (window already gone) must not
@@ -780,7 +796,7 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
                 true
             }
             event.action == KeyEvent.ACTION_DOWN &&
-                event.repeatCount == 0 &&
+                event.repeatCount == 0 && event.isPlainKey &&
                 index != null && index < count -> {
                 // Dismiss first, like a click does — but a dismiss
                 // that throws must not swallow the pick itself.

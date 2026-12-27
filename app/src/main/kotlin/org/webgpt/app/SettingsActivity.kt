@@ -109,8 +109,9 @@ class SettingsActivity : Activity() {
      * and in dialogs.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
-            event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if ((event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE) &&
+            event.isPlainKey
         ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 finish()
@@ -142,7 +143,7 @@ class SettingsActivity : Activity() {
         // opened from here have their own window and never see this.
         // Number-pad 1-5 jump the same way (see numberKeyIndex).
         val numberIndex = numberKeyIndex(event.keyCode)
-        if (numberIndex != null && numberIndex < 5) {
+        if (numberIndex != null && numberIndex < 5 && event.isPlainKey) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 val ids = intArrayOf(
                     R.id.webview_manager_button,
