@@ -205,6 +205,14 @@ internal class ImageActions(private val activity: MainActivity) {
                     toastRes(R.string.image_too_large, long = true)
                     return@fetchImage
                 }
+                // No image is zero bytes: an empty answer (a 204,
+                // a dropped body) shared as a .png would hand the
+                // receiving app a file that opens as nothing.
+                if (total == 0L) {
+                    runCatching { file.delete() }
+                    toastRes(R.string.image_empty, long = true)
+                    return@fetchImage
+                }
             } catch (t: Throwable) {
                 runCatching { file.delete() }
                 throw t
@@ -224,6 +232,10 @@ internal class ImageActions(private val activity: MainActivity) {
                 // header decides, and the decoder holds the size
                 // ceiling before and while it reads.
                 val bytes = decodeDataUrl(dataUrl, MAX_IMAGE_BYTES)
+                if (bytes.isEmpty()) {
+                    toastRes(R.string.image_empty, long = true)
+                    return@thread
+                }
                 val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
                 try {
                     FileOutputStream(file).use { it.write(bytes) }
@@ -365,6 +377,12 @@ internal class ImageActions(private val activity: MainActivity) {
                     runCatching { folder.discard(opened) }
                     target = null
                     toastRes(R.string.image_too_large, long = true)
+                    return@fetchImage
+                }
+                if (total == 0L) {
+                    runCatching { folder.discard(opened) }
+                    target = null
+                    toastRes(R.string.image_empty, long = true)
                     return@fetchImage
                 }
                 if (expected != null && total != expected) {

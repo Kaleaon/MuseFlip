@@ -275,6 +275,13 @@ internal class Downloads(private val activity: MainActivity) {
                 // base64 from the bridge, plain or percent-encoded
                 // text from a page download.
                 val bytes = decodeDataUrl(dataUrl, MAX_DOWNLOAD_BYTES)
+                // An export that decodes to nothing is not a file;
+                // saving it would leave an empty namesake that
+                // looks like the download and opens as nothing.
+                if (bytes.isEmpty()) {
+                    toastRes(R.string.download_empty, long = true)
+                    return@startWorker
+                }
                 val opened = folder.open(fileName, knownMime(mime))
                 target = opened
                 opened.stream.use { it.write(bytes) }
@@ -387,6 +394,13 @@ internal class Downloads(private val activity: MainActivity) {
                 toastRes(R.string.download_failed_http, code, long = true)
                 return
             }
+            // 204/205 answer with no body by design: the server
+            // took the request and sent no file, so there is
+            // nothing to save under the download's name.
+            if (code == 204 || code == 205) {
+                toastRes(R.string.download_empty, long = true)
+                return
+            }
 
             // Both types are sender-chosen; only a bare, well-formed
             // one goes on to MediaStore, the scanner and the checks
@@ -455,6 +469,17 @@ internal class Downloads(private val activity: MainActivity) {
                 folder.discard(opened)
                 target = null
                 toastRes(R.string.download_too_large, long = true)
+                return
+            }
+            // No declared length and no bytes either: an empty
+            // answer, not a file. A server that declares zero
+            // bytes outright is taken at its word above, since
+            // an empty file can be the real download there.
+            if (total == 0L && expected == null) {
+                Log.e(TAG, "Download arrived empty ($displayName)")
+                folder.discard(opened)
+                target = null
+                toastRes(R.string.download_empty, long = true)
                 return
             }
             if (expected != null && total != expected) {

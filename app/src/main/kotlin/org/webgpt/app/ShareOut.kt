@@ -120,6 +120,13 @@ internal fun Activity.shareFile(title: String?, dataUrl: String?, fileName: Stri
                 name = FileNames.sanitizeShared("$name.$extension")
             }
             val bytes = decodeDataUrl(dataUrl, MAX_SHARE_FILE_BYTES)
+            // A payload that decodes to nothing shares nothing:
+            // say so instead of handing the next app an empty
+            // file under a real name.
+            if (bytes.isEmpty()) {
+                runCatching { runOnUiThread { toastRes(R.string.share_nothing) } }
+                return@Thread
+            }
             val file = reserveShareFile(CacheCleaner.sharedFilesDir(this), name)
             try {
                 file.writeBytes(bytes)
