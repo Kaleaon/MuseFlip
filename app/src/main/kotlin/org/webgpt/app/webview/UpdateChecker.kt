@@ -6,6 +6,7 @@ import org.webgpt.app.decodedBodyStream
 import org.webgpt.app.declaresPartialBody
 import org.webgpt.app.isWholeBodyStatus
 import org.webgpt.app.openHttpFollowingRedirects
+import org.webgpt.app.retryWait
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -400,7 +401,7 @@ object UpdateChecker {
             // Whole-body statuses only: a 206 slice of the
             // release list, or a status body, is not the list.
             check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
-                "update check failed (HTTP ${conn.responseCode})"
+                httpFailureWording(conn, "update check failed")
             }
             // A declared size past the cap is refused before the
             // body is read; beside a content encoding the header
@@ -447,7 +448,7 @@ object UpdateChecker {
             // Whole-body statuses only: a 206 slice of the APK
             // is not the update, however well its length matches.
             check(isWholeBodyStatus(conn.responseCode) && !conn.declaresPartialBody()) {
-                "download failed (HTTP ${conn.responseCode})"
+                httpFailureWording(conn, "download failed")
             }
             // A declared size past the ceiling is refused before
             // the partial file is opened; beside a content
@@ -487,6 +488,22 @@ object UpdateChecker {
             }
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * A refused update fetch in words: the status, and — when
+     * the server named a wait (GitHub's rate limit answers 403
+     * or 429 with a reset time) — how long to wait before
+     * checking again, instead of a bare code that invites an
+     * immediate second press into the same limit.
+     */
+    private fun httpFailureWording(conn: HttpURLConnection, what: String): String {
+        val wait = conn.retryWait()
+        return if (wait != null) {
+            "$what (HTTP ${conn.responseCode}) — wait about ${wait.english} and try again"
+        } else {
+            "$what (HTTP ${conn.responseCode})"
         }
     }
 

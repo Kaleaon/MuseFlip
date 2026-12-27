@@ -4,7 +4,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 
 /**
@@ -164,6 +166,114 @@ internal fun HttpURLConnection.declaredBodyLength(): Long? {
         ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 }
 
+/**
+ * How long a refused fetch should wait before trying again, in
+ * the coarsest unit that does not understate it, or null when
+ * the server named no wait.
+ *
+ * A 429 or 503 that carries Retry-After is the server saying
+ * exactly when a retry stands a chance; reporting only the
+ * status code leaves the person pressing again at once, which
+ * earns the same refusal and can lengthen the limit. GitHub
+ * answers a spent rate limit with 403 or 429 and an
+ * X-RateLimit-Reset epoch instead, so that header is read for
+ * those two codes when Retry-After is absent. Any other code
+ * keeps the plain failure wording: a wait beside a 404 would
+ * promise a retry that cannot help.
+ */
+internal class RetryWait(val quantity: Int, val pluralsRes: Int, val english: String)
+
+internal fun HttpURLConnection.retryWait(nowMillis: Long = System.currentTimeMillis()): RetryWait? {
+    val code = responseCode
+    val seconds = when (code) {
+        429, 503 -> parseRetryAfterSeconds(getHeaderField("Retry-After"), nowMillis)
+            ?: if (code == 429) {
+                parseRateLimitResetSeconds(getHeaderField("X-RateLimit-Reset"), nowMillis)
+            } else {
+                null
+            }
+        403 -> parseRateLimitResetSeconds(getHeaderField("X-RateLimit-Reset"), nowMillis)
+        else -> null
+    } ?: return null
+    return retryWaitForSeconds(seconds)
+}
+
+/**
+ * Seconds named by a Retry-After header: a plain count, or an
+ * HTTP-date the wait runs until. Zero, a past date, and
+ * anything unparseable name no wait at all, so the caller
+ * keeps its plain wording instead of inventing one.
+ */
+internal fun parseRetryAfterSeconds(header: String?, nowMillis: Long): Long? {
+    val value = header?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    if (value.all { it.isDigit() }) {
+        // A count past nine digits is not a wait anyone can
+        // act on, and reading it risks overflow for nothing.
+        if (value.length > MAX_RETRY_DIGITS) return null
+        return value.toLongOrNull()?.takeIf { it > 0 }
+    }
+    for (pattern in HTTP_DATE_PATTERNS) {
+        val parsed = try {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("GMT")
+                isLenient = false
+            }.parse(value)
+        } catch (t: Throwable) {
+            null
+        } ?: continue
+        val waitMillis = parsed.time - nowMillis
+        if (waitMillis <= 0) return null
+        return (waitMillis + 999) / 1000
+    }
+    return null
+}
+
+/** Seconds until an X-RateLimit-Reset epoch, or null if none is ahead. */
+internal fun parseRateLimitResetSeconds(header: String?, nowMillis: Long): Long? {
+    val value = header?.trim().orEmpty()
+    // An epoch in seconds is ten digits for centuries yet;
+    // past that the header is not a reset time anyone sent.
+    if (value.isEmpty() || value.length > MAX_RESET_DIGITS ||
+        !value.all { it.isDigit() }
+    ) {
+        return null
+    }
+    val resetMillis = (value.toLongOrNull() ?: return null) * 1000
+    val waitMillis = resetMillis - nowMillis
+    if (waitMillis <= 0) return null
+    return (waitMillis + 999) / 1000
+}
+
+/** [seconds] rounded up to whole minutes, hours or days past a minute. */
+internal fun retryWaitForSeconds(seconds: Long): RetryWait = when {
+    seconds < 60 -> RetryWait(
+        seconds.toInt(), R.plurals.retry_wait_seconds,
+        if (seconds == 1L) "1 second" else "$seconds seconds",
+    )
+    seconds < 3600 -> {
+        val minutes = ((seconds + 59) / 60).toInt()
+        RetryWait(
+            minutes, R.plurals.retry_wait_minutes,
+            if (minutes == 1) "1 minute" else "$minutes minutes",
+        )
+    }
+    seconds < 86_400 -> {
+        val hours = ((seconds + 3599) / 3600).toInt()
+        RetryWait(
+            hours, R.plurals.retry_wait_hours,
+            if (hours == 1) "1 hour" else "$hours hours",
+        )
+    }
+    else -> {
+        val days = ((seconds + 86_399) / 86_400).toInt()
+        RetryWait(
+            days, R.plurals.retry_wait_days,
+            if (days == 1) "1 day" else "$days days",
+        )
+    }
+}
+
 /** Bare encoding tokens from the header, identity (no encoding) dropped. */
 private fun HttpURLConnection.contentEncodingTokens(): List<String> =
     getHeaderField("Content-Encoding")
@@ -173,6 +283,13 @@ private fun HttpURLConnection.contentEncodingTokens(): List<String> =
         .orEmpty()
 
 private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+private const val MAX_RETRY_DIGITS = 9
+private const val MAX_RESET_DIGITS = 10
+private val HTTP_DATE_PATTERNS = listOf(
+    "EEE, dd MMM yyyy HH:mm:ss zzz",
+    "EEEE, dd-MMM-yy HH:mm:ss zzz",
+    "EEE MMM d HH:mm:ss yyyy",
+)
 private const val MAX_ENCODING_LAYERS = 3
 private const val MAX_ENCODING_NAME_CHARS = 64
 private const val MAX_REDIRECTS = 5

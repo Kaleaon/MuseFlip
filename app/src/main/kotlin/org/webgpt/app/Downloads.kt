@@ -402,7 +402,21 @@ internal class Downloads(private val activity: MainActivity) {
             // bodies — none of them is the download. A declared
             // range beside a whole-body status is a piece too.
             if (!isWholeBodyStatus(code) || connection.declaresPartialBody()) {
-                toastRes(R.string.download_failed_http, code, long = true)
+                // A server that named a wait (429/503 with
+                // Retry-After, a spent rate limit) says how long
+                // in the failure itself, so the next press is
+                // not spent earning the same refusal at once.
+                val wait = connection.retryWait()
+                if (wait != null) {
+                    val waitWords = runCatching {
+                        activity.resources.getQuantityString(
+                            wait.pluralsRes, wait.quantity, wait.quantity
+                        )
+                    }.getOrNull() ?: wait.english
+                    toastRes(R.string.download_failed_retry, code, waitWords, long = true)
+                } else {
+                    toastRes(R.string.download_failed_http, code, long = true)
+                }
                 return
             }
 

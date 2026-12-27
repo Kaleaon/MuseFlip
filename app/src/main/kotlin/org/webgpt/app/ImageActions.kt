@@ -453,7 +453,21 @@ internal class ImageActions(private val activity: MainActivity) {
                 // image. A declared range beside a whole-body
                 // status is a piece too.
                 if (!isWholeBodyStatus(code) || connection.declaresPartialBody()) {
-                    toastRes(R.string.image_failed_http, code, long = true)
+                    // A server that named a wait (429/503 with
+                    // Retry-After, a spent rate limit) says how
+                    // long in the failure itself, as in
+                    // Downloads, instead of only the code.
+                    val wait = connection.retryWait()
+                    if (wait != null) {
+                        val waitWords = runCatching {
+                            activity.resources.getQuantityString(
+                                wait.pluralsRes, wait.quantity, wait.quantity
+                            )
+                        }.getOrNull() ?: wait.english
+                        toastRes(R.string.image_failed_retry, code, waitWords, long = true)
+                    } else {
+                        toastRes(R.string.image_failed_http, code, long = true)
+                    }
                     return@thread
                 }
                 // Bare type only: parameters or a malformed token
