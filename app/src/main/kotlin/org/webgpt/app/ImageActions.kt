@@ -247,8 +247,8 @@ internal class ImageActions(private val activity: MainActivity) {
         val worker = try {
             thread(name = "image-share-data") {
             try {
-                val mime = FileNames.mimeOfDataUrl(dataUrl).takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
-                val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
+                val declared = FileNames.mimeOfDataUrl(dataUrl)
+                    .takeIf { it.startsWith("image/") }
                 // Base64 or written-out text (an inline SVG): the
                 // header decides, and the decoder holds the size
                 // ceiling before and while it reads.
@@ -257,6 +257,19 @@ internal class ImageActions(private val activity: MainActivity) {
                     toastRes(R.string.image_empty, long = true)
                     return@thread
                 }
+                // The header's word is judged by the bytes, as
+                // in the network fetch: a JPEG inline under a
+                // .png name is shared as the JPEG it is, and
+                // bytes that are not the declared picture at
+                // all are refused instead of shared.
+                val mime = resolveImageMime(
+                    declared, bytes, minOf(bytes.size, 512),
+                )
+                if (mime == null) {
+                    toastRes(R.string.image_failed_not_image, long = true)
+                    return@thread
+                }
+                val extension = FileNames.extensionForMime(mime) ?: DEFAULT_EXTENSION
                 val file = File(activity.cacheDir, "shared_image_${System.currentTimeMillis()}.$extension")
                 try {
                     FileOutputStream(file).use { it.write(bytes) }
@@ -519,7 +532,6 @@ internal class ImageActions(private val activity: MainActivity) {
                     toastRes(R.string.image_too_large, long = true)
                     return@thread
                 }
-                val mime = declared?.takeIf { it.startsWith("image/") } ?: DEFAULT_MIME
                 // Generic binary types pass the checks above, as
                 // real images are served under them; the bytes
                 // decide. A sign-in page under such a type, no
@@ -536,6 +548,21 @@ internal class ImageActions(private val activity: MainActivity) {
                     Log.e(TAG, "Image request got a web page under a generic type: $url")
                     runCatching { body.stream.close() }
                     toastRes(R.string.image_failed_webpage, long = true)
+                    return@thread
+                }
+                // The declared type is the server's word: a JPEG
+                // under the generic binary type was shared and
+                // saved as a .png, and a JSON error dressed as
+                // image/png was saved under a picture name. The
+                // first bytes name the kind instead — a known
+                // signature wins over the label, and a body that
+                // is not the declared kind at all is refused
+                // before any file opens.
+                val mime = resolveImageMime(declared, body.prefix, body.prefixLength)
+                if (mime == null) {
+                    Log.e(TAG, "Image request got $declared bytes that are not that image: $url")
+                    runCatching { body.stream.close() }
+                    toastRes(R.string.image_failed_not_image, long = true)
                     return@thread
                 }
                 onImage(connection, mime, body.stream)

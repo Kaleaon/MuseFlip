@@ -284,6 +284,176 @@ private fun matchesTag(prefix: ByteArray, at: Int, length: Int, tag: String): Bo
         byte == '/'.code.toByte()
 }
 
+/**
+ * The image kind the first bytes actually are, or null when they
+ * name none this app knows. Only a format's own opening counts —
+ * the PNG, JPEG, GIF, WebP, BMP, TIFF, icon, AVIF/HEIF, JPEG XL
+ * and JPEG 2000 signatures, and an SVG's own opening tag — so an
+ * error body that merely mentions a format further in is not
+ * mistaken for one.
+ */
+internal fun sniffImageMime(prefix: ByteArray, length: Int): String? {
+    for ((mime, signatures) in IMAGE_SIGNATURES) {
+        if (signatures.any { signatureMatches(prefix, length, it) }) return mime
+    }
+    if (looksLikeSvg(prefix, length)) return "image/svg+xml"
+    return null
+}
+
+/**
+ * The image type to share or save [declaredMime]'s body under,
+ * judged by its first bytes, or null when the bytes refuse the
+ * name they were given.
+ *
+ * The declared type is the server's word, and it can be wrong
+ * both ways: a JPEG served under the generic binary type was
+ * saved and shared as a .png, which some receiving apps refuse
+ * to open, and a JSON error dressed as image/png passed every
+ * declared-type check and was saved under a picture name. So
+ * bytes that name a known image kind win over the label, and a
+ * body declared as a kind whose signature this app knows, but
+ * whose opening is not that signature (nor the start of one,
+ * for a body too short to hold it whole), is refused instead
+ * of relabelled. A declared kind with no signature here — an
+ * SVG's text, a newer format — is taken at its word, as is a
+ * generic body whose bytes name nothing known: those still
+ * land under the plain .png name they always did.
+ */
+internal fun resolveImageMime(
+    declaredMime: String?,
+    prefix: ByteArray,
+    length: Int,
+): String? {
+    sniffImageMime(prefix, length)?.let { return it }
+    val declared = declaredMime?.let { IMAGE_MIME_ALIASES[it] ?: it }
+    if (declared != null && declared in IMAGE_SIGNATURES) {
+        val couldBeStart = IMAGE_SIGNATURES.getValue(declared).any { signature ->
+            length < signature.size &&
+                signatureStartMatches(prefix, length, signature)
+        }
+        return if (couldBeStart) declared else null
+    }
+    if (declared != null && declared.startsWith("image/")) return declared
+    return "image/png"
+}
+
+/**
+ * The whole [signature] at the start of [prefix], naming the
+ * kind; -1 in it matches any byte. A body too short to hold
+ * the signature whole names nothing here.
+ */
+private fun signatureMatches(
+    prefix: ByteArray,
+    length: Int,
+    signature: List<Int>,
+): Boolean =
+    length >= signature.size &&
+        signatureStartMatches(prefix, signature.size, signature)
+
+/** The first [length] bytes of [signature], for a short body. */
+private fun signatureStartMatches(
+    prefix: ByteArray,
+    length: Int,
+    signature: List<Int>,
+): Boolean {
+    for (i in 0 until length) {
+        val expected = signature[i]
+        if (expected >= 0 && (prefix[i].toInt() and 0xFF) != expected) {
+            return false
+        }
+    }
+    return true
+}
+
+private fun asciiSignature(text: String): List<Int> =
+    text.map { it.code }
+
+/** An ftyp box naming [brand]: four size bytes, then the brand. */
+private fun ftypSignature(brand: String): List<Int> =
+    listOf(-1, -1, -1, -1) + asciiSignature("ftyp") + asciiSignature(brand)
+
+private val IMAGE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
+    "image/png" to listOf(
+        listOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
+    ),
+    "image/jpeg" to listOf(listOf(0xFF, 0xD8, 0xFF)),
+    "image/gif" to listOf(
+        asciiSignature("GIF87a"),
+        asciiSignature("GIF89a"),
+    ),
+    "image/webp" to listOf(
+        asciiSignature("RIFF") + listOf(-1, -1, -1, -1) +
+            asciiSignature("WEBP"),
+    ),
+    "image/bmp" to listOf(asciiSignature("BM")),
+    "image/tiff" to listOf(
+        listOf(0x49, 0x49, 0x2A, 0x00),
+        listOf(0x4D, 0x4D, 0x00, 0x2A),
+        listOf(0x49, 0x49, 0x2B, 0x00),
+        listOf(0x4D, 0x4D, 0x00, 0x2B),
+    ),
+    "image/x-icon" to listOf(listOf(0x00, 0x00, 0x01, 0x00)),
+    "image/avif" to listOf(ftypSignature("avif"), ftypSignature("avis")),
+    "image/heic" to listOf(
+        ftypSignature("heic"),
+        ftypSignature("heix"),
+        ftypSignature("hevc"),
+        ftypSignature("hevx"),
+    ),
+    "image/heif" to listOf(
+        ftypSignature("mif1"),
+        ftypSignature("mif2"),
+        ftypSignature("msf1"),
+        ftypSignature("heim"),
+        ftypSignature("heis"),
+    ),
+    "image/jxl" to listOf(listOf(0xFF, 0x0A), ftypSignature("jxl ")),
+    "image/jp2" to listOf(
+        listOf(
+            0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20,
+            0x0D, 0x0A, 0x87, 0x0A,
+        ),
+        ftypSignature("jp2 "),
+    ),
+)
+
+/** Declared spellings of a kind whose signature is known above. */
+private val IMAGE_MIME_ALIASES = mapOf(
+    "image/jpg" to "image/jpeg",
+    "image/pjpeg" to "image/jpeg",
+    "image/x-png" to "image/png",
+    "image/x-ms-bmp" to "image/bmp",
+    "image/vnd.microsoft.icon" to "image/x-icon",
+)
+
+/**
+ * Whether the first bytes open as an SVG picture: its own tag
+ * at the start, past a byte-order mark and blank space, or
+ * after an XML declaration, a comment or an SVG doctype. A web
+ * page carrying an inline SVG opens as a page, not a picture,
+ * and is not claimed here.
+ */
+private fun looksLikeSvg(prefix: ByteArray, length: Int): Boolean {
+    var start = 0
+    if (length >= 3 &&
+        prefix[0] == 0xEF.toByte() && prefix[1] == 0xBB.toByte() &&
+        prefix[2] == 0xBF.toByte()
+    ) {
+        start = 3
+    }
+    while (start < length && prefix[start].isPageBlank()) start++
+    if (matchesTag(prefix, start, length, "<svg")) return true
+    if (matchesAscii(prefix, start, length, "<?xml") ||
+        matchesAscii(prefix, start, length, "<!--") ||
+        matchesTag(prefix, start, length, "<!doctype svg")
+    ) {
+        return (start until length).any {
+            matchesTag(prefix, it, length, "<svg")
+        }
+    }
+    return false
+}
+
 private const val BODY_PREFIX_BYTES = 512
 
 /**
