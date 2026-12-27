@@ -204,6 +204,18 @@ class SettingsActivity : Activity() {
             }
             return true
         }
+        // Left softkey and a keyboard Menu key open the menu on
+        // the chat screen; here there is no menu to open, so
+        // answer with where it lives instead of leaving the key
+        // the rest of the app teaches as Menu dead on this screen.
+        if (event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT ||
+            event.keyCode == KeyEvent.KEYCODE_MENU
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                longToast(R.string.settings_menu_on_chat)
+            }
+            return true
+        }
         // Call is the voice toggle on the chat screen; here there is
         // no voice to toggle, so answer with where voice lives
         // instead of letting the press fall through unhandled.

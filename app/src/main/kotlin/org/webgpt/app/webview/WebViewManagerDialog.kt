@@ -15,6 +15,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.webgpt.app.R
 import org.webgpt.app.buttonsByNumber
+import org.webgpt.app.chatKeysBehindDialog
 import org.webgpt.app.openInBrowser
 import org.webgpt.app.scrollableDialogMessage
 import org.webgpt.app.volumeFocusStep
@@ -161,6 +162,11 @@ class WebViewManagerDialog @JvmOverloads constructor(
         // nothing, Center still does that.
         dialog.setOnKeyListener { _, keyCode, event ->
             if (runCatching {
+                    chatKeysBehindDialog(activity, keyCode, event)
+                }.getOrDefault(false)
+            ) {
+                true
+            } else if (runCatching {
                     volumeFocusStep(
                         dialog.currentFocus,
                         dialogView.findViewById(R.id.btn_installed),

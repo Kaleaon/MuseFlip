@@ -198,6 +198,45 @@ private fun AlertDialog.buttonEndsStep(
 }
 
 /**
+ * LEFT softkey (and a keyboard Menu key) opens the menu and
+ * the Call key toggles voice, but only on the chat screen: a
+ * dialog is a separate window the page layer never sees, so
+ * in help, a question, a text box, a menu list, the image
+ * dialog or the WebView picker those keys did nothing at
+ * all, one screen after the habit was taught — and opening
+ * the menu or starting voice behind a modal dialog would be
+ * worse than nothing. Answer with where they live instead,
+ * the way Settings answers the Call key, and consume the
+ * whole press so no half of it leaks to the chat behind.
+ * A headset hook is the Call key by another name on the
+ * page, so it gets the same answer here. Plain keys only:
+ * a modified Menu or Call key belongs to a keyboard macro,
+ * handed back untouched. Returns true when consumed.
+ */
+internal fun chatKeysBehindDialog(
+    context: Context,
+    keyCode: Int,
+    event: KeyEvent,
+): Boolean {
+    if (keyCode != KeyEvent.KEYCODE_SOFT_LEFT &&
+        keyCode != KeyEvent.KEYCODE_MENU &&
+        keyCode != KeyEvent.KEYCODE_CALL &&
+        keyCode != KeyEvent.KEYCODE_HEADSETHOOK
+    ) {
+        return false
+    }
+    if (event.isCtrlPressed || event.isAltPressed ||
+        event.isMetaPressed || event.isShiftPressed
+    ) {
+        return false
+    }
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        context.longToast(R.string.dialog_chat_keys_behind)
+    }
+    return true
+}
+
+/**
  * RIGHT softkey is Back on this phone, but a dialog window only
  * answers the hardware Back key by itself: pressing the right
  * softkey on the menu lists cancelled them (pickListRowByKey),
@@ -223,10 +262,14 @@ private fun AlertDialog.buttonEndsStep(
  */
 internal fun AlertDialog.cancelOnRightSoftkey(): AlertDialog {
     setOnKeyListener { dialog, keyCode, event ->
-        // Volume keys walk the controls like D-pad Up/Down (a long
-        // message body keeps its own reading step while it holds
-        // focus; this covers the buttons and fields around it).
-        if (volumeFocusStep(
+        // Left softkey/Menu and Call say where the menu and
+        // voice live (chatKeysBehindDialog); volume keys walk
+        // the controls like D-pad Up/Down (a long message body
+        // keeps its own reading step while it holds focus;
+        // this covers the buttons and fields around it).
+        if (chatKeysBehindDialog(context, keyCode, event)) {
+            true
+        } else if (volumeFocusStep(
                 (dialog as AlertDialog).currentFocus,
                 getButton(DialogInterface.BUTTON_POSITIVE),
                 keyCode, event,
@@ -293,6 +336,10 @@ internal fun AlertDialog.buttonsByNumber(
     setOnKeyListener { dialog, keyCode, event ->
         val index = numberKeyIndex(keyCode) ?: -1
         when {
+            // Left softkey/Menu and Call say where the menu and
+            // voice live, before the one-press guard below so
+            // the whole press is consumed.
+            chatKeysBehindDialog(context, keyCode, event) -> true
             // Volume keys walk the buttons like D-pad Up/Down,
             // repeats counting, before the one-press guard below.
             volumeFocusStep(
@@ -681,6 +728,10 @@ internal fun AlertDialog.pickListRowByKey(count: Int, pick: (Int) -> Unit) {
     setOnKeyListener { _, keyCode, event ->
         val index = listShortcutIndex(keyCode)
         when {
+            // Left softkey/Menu and Call say where the menu and
+            // voice live; this list is already the menu, or a
+            // list over it, so neither opens anything behind it.
+            chatKeysBehindDialog(context, keyCode, event) -> true
             event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
                 (keyCode == KeyEvent.KEYCODE_SOFT_RIGHT ||
