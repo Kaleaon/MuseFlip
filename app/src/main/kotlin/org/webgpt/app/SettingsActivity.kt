@@ -140,7 +140,9 @@ class SettingsActivity : Activity() {
         // on Apply & restart by accident must not restart anything,
         // Center is still the press that works the control. Dialogs
         // opened from here have their own window and never see this.
-        if (event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_5) {
+        // Number-pad 1-5 jump the same way (see numberKeyIndex).
+        val numberIndex = numberKeyIndex(event.keyCode)
+        if (numberIndex != null && numberIndex < 5) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 val ids = intArrayOf(
                     R.id.webview_manager_button,
@@ -153,7 +155,7 @@ class SettingsActivity : Activity() {
                 // included while a check/download runs (updateBusy
                 // guards the press, not the focus), so a number
                 // always lands where it says.
-                findViewById<View>(ids[event.keyCode - KeyEvent.KEYCODE_1])
+                findViewById<View>(ids[numberIndex])
                     ?.requestFocus()
             }
             return true

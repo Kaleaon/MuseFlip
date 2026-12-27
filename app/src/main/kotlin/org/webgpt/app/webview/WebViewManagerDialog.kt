@@ -173,11 +173,12 @@ class WebViewManagerDialog @JvmOverloads constructor(
                     } else {
                         false
                     }
-                KeyEvent.KEYCODE_1 -> {
+                // Number-pad 1 and 2 switch tabs the same way.
+                KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
                     selectTab(R.id.btn_installed)
                     true
                 }
-                KeyEvent.KEYCODE_2 -> {
+                KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
                     selectTab(R.id.btn_downloader)
                     true
                 }

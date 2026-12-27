@@ -131,8 +131,9 @@ internal class ImageActions(private val activity: MainActivity) {
             } else if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
                 false
             } else when (keyCode) {
-                KeyEvent.KEYCODE_1 -> { share(); true }
-                KeyEvent.KEYCODE_2 -> { download(); true }
+                // Number-pad 1 and 2 answer the same printed rows.
+                KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> { share(); true }
+                KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> { download(); true }
                 KeyEvent.KEYCODE_SOFT_RIGHT,
                 KeyEvent.KEYCODE_ESCAPE -> { runCatching { dialog.cancel() }; true }
                 else -> false

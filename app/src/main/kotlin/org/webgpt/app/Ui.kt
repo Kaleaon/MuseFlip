@@ -229,7 +229,7 @@ internal fun AlertDialog.buttonsByNumber(
     rightSoftkeyCancels: Boolean = true,
 ): AlertDialog {
     setOnKeyListener { dialog, keyCode, event ->
-        val index = keyCode - KeyEvent.KEYCODE_1
+        val index = numberKeyIndex(keyCode) ?: -1
         when {
             // Volume keys walk the buttons like D-pad Up/Down,
             // repeats counting, before the one-press guard below.
@@ -471,14 +471,35 @@ internal fun listShortcutLabel(index: Int): String? = when (index) {
     else -> null
 }
 
-/** Row a keypad shortcut key picks, or null for any other key. */
-internal fun listShortcutIndex(keyCode: Int): Int? = when (keyCode) {
+/**
+ * Zero-based index a number key names (1 is 0, 9 is 8), or null for
+ * any other key. The main number row and a Bluetooth keyboard number
+ * pad name the same numbers, so every numbered surface — dialog
+ * buttons, list rows, Settings controls, the image dialog, the
+ * WebView manager tabs — answers both; a number pad whose digits did
+ * nothing while the printed numbers worked would read as a dead
+ * keyboard. Zero is not here: where 0 means anything (the tenth list
+ * row) the caller says so itself.
+ */
+internal fun numberKeyIndex(keyCode: Int): Int? = when (keyCode) {
     in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_1
-    KeyEvent.KEYCODE_0 -> 9
-    KeyEvent.KEYCODE_STAR -> 10
-    KeyEvent.KEYCODE_POUND -> 11
+    in KeyEvent.KEYCODE_NUMPAD_1..KeyEvent.KEYCODE_NUMPAD_9 ->
+        keyCode - KeyEvent.KEYCODE_NUMPAD_1
     else -> null
 }
+
+/** Row a keypad shortcut key picks, or null for any other key. */
+internal fun listShortcutIndex(keyCode: Int): Int? =
+    numberKeyIndex(keyCode) ?: when (keyCode) {
+        // The bottom keypad row, and its number-pad twins where they
+        // exist: number-pad 0 is the tenth row and number-pad * the
+        // eleventh; # has no number-pad twin, so the twelfth row
+        // stays a main-keyboard and phone-keypad pick.
+        KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> 9
+        KeyEvent.KEYCODE_STAR, KeyEvent.KEYCODE_NUMPAD_MULTIPLY -> 10
+        KeyEvent.KEYCODE_POUND -> 11
+        else -> null
+    }
 
 /** List labels with their shortcut key in front, where a row has one. */
 internal fun numberedListItems(labels: List<String>): Array<String> =
