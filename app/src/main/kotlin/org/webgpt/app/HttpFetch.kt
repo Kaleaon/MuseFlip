@@ -373,7 +373,8 @@ internal sealed interface FileBytesVerdict {
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
  * file, a calendar or contact file, a subtitle or playlist
- * file, a font, a sound or a video —
+ * file, a tracker or chiptune file, a font, a sound or a
+ * video —
  * is judged the same way: bytes naming
  * a different known kind take that kind instead, and bytes
  * naming nothing known (an error answer dressed as the
@@ -481,6 +482,10 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     if (looksLikeWebVtt(prefix, length)) return "text/vtt"
     if (looksLikeAss(prefix, length)) return "text/x-ssa"
     if (looksLikeM3u(prefix, length)) return "audio/x-mpegurl"
+    // A tracker module of the Scream Tracker kind before the
+    // PDF header likewise: its name sits past its own title,
+    // and that title can carry the header inside the prefix.
+    if (looksLikeS3m(prefix, length)) return "audio/x-s3m"
     // The PDF header last: it is the one opening allowed to
     // sit past leading junk, so a zip holding a stored PDF
     // near its start must be claimed by its own signature
@@ -580,6 +585,16 @@ private fun couldBeFileKindStart(
     }
     if (kind == "audio/x-mpegurl") {
         return couldBeTextKindStart(prefix, length, "#extm3u")
+    }
+    // A Scream Tracker module names itself forty-four bytes
+    // in, past its title, so a body cut off inside that name
+    // is the only short start that can be told from anything
+    // else; a shorter body is a title fragment, not a module.
+    if (kind == "audio/x-s3m") {
+        return length in 45..47 && matchesAscii(
+            prefix, 44, length,
+            "scrm".substring(0, length - 44),
+        )
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -749,6 +764,14 @@ private fun niftiHeaderSizeMatches(prefix: ByteArray, length: Int): Boolean {
     return signatureStartMatches(prefix, 4, size) ||
         signatureStartMatches(prefix, 4, size.reversed())
 }
+
+/**
+ * A Scream Tracker module opening: the song's own title
+ * first, then the format's name forty-four bytes in, so
+ * there is no signature at the very start to match.
+ */
+private fun looksLikeS3m(prefix: ByteArray, length: Int): Boolean =
+    matchesAscii(prefix, 44, length, "scrm")
 
 /**
  * A calendar opening: its first line names the kind, in
@@ -1160,6 +1183,26 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("#VRML Draft #2 V2.0 utf8"),
     ),
     "application/step" to listOf(asciiSignature("ISO-10303-21;")),
+    // Tracker and chiptune music files name themselves too,
+    // and a claimed one whose bytes name none of these is an
+    // error answer, not a song to hand a player that would
+    // fail on it far from the download. The FastTracker and
+    // Impulse Tracker modules and the console sound files
+    // open with their own names; a Scream Tracker module is
+    // judged by the name past its title above. The oldest
+    // tracker kind names itself over a kilobyte in, past
+    // what is read here, so it stays unjudged under its own
+    // type rather than guessed at.
+    "audio/x-xm" to listOf(asciiSignature("Extended Module: ")),
+    "audio/x-it" to listOf(asciiSignature("IMPM")),
+    "audio/x-nsf" to listOf(asciiSignature("NESM") + listOf(0x1A)),
+    "audio/x-spc" to
+        listOf(asciiSignature("SNES-SPC700 Sound File Data")),
+    "audio/x-vgm" to listOf(asciiSignature("Vgm ")),
+    "audio/prs.sid" to listOf(
+        asciiSignature("PSID"),
+        asciiSignature("RSID"),
+    ),
 )
 
 /**
@@ -1453,6 +1496,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "audio/mpegurl" to "audio/x-mpegurl",
     "application/x-mpegurl" to "audio/x-mpegurl",
     "application/vnd.apple.mpegurl" to "audio/x-mpegurl",
+    // The spellings a tracker or chiptune file arrives under
+    // share the one opening, so the declared name is kept; a
+    // compressed chiptune log is a gzip file inside, so it
+    // shares that opening and keeps its declared name instead
+    // of being renamed a plain archive.
+    "audio/x-xm" to "audio/x-xm",
+    "audio/x-it" to "audio/x-it",
+    "audio/x-s3m" to "audio/x-s3m",
+    "audio/x-nsf" to "audio/x-nsf",
+    "audio/x-spc" to "audio/x-spc",
+    "audio/x-vgm" to "audio/x-vgm",
+    "audio/x-vgz" to "application/gzip",
+    "audio/prs.sid" to "audio/prs.sid",
+    "audio/x-sid" to "audio/prs.sid",
 )
 
 /**

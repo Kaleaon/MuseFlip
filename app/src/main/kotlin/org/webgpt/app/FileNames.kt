@@ -92,7 +92,8 @@ object FileNames {
         "djvu", "djv", "lit", "cbz", "cbr", "dcm", "fits", "fit",
         "fts", "nc", "pcap", "pcapng", "cap", "nii", "fbx",
         "usd", "usda", "usdc", "usdz", "wrl", "step", "3mf",
-        "vtt", "ass", "ssa", "srt", "m3u", "m3u8",
+        "vtt", "ass", "ssa", "srt", "m3u", "m3u8", "xm", "it",
+        "s3m", "mod", "nsf", "spc", "vgm", "vgz", "sid",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -243,6 +244,16 @@ object FileNames {
         "audio/mpegurl" to "m3u",
         "application/x-mpegurl" to "m3u",
         "application/vnd.apple.mpegurl" to "m3u8",
+        "audio/x-xm" to "xm",
+        "audio/x-it" to "it",
+        "audio/x-s3m" to "s3m",
+        "audio/x-mod" to "mod",
+        "audio/x-nsf" to "nsf",
+        "audio/x-spc" to "spc",
+        "audio/x-vgm" to "vgm",
+        "audio/x-vgz" to "vgz",
+        "audio/prs.sid" to "sid",
+        "audio/x-sid" to "sid",
     )
 
     /**
