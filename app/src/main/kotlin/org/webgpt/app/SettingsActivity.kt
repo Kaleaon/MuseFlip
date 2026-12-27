@@ -160,6 +160,35 @@ class SettingsActivity : Activity() {
             }
             return true
         }
+        // Home and End jump to the ends of a list on a keyboard, and
+        // Page Up / Page Down page through it; this screen is five
+        // controls, so both pairs land on the first or last control
+        // instead of scrolling the page under a focus that stays
+        // behind (the root ScrollView would happily scroll the
+        // focused control off screen and leave Center working a
+        // control the user cannot see). Plain keys only: a modified
+        // Home or Page key belongs to the system or a keyboard
+        // macro, handed back untouched. Landing on Apply still
+        // does not press it — Center remains the working press.
+        if ((event.keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+                event.keyCode == KeyEvent.KEYCODE_MOVE_END ||
+                event.keyCode == KeyEvent.KEYCODE_PAGE_UP ||
+                event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN) &&
+            !event.isCtrlPressed && !event.isAltPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val target = if (event.keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+                    event.keyCode == KeyEvent.KEYCODE_PAGE_UP
+                ) {
+                    R.id.webview_manager_button
+                } else {
+                    R.id.apply_button
+                }
+                findViewById<View>(target)?.requestFocus()
+            }
+            return true
+        }
         // A focused switch answers Left/Right directionally — Left
         // off, Right on — the way the page highlight steps, instead
         // of leaving the direction to whatever the widget does with
