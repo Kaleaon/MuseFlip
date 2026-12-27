@@ -328,7 +328,8 @@ internal class KeypadLayer(
             // opens Go to address like Ctrl+L (Ctrl+F4 closes the
             // popup on screen, the browser close-tab chord, exactly
             // like Ctrl+W), F5 reloads the visible page like
-            // Ctrl+R, and F6 jumps to the message box — the one
+            // Ctrl+R (Ctrl+F5 / Shift+F5 hard-reload, clearing the
+            // cache first), and F6 jumps to the message box — the one
             // pane that matters here, where a browser would cycle
             // its panes. F7 is caret browsing in a browser, so here
             // it selects all the text in the box being typed in or
@@ -359,7 +360,13 @@ internal class KeypadLayer(
                 }
             }
             KeyEvent.KEYCODE_F5 -> {
-                if (event.repeatCount == 0) activeView()?.reload()
+                if (event.repeatCount == 0) {
+                    // Ctrl+F5 and Shift+F5 are the browser hard-reload
+                    // chords: clear the cache first so a page stuck on
+                    // an old version actually refetches its files.
+                    if (event.isCtrlPressed || event.isShiftPressed) hardReload()
+                    else activeView()?.reload()
+                }
             }
             KeyEvent.KEYCODE_F6 -> {
                 if (event.repeatCount == 0) focusComposer()
@@ -398,7 +405,11 @@ internal class KeypadLayer(
                 if (event.repeatCount == 0) goToAddress()
             }
             KeyEvent.KEYCODE_R -> {
-                if (event.repeatCount == 0) activeView()?.reload()
+                if (event.repeatCount == 0) {
+                    // Ctrl+Shift+R is the other hard-reload chord.
+                    if (event.isShiftPressed) hardReload()
+                    else activeView()?.reload()
+                }
             }
             KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_N -> {
                 if (event.repeatCount == 0) newChat()
@@ -1935,6 +1946,29 @@ internal class KeypadLayer(
                 else R.string.keypad_images_off
             )
         )
+    }
+
+    /**
+     * Hard reload (Ctrl+Shift+R, Ctrl+F5, Shift+F5): clear the
+     * per-app page cache, then reload the page on screen, so a page
+     * stuck on an old version refetches its files instead of serving
+     * the saved copies again — the one-press form of Clear page
+     * cache followed by Reload, for a keyboard user who already
+     * knows the page is stale. Cookies and site data stay, so the
+     * sign-in survives; find highlights die with the old page, so
+     * they clear first. No page yet says so instead of clearing the
+     * cache for nothing.
+     */
+    private fun hardReload() {
+        val webView = activeView()
+        if (webView == null) {
+            toast(activity.getString(R.string.keypad_cache_unavailable))
+            return
+        }
+        if (findView === webView) clearFind()
+        webView.clearCache(true)
+        webView.reload()
+        toast(activity.getString(R.string.keypad_hard_reload))
     }
 
     /**
