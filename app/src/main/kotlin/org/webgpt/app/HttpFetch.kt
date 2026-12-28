@@ -1359,16 +1359,18 @@ private fun couldBeTextKindStart(
 
 
 /**
- * The XML map, route, feed, 3D scene, streaming and score
- * kinds, by the root elements that name each: a claimed
- * one whose root is another element is an error answer
- * or another document, not a map, feed, scene, manifest
- * or score to hand a reader that would fail on it far
- * from the download. A feed in the older RDF spelling
- * names itself by that root instead, and shares the feed
- * family below so a claimed feed wearing it keeps its
- * declared name; a score names itself by either of its
- * two roots, partwise or timewise, under the one kind.
+ * The XML map, route, feed, 3D scene, streaming, score
+ * and document kinds, by the root elements that name
+ * each: a claimed one whose root is another element is
+ * an error answer or another document, not a map, feed,
+ * scene, manifest, score or document to hand a reader
+ * that would fail on it far from the download. A feed
+ * in the older RDF spelling names itself by that root
+ * instead, and shares the feed family below so a claimed
+ * feed wearing it keeps its declared name; a score names
+ * itself by either of its two roots, partwise or
+ * timewise, and a text edition by either of its two, a
+ * single text or a corpus, under the one kind each.
  * The RDF entry sits before the feed one so a generic
  * body wearing that root still takes its own name.
  */
@@ -1389,9 +1391,12 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/smil+xml" to listOf("smil"),
     "application/vnd.recordare.musicxml+xml" to
         listOf("score-partwise", "score-timewise"),
+    "application/mathml+xml" to listOf("math"),
+    "application/tei+xml" to listOf("tei", "teicorpus"),
+    "application/xbrl+xml" to listOf("xbrl"),
 )
 
-/** The map, route, feed, scene, streaming or score kind named, or null. */
+/** The map, route, feed, scene, streaming, score or document kind named, or null. */
 private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
     val root = xmlRootName(prefix, length)
     if (root != null) {
@@ -3116,6 +3121,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-musicxml+xml" to
         "application/vnd.recordare.musicxml+xml",
     "application/vnd.recordare.musicxml" to "application/zip",
+    // The spellings a maths, text-edition or accounts
+    // document arrives under share the one root element,
+    // judged above, so the declared name is kept. A text
+    // edition names itself by either of its two roots, a
+    // single text or a corpus of them, under the one kind.
+    "application/mathml+xml" to "application/mathml+xml",
+    "application/mathml-content+xml" to
+        "application/mathml+xml",
+    "application/mathml-presentation+xml" to
+        "application/mathml+xml",
+    "application/tei+xml" to "application/tei+xml",
+    "application/x-tei+xml" to "application/tei+xml",
+    "application/xbrl+xml" to "application/xbrl+xml",
+    "application/x-xbrl+xml" to "application/xbrl+xml",
 )
 
 /**
