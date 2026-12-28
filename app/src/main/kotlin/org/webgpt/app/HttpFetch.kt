@@ -1435,6 +1435,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("dialog-info"),
     "application/reginfo+xml" to listOf("reginfo"),
     "application/xcap-diff+xml" to listOf("xcap-diff"),
+    // A speech document names itself by its speak root, a
+    // speech grammar by its grammar root, a pronunciation
+    // lexicon by its lexicon root, and a voice dialog by
+    // its vxml root.
+    "application/ssml+xml" to listOf("speak"),
+    "application/srgs+xml" to listOf("grammar"),
+    "application/pls+xml" to listOf("lexicon"),
+    "application/voicexml+xml" to listOf("vxml"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3249,6 +3257,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/xcap-diff+xml",
     "application/x-xcap-diff+xml" to
         "application/xcap-diff+xml",
+    // The spellings a speech document, speech grammar,
+    // pronunciation lexicon or voice dialog arrives under
+    // share the one root element, judged above, so the
+    // declared name is kept.
+    "application/ssml+xml" to "application/ssml+xml",
+    "application/x-ssml+xml" to "application/ssml+xml",
+    "application/srgs+xml" to "application/srgs+xml",
+    "application/x-srgs+xml" to "application/srgs+xml",
+    "application/pls+xml" to "application/pls+xml",
+    "application/x-pls+xml" to "application/pls+xml",
+    "application/voicexml+xml" to
+        "application/voicexml+xml",
+    "application/x-voicexml+xml" to
+        "application/voicexml+xml",
 )
 
 /**
