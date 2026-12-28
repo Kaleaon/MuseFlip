@@ -1839,6 +1839,16 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("ttcf"),
     ),
     "font/otf" to listOf(asciiSignature("OTTO")),
+    // The generic font kind is either of the two above
+    // under one name, so it carries both openings; the
+    // specific kinds come first in this table, so a
+    // generic body still takes its specific name.
+    "font/sfnt" to listOf(
+        listOf(0x00, 0x01, 0x00, 0x00),
+        asciiSignature("true"),
+        asciiSignature("ttcf"),
+        asciiSignature("OTTO"),
+    ),
     // A rich-text document and a PostScript one: words, but
     // words with an opening no error answer wears by chance.
     "application/rtf" to listOf(asciiSignature("{\\rtf")),
@@ -2324,8 +2334,22 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-font-woff2" to "font/woff2",
     "font/ttf" to "font/ttf",
     "application/x-font-ttf" to "font/ttf",
+    "application/x-font-truetype" to "font/ttf",
+    // A collection of fonts shares the TrueType opening
+    // above, so it keeps its declared name instead of
+    // being renamed a single font.
+    "font/collection" to "font/ttf",
+    "application/x-font-ttc" to "font/ttf",
     "font/otf" to "font/otf",
     "application/x-font-otf" to "font/otf",
+    "application/x-font-opentype" to "font/otf",
+    // The generic font spellings name either kind, so
+    // they are judged against both openings above; bytes
+    // naming one kind take that kind, and an error body
+    // dressed as a font is refused.
+    "font/sfnt" to "font/sfnt",
+    "application/font-sfnt" to "font/sfnt",
+    "application/x-font-sfnt" to "font/sfnt",
     "application/rtf" to "application/rtf",
     "text/rtf" to "application/rtf",
     "application/x-rtf" to "application/rtf",
