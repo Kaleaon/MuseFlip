@@ -1677,6 +1677,19 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/resource-lists-diff+xml" to
         listOf("resource-lists-diff"),
     "application/yang-patch+xml" to listOf("yang-patch"),
+    // An installer script names itself by its
+    // installer-gui-script root (or the older
+    // installer-script spelling), a streaming manifest
+    // by its SmoothStreamingMedia root, and a mobile
+    // download descriptor by its media root. (A
+    // device-management document shares the SyncML
+    // root judged above, so it needs no entry of its
+    // own here.)
+    "application/vnd.apple.installer+xml" to
+        listOf("installer-gui-script", "installer-script"),
+    "application/vnd.ms-sstr+xml" to
+        listOf("smoothstreamingmedia"),
+    "application/vnd.oma.dd+xml" to listOf("media"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3871,6 +3884,29 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/yang-patch+xml",
     "application/x-yang-patch+xml" to
         "application/yang-patch+xml",
+    // The spellings an installer script, streaming
+    // manifest, download descriptor or
+    // device-management document arrives under share
+    // the one root element, judged above, so the
+    // declared name is kept. The device-management
+    // document shares the SyncML root with the sync
+    // document, so it joins that family.
+    "application/vnd.apple.installer+xml" to
+        "application/vnd.apple.installer+xml",
+    "application/installer+xml" to
+        "application/vnd.apple.installer+xml",
+    "application/vnd.ms-sstr+xml" to
+        "application/vnd.ms-sstr+xml",
+    "application/sstr+xml" to
+        "application/vnd.ms-sstr+xml",
+    "application/vnd.oma.dd+xml" to
+        "application/vnd.oma.dd+xml",
+    "application/dd+xml" to
+        "application/vnd.oma.dd+xml",
+    "application/vnd.syncml.dm+xml" to
+        "application/vnd.syncml+xml",
+    "application/dm+xml" to
+        "application/vnd.syncml+xml",
 )
 
 /**
