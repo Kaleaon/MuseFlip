@@ -1711,10 +1711,25 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/x-kdenlive" to listOf("mlt"),
     "application/vnd.ogc.citygml+xml" to
         listOf("citymodel"),
+    // A music project names itself by its lmms-project
+    // root (or the older multimediaproject spelling), a
+    // circuit design by its eagle root, an animation by
+    // its canvas root, and a bank statement by its OFX
+    // root.
+    "application/x-lmms-project" to
+        listOf("lmms-project", "multimediaproject"),
+    "application/x-eagle" to listOf("eagle"),
+    "application/x-synfig" to listOf("canvas"),
+    "application/x-ofx" to listOf("ofx"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
 private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
+    // A statement in the older spelling opens with its
+    // header lines, not markup; the root follows them.
+    if (matchesAscii(prefix, textKindStart(prefix, length), length, "ofxheader:")) {
+        return "application/x-ofx"
+    }
     val root = xmlRootName(prefix, length)
     if (root != null) {
         for ((mime, names) in XML_KIND_ROOTS) {
@@ -1739,6 +1754,13 @@ private fun couldBeXmlKindStart(
         return geoJsonVerdict(prefix, length) == GEOJSON_COULD_BE
     }
     val roots = XML_KIND_ROOTS[kind] ?: return false
+    // A statement cut off inside its header lines could
+    // still be one; the whole header is sniffed above.
+    if (kind == "application/x-ofx" &&
+        couldBeTextKindStart(prefix, length, "ofxheader:")
+    ) {
+        return true
+    }
     val partial = xmlPartialRootName(prefix, length) ?: return false
     // No root name held yet (the body ends inside its
     // declaration or a comment before it) could still be
@@ -3972,6 +3994,21 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ogc.citygml+xml",
     "application/citygml+xml" to
         "application/vnd.ogc.citygml+xml",
+    // The spellings a music project, circuit design,
+    // animation or bank statement arrives under share
+    // the one root element, judged above, so the
+    // declared name is kept. The compressed project and
+    // animation spellings are packed inside and are
+    // deliberately not claimed here.
+    "application/x-lmms-project" to
+        "application/x-lmms-project",
+    "application/x-lmms" to "application/x-lmms-project",
+    "application/x-eagle" to "application/x-eagle",
+    "application/eagle+xml" to "application/x-eagle",
+    "application/x-synfig" to "application/x-synfig",
+    "application/x-sif" to "application/x-synfig",
+    "application/x-ofx" to "application/x-ofx",
+    "application/ofx" to "application/x-ofx",
 )
 
 /**
