@@ -1559,6 +1559,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/vnd.mozilla.xul+xml" to listOf("window"),
     "application/x-plist" to listOf("plist"),
     "application/x-abiword" to listOf("abiword"),
+    // An interface definition names itself by its
+    // interface root, a form definition by its ui root,
+    // a mind map by its map root, and a diagram by its
+    // diagram root.
+    "application/x-glade" to listOf("interface"),
+    "application/x-designer" to listOf("ui"),
+    "application/x-freemind" to listOf("map"),
+    "application/x-dia-diagram" to listOf("diagram"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3567,6 +3575,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/plist" to "application/x-plist",
     "application/x-abiword" to "application/x-abiword",
     "application/abiword" to "application/x-abiword",
+    // The spellings an interface definition, form
+    // definition, mind map or diagram arrives under
+    // share the one root element, judged above, so the
+    // declared name is kept.
+    "application/x-glade" to "application/x-glade",
+    "application/x-glade+xml" to "application/x-glade",
+    "application/x-designer" to "application/x-designer",
+    "application/x-qt-designer" to
+        "application/x-designer",
+    "application/x-freemind" to "application/x-freemind",
+    "application/freemind" to "application/x-freemind",
+    "application/x-dia-diagram" to
+        "application/x-dia-diagram",
+    "application/x-dia" to "application/x-dia-diagram",
 )
 
 /**
