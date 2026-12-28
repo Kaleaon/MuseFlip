@@ -1811,6 +1811,20 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("mcvideoinfo"),
     "application/vnd.3gpp.mcptt-location-info+xml" to
         listOf("location-info"),
+    // A mission-critical talk broadcast-usage note names
+    // itself by its mcptt-mbms-usage-info root, a data
+    // one by its mcdata-mbms-usage-info root, a video one
+    // by its mcvideo-mbms-usage-info root, and the newer
+    // talk broadcast-usage note by its
+    // mcptt-mbs-usage-info root.
+    "application/vnd.3gpp.mcptt-mbms-usage-info+xml" to
+        listOf("mcptt-mbms-usage-info"),
+    "application/vnd.3gpp.mcdata-mbms-usage-info+xml" to
+        listOf("mcdata-mbms-usage-info"),
+    "application/vnd.3gpp.mcvideo-mbms-usage-info+xml" to
+        listOf("mcvideo-mbms-usage-info"),
+    "application/vnd.3gpp.mcptt-mbs-usage-info+xml" to
+        listOf("mcptt-mbs-usage-info"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4285,6 +4299,27 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.3gpp.mcptt-location-info+xml",
     "application/3gpp.mcvideo-location-info+xml" to
         "application/vnd.3gpp.mcptt-location-info+xml",
+    // The spellings a mission-critical talk, data or
+    // video broadcast-usage note, or the newer talk
+    // broadcast-usage note, arrives under share the one
+    // root element, judged above, so the declared name
+    // is kept.
+    "application/vnd.3gpp.mcptt-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcptt-mbms-usage-info+xml",
+    "application/3gpp.mcptt-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcptt-mbms-usage-info+xml",
+    "application/vnd.3gpp.mcdata-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcdata-mbms-usage-info+xml",
+    "application/3gpp.mcdata-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcdata-mbms-usage-info+xml",
+    "application/vnd.3gpp.mcvideo-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcvideo-mbms-usage-info+xml",
+    "application/3gpp.mcvideo-mbms-usage-info+xml" to
+        "application/vnd.3gpp.mcvideo-mbms-usage-info+xml",
+    "application/vnd.3gpp.mcptt-mbs-usage-info+xml" to
+        "application/vnd.3gpp.mcptt-mbs-usage-info+xml",
+    "application/3gpp.mcptt-mbs-usage-info+xml" to
+        "application/vnd.3gpp.mcptt-mbs-usage-info+xml",
 )
 
 /**
