@@ -1494,6 +1494,20 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/nexml+xml" to listOf("nexml"),
     "application/phyloxml+xml" to listOf("phyloxml"),
     "application/omdoc+xml" to listOf("omdoc"),
+    // A search response names itself by any of its three
+    // operation roots, a capabilities document by its
+    // xcap-caps root, a presence update by its pidf-diff
+    // root (or, carrying the whole document instead of
+    // the change, by the presence root above), and a
+    // call script by its cpl root.
+    "application/sru+xml" to listOf(
+        "searchretrieveresponse", "explainresponse",
+        "scanresponse",
+    ),
+    "application/xcap-caps+xml" to listOf("xcap-caps"),
+    "application/pidf-diff+xml" to
+        listOf("pidf-diff", "presence"),
+    "application/cpl+xml" to listOf("cpl"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3403,6 +3417,22 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/phyloxml+xml",
     "application/omdoc+xml" to "application/omdoc+xml",
     "application/x-omdoc+xml" to "application/omdoc+xml",
+    // The spellings a search response, capabilities
+    // document, presence update or call script arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept.
+    "application/sru+xml" to "application/sru+xml",
+    "application/x-sru+xml" to "application/sru+xml",
+    "application/xcap-caps+xml" to
+        "application/xcap-caps+xml",
+    "application/x-xcap-caps+xml" to
+        "application/xcap-caps+xml",
+    "application/pidf-diff+xml" to
+        "application/pidf-diff+xml",
+    "application/x-pidf-diff+xml" to
+        "application/pidf-diff+xml",
+    "application/cpl+xml" to "application/cpl+xml",
+    "application/x-cpl+xml" to "application/cpl+xml",
 )
 
 /**
