@@ -1539,6 +1539,18 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("packageitem"),
     "application/vnd.iptc.g2.planningitem+xml" to
         listOf("planningitem"),
+    // A category document names itself by its categories
+    // root, a service document by its service root, a
+    // knowledge item by its knowledgeItem root, and a
+    // map-service capabilities document by either of its
+    // two roots, the current spelling or the older one,
+    // under the one kind.
+    "application/atomcat+xml" to listOf("categories"),
+    "application/atomsvc+xml" to listOf("service"),
+    "application/vnd.iptc.g2.knowledgeitem+xml" to
+        listOf("knowledgeitem"),
+    "application/vnd.ogc.wms_xml" to
+        listOf("wms_capabilities", "wmt_ms_capabilities"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3514,6 +3526,25 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.iptc.g2.planningitem+xml",
     "application/planningitem+xml" to
         "application/vnd.iptc.g2.planningitem+xml",
+    // The spellings a category document, service
+    // document, knowledge item or map-service
+    // capabilities document arrives under share the one
+    // root element, judged above, so the declared name
+    // is kept.
+    "application/atomcat+xml" to "application/atomcat+xml",
+    "application/x-atomcat+xml" to
+        "application/atomcat+xml",
+    "application/atomsvc+xml" to "application/atomsvc+xml",
+    "application/x-atomsvc+xml" to
+        "application/atomsvc+xml",
+    "application/vnd.iptc.g2.knowledgeitem+xml" to
+        "application/vnd.iptc.g2.knowledgeitem+xml",
+    "application/knowledgeitem+xml" to
+        "application/vnd.iptc.g2.knowledgeitem+xml",
+    "application/vnd.ogc.wms_xml" to
+        "application/vnd.ogc.wms_xml",
+    "application/wms+xml" to
+        "application/vnd.ogc.wms_xml",
 )
 
 /**
