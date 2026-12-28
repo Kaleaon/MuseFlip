@@ -1657,6 +1657,15 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("uisocketdescription"),
     "application/urc-targetdesc+xml" to
         listOf("targetdescription"),
+    // A cell model names itself by its model root, a
+    // catalogue record by its collection or record root,
+    // a resource list by its list root, and an optimised
+    // package part by its Include root.
+    "application/cellml+xml" to listOf("model"),
+    "application/marcxml+xml" to
+        listOf("collection", "record"),
+    "application/rlmi+xml" to listOf("list"),
+    "application/xop+xml" to listOf("include"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3814,6 +3823,21 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/urc-targetdesc+xml",
     "application/x-urc-targetdesc+xml" to
         "application/urc-targetdesc+xml",
+    // The spellings a cell model, catalogue record,
+    // resource list or optimised package part arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept.
+    "application/cellml+xml" to "application/cellml+xml",
+    "application/x-cellml+xml" to
+        "application/cellml+xml",
+    "application/marcxml+xml" to
+        "application/marcxml+xml",
+    "application/x-marcxml+xml" to
+        "application/marcxml+xml",
+    "application/rlmi+xml" to "application/rlmi+xml",
+    "application/x-rlmi+xml" to "application/rlmi+xml",
+    "application/xop+xml" to "application/xop+xml",
+    "application/x-xop+xml" to "application/xop+xml",
 )
 
 /**
