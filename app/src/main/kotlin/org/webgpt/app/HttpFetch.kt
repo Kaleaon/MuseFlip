@@ -1773,6 +1773,19 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("wv-csp-message"),
     "application/vnd.wv.ssp+xml" to
         listOf("wv-ssp-message"),
+    // A typing notice names itself by its isComposing
+    // root, a key-press request by its kpml-request
+    // root, a key-press answer by its kpml-response
+    // root, and push-to-talk settings by their
+    // poc-settings root.
+    "application/im-iscomposing+xml" to
+        listOf("iscomposing"),
+    "application/kpml-request+xml" to
+        listOf("kpml-request"),
+    "application/kpml-response+xml" to
+        listOf("kpml-response"),
+    "application/poc-settings+xml" to
+        listOf("poc-settings"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4177,6 +4190,27 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.wv.ssp+xml",
     "application/vnd.wv.ssp.xml" to
         "application/vnd.wv.ssp+xml",
+    // The spellings a typing notice, key-press request,
+    // key-press answer or push-to-talk settings
+    // document arrives under share the one root
+    // element, judged above, so the declared name is
+    // kept.
+    "application/im-iscomposing+xml" to
+        "application/im-iscomposing+xml",
+    "application/iscomposing+xml" to
+        "application/im-iscomposing+xml",
+    "application/kpml-request+xml" to
+        "application/kpml-request+xml",
+    "application/x-kpml-request+xml" to
+        "application/kpml-request+xml",
+    "application/kpml-response+xml" to
+        "application/kpml-response+xml",
+    "application/x-kpml-response+xml" to
+        "application/kpml-response+xml",
+    "application/poc-settings+xml" to
+        "application/poc-settings+xml",
+    "application/x-poc-settings+xml" to
+        "application/poc-settings+xml",
 )
 
 /**
