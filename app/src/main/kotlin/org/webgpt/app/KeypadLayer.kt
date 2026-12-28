@@ -813,6 +813,50 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Mute/unmute player and Player speed: the other two
+     * controls a player's own chrome hides behind touch. Same
+     * target choice as the seek rows (highlighted, else playing,
+     * else first real player); the helper answers with the state
+     * it actually landed in, so the toast never claims a mute or
+     * a speed the player refused.
+     */
+    private fun mediaMute() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaMute();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "media:muted" ->
+                    toast(activity.getString(R.string.keypad_media_muted))
+                "media:unmuted" ->
+                    toast(activity.getString(R.string.keypad_media_unmuted))
+                "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
+    private fun mediaSpeed() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaSpeed();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val rate = result.removePrefix("media:speed:")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result.startsWith("media:speed:") && rate.isNotEmpty() ->
+                    toast(activity.getString(R.string.keypad_media_speed, rate))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1259,6 +1303,10 @@ internal class KeypadLayer(
             // other reading jumps.
             R.string.keypad_menu_media_back to { mediaSeek(forward = false) },
             R.string.keypad_menu_media_forward to { mediaSeek(forward = true) },
+            // Mute and speed are the other touch-only player controls;
+            // they keep the seek rows company in Reading and finding.
+            R.string.keypad_menu_media_mute to { mediaMute() },
+            R.string.keypad_menu_media_speed to { mediaSpeed() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1421,7 +1469,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty-five rows, plus up to three that only appear while
+        // Fifty-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1471,6 +1519,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_message,
                 R.string.keypad_menu_media_back,
                 R.string.keypad_menu_media_forward,
+                R.string.keypad_menu_media_mute,
+                R.string.keypad_menu_media_speed,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3198,7 +3248,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaSeek) return;
+              if (window.__flipgpt && window.__flipgpt.mediaSpeed) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3452,9 +3502,33 @@ internal class KeypadLayer(
                 });
                 return cands;
               }
+              // Which player a menu row acts on: the highlighted
+              // one first, else the one actually playing, else the
+              // first player with a real size (the same bar the
+              // stepping walk uses, so a background sound is never
+              // the target). Shared by seek, mute and speed.
+              function playerTarget() {
+                function isPlayer(el) {
+                  var t = (el && el.tagName || '').toLowerCase();
+                  return t === 'video' || t === 'audio';
+                }
+                var target = liveCursor();
+                if (isPlayer(target)) return target;
+                var players = document.querySelectorAll('video,audio');
+                var first = null;
+                for (var i = 0; i < players.length; i++) {
+                  var p = players[i];
+                  if (!visible(p)) continue;
+                  var r = p.getBoundingClientRect();
+                  if (r.width < 48 || r.height < 24) continue;
+                  if (!first) first = p;
+                  if (!p.paused && !p.ended) return p;
+                }
+                return first;
+              }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaSeek: true,
+                mediaSpeed: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -3712,25 +3786,7 @@ internal class KeypadLayer(
                   // never the target). The answer names where the
                   // press landed, in whole seconds, so the toast can
                   // confirm it; a live stream reports no total.
-                  function isPlayer(el) {
-                    var t = (el && el.tagName || '').toLowerCase();
-                    return t === 'video' || t === 'audio';
-                  }
-                  var target = liveCursor();
-                  if (!isPlayer(target)) {
-                    target = null;
-                    var players = document.querySelectorAll('video,audio');
-                    var first = null;
-                    for (var i = 0; i < players.length; i++) {
-                      var p = players[i];
-                      if (!visible(p)) continue;
-                      var r = p.getBoundingClientRect();
-                      if (r.width < 48 || r.height < 24) continue;
-                      if (!first) first = p;
-                      if (!p.paused && !p.ended) { target = p; break; }
-                    }
-                    if (!target) target = first;
-                  }
+                  var target = playerTarget();
                   if (!target) return 'media:none';
                   var now = target.currentTime;
                   var total = target.duration;
@@ -3773,6 +3829,57 @@ internal class KeypadLayer(
                   if (typeof at !== 'number' || isNaN(at)) at = landed;
                   return 'media:at:' + Math.floor(at) + ':' +
                     (isFinite(total) ? Math.floor(total) : 'live');
+                },
+                // Menu Mute/unmute player: the volume control is a
+                // touch target like the seek bar. Unmuting a player
+                // whose volume sits at zero would stay silent, so
+                // that case brings the volume back up too. The
+                // answer names the state actually landed in.
+                mediaMute: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var want = !target.muted;
+                  try {
+                    target.muted = want;
+                    if (!want && !(target.volume > 0)) target.volume = 1;
+                  } catch (e) {
+                    return 'media:control-failed';
+                  }
+                  if (!!target.muted !== want) {
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  return want ? 'media:muted' : 'media:unmuted';
+                },
+                // Menu Player speed: cycles the usual ladder and
+                // wraps, like Center on a dropdown. The answer
+                // carries the rate the player actually accepted,
+                // trimmed the way a person would say it.
+                mediaSpeed: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+                  var now = target.playbackRate;
+                  if (typeof now !== 'number' || isNaN(now) || now <= 0) {
+                    now = 1;
+                  }
+                  var next = rates[0];
+                  for (var i = 0; i < rates.length; i++) {
+                    if (rates[i] > now + 0.01) { next = rates[i]; break; }
+                  }
+                  try {
+                    target.playbackRate = next;
+                  } catch (e) {
+                    return 'media:control-failed';
+                  }
+                  var landed = target.playbackRate;
+                  if (typeof landed !== 'number' || isNaN(landed) ||
+                      Math.abs(landed - now) < 0.01) {
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  var label = String(Math.round(landed * 100) / 100);
+                  return 'media:speed:' + label;
                 },
                 focusComposer: function () {
                   var el = composer();
