@@ -1646,6 +1646,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/yin+xml" to listOf("module"),
     "application/held+xml" to listOf("locationresponse"),
     "application/xcap-error+xml" to listOf("xcap-error"),
+    // A discovery document names itself by its XRDS
+    // root, a signature document by its Signature root,
+    // an interface description by its
+    // uiSocketDescription root, and a target description
+    // by its targetDescription root.
+    "application/xrds+xml" to listOf("xrds"),
+    "application/dsig+xml" to listOf("signature"),
+    "application/urc-uisocketdesc+xml" to
+        listOf("uisocketdescription"),
+    "application/urc-targetdesc+xml" to
+        listOf("targetdescription"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3786,6 +3797,23 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/xcap-error+xml",
     "application/x-xcap-error+xml" to
         "application/xcap-error+xml",
+    // The spellings a discovery document, signature
+    // document, interface description or target
+    // description arrives under share the one root
+    // element, judged above, so the declared name is
+    // kept.
+    "application/xrds+xml" to "application/xrds+xml",
+    "application/x-xrds+xml" to "application/xrds+xml",
+    "application/dsig+xml" to "application/dsig+xml",
+    "application/x-dsig+xml" to "application/dsig+xml",
+    "application/urc-uisocketdesc+xml" to
+        "application/urc-uisocketdesc+xml",
+    "application/x-urc-uisocketdesc+xml" to
+        "application/urc-uisocketdesc+xml",
+    "application/urc-targetdesc+xml" to
+        "application/urc-targetdesc+xml",
+    "application/x-urc-targetdesc+xml" to
+        "application/urc-targetdesc+xml",
 )
 
 /**
