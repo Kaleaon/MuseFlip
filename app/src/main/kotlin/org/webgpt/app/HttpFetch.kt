@@ -1459,6 +1459,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/calendar+xml" to listOf("icalendar"),
     "application/metalink4+xml" to listOf("metalink"),
     "application/davmount+xml" to listOf("davmount"),
+    // A library description names itself by its mods root
+    // (or a bundle of them by modscollection), a package
+    // description by its mets root, an authority record by
+    // its mads root (or a bundle by madscollection), and a
+    // systems-biology model by its sbml root.
+    "application/mods+xml" to
+        listOf("mods", "modscollection"),
+    "application/mets+xml" to listOf("mets"),
+    "application/mads+xml" to
+        listOf("mads", "madscollection"),
+    "application/sbml+xml" to listOf("sbml"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3318,6 +3329,18 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/davmount+xml",
     "application/x-davmount+xml" to
         "application/davmount+xml",
+    // The spellings a library description, package
+    // description, authority record or systems-biology
+    // model arrives under share the one root element,
+    // judged above, so the declared name is kept.
+    "application/mods+xml" to "application/mods+xml",
+    "application/x-mods+xml" to "application/mods+xml",
+    "application/mets+xml" to "application/mets+xml",
+    "application/x-mets+xml" to "application/mets+xml",
+    "application/mads+xml" to "application/mads+xml",
+    "application/x-mads+xml" to "application/mads+xml",
+    "application/sbml+xml" to "application/sbml+xml",
+    "application/x-sbml+xml" to "application/sbml+xml",
 )
 
 /**
