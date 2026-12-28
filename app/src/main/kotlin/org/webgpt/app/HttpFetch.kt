@@ -1424,6 +1424,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("rls-services"),
     "application/watcherinfo+xml" to
         listOf("watcherinfo"),
+    // A conference-state document names itself by its
+    // conference-info root, a dialog-state one by its
+    // dialog-info root, a registration-state one by its
+    // reginfo root, and a contact-list change notice by
+    // its xcap-diff root.
+    "application/conference-info+xml" to
+        listOf("conference-info"),
+    "application/dialog-info+xml" to
+        listOf("dialog-info"),
+    "application/reginfo+xml" to listOf("reginfo"),
+    "application/xcap-diff+xml" to listOf("xcap-diff"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3218,6 +3229,26 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/watcherinfo+xml",
     "application/x-watcherinfo+xml" to
         "application/watcherinfo+xml",
+    // The spellings a conference-state, dialog-state,
+    // registration-state or contact-list change document
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/conference-info+xml" to
+        "application/conference-info+xml",
+    "application/x-conference-info+xml" to
+        "application/conference-info+xml",
+    "application/dialog-info+xml" to
+        "application/dialog-info+xml",
+    "application/x-dialog-info+xml" to
+        "application/dialog-info+xml",
+    "application/reginfo+xml" to
+        "application/reginfo+xml",
+    "application/x-reginfo+xml" to
+        "application/reginfo+xml",
+    "application/xcap-diff+xml" to
+        "application/xcap-diff+xml",
+    "application/x-xcap-diff+xml" to
+        "application/xcap-diff+xml",
 )
 
 /**
