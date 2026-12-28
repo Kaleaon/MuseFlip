@@ -112,6 +112,7 @@ object FileNames {
         "xltx", "xlsm", "xltm", "xlsb", "potx", "ppsx", "pptm",
         "potm", "ppsm", "vsdx", "vstx", "vssx", "odg", "odf",
         "odc", "odb", "odi", "ott", "ots", "otp", "otg",
+        "pcf", "bdf", "pfa", "pfb", "psf",
     )
 
     /** A MIME type shape worth handing to MediaStore or an intent. */
@@ -179,6 +180,18 @@ object FileNames {
         "font/ttf" to "ttf",
         "font/otf" to "otf",
         "font/collection" to "ttc",
+        "application/x-font-pcf" to "pcf",
+        "application/font-pcf" to "pcf",
+        "font/pcf" to "pcf",
+        "application/x-font-bdf" to "bdf",
+        "application/font-bdf" to "bdf",
+        "font/bdf" to "bdf",
+        "application/x-font-type1" to "pfa",
+        "application/font-type1" to "pfa",
+        "font/type1" to "pfa",
+        "application/x-font-linux-psf" to "psf",
+        "application/font-linux-psf" to "psf",
+        "font/psf" to "psf",
         "application/rtf" to "rtf",
         "text/rtf" to "rtf",
         "application/postscript" to "ps",

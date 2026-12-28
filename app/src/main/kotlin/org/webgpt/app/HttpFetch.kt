@@ -424,6 +424,17 @@ internal fun judgeFileBytes(
             // still be the app's start.
             return FileBytesVerdict.Accepted(declaredMime)
         }
+        if (sniffed == "application/postscript" &&
+            declaredKind == "application/x-font-type1" &&
+            couldBeFileKindStart(declaredKind, prefix, length)
+        ) {
+            // A Type 1 font extends the PostScript opening,
+            // so a body too short to hold its font header
+            // whole is claimed by that opening first; the
+            // claimed name stands while the bytes could
+            // still be the font's start.
+            return FileBytesVerdict.Accepted(declaredMime)
+        }
         if (sniffed != null) {
             // The same family keeps the declared name: a Word
             // document is a zip inside, and renaming it .zip
@@ -1849,6 +1860,35 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("ttcf"),
         asciiSignature("OTTO"),
     ),
+    // The older font kinds name themselves too: a compiled
+    // bitmap font by its magic, a bitmap font in words by
+    // its first line, a Type 1 font by its PostScript font
+    // header (or the binary segment wrapper around that
+    // header, whose length word says nothing on its own),
+    // and a console font by either of its two magics. The
+    // Type 1 opening sits before the plain PostScript one
+    // below, so a font is not renamed a document. An
+    // embedded web font names itself only by two letters
+    // past its size words, too weak to judge, so that
+    // declared type stays unjudged.
+    "application/x-font-pcf" to listOf(
+        listOf(0x01) + asciiSignature("fcp"),
+    ),
+    "application/x-font-bdf" to listOf(
+        asciiSignature("STARTFONT "),
+    ),
+    "application/x-font-type1" to listOf(
+        asciiSignature("%!PS-AdobeFont"),
+        asciiSignature("%!FontType1"),
+        listOf(0x80, 0x01, -1, -1, -1, -1) +
+            asciiSignature("%!PS-AdobeFont"),
+        listOf(0x80, 0x01, -1, -1, -1, -1) +
+            asciiSignature("%!FontType1"),
+    ),
+    "application/x-font-linux-psf" to listOf(
+        listOf(0x36, 0x04),
+        listOf(0x72, 0xB5, 0x4A, 0x86),
+    ),
     // A rich-text document and a PostScript one: words, but
     // words with an opening no error answer wears by chance.
     "application/rtf" to listOf(asciiSignature("{\\rtf")),
@@ -2350,6 +2390,23 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "font/sfnt" to "font/sfnt",
     "application/font-sfnt" to "font/sfnt",
     "application/x-font-sfnt" to "font/sfnt",
+    // The spellings the older font kinds arrive under
+    // share the one opening, so the declared name is kept.
+    "application/x-font-pcf" to "application/x-font-pcf",
+    "application/font-pcf" to "application/x-font-pcf",
+    "font/pcf" to "application/x-font-pcf",
+    "application/x-font-bdf" to "application/x-font-bdf",
+    "application/font-bdf" to "application/x-font-bdf",
+    "font/bdf" to "application/x-font-bdf",
+    "application/x-font-type1" to
+        "application/x-font-type1",
+    "application/font-type1" to "application/x-font-type1",
+    "font/type1" to "application/x-font-type1",
+    "application/x-font-linux-psf" to
+        "application/x-font-linux-psf",
+    "application/font-linux-psf" to
+        "application/x-font-linux-psf",
+    "font/psf" to "application/x-font-linux-psf",
     "application/rtf" to "application/rtf",
     "text/rtf" to "application/rtf",
     "application/x-rtf" to "application/rtf",
