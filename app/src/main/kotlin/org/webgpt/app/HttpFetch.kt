@@ -1591,6 +1591,16 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "chemical/x-cml" to listOf("cml"),
     "application/x-dtbook+xml" to listOf("dtbook"),
     "application/vnd.adobe.xdp+xml" to listOf("xdp"),
+    // A form-data document names itself by its xfdf root,
+    // a statechart by its scxml root, a pipeline document
+    // by its pipeline or declare-step root, and a
+    // software-identification tag by its SoftwareIdentity
+    // root.
+    "application/vnd.adobe.xfdf" to listOf("xfdf"),
+    "application/scxml+xml" to listOf("scxml"),
+    "application/xproc+xml" to
+        listOf("pipeline", "declare-step"),
+    "application/swid+xml" to listOf("softwareidentity"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3651,6 +3661,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.adobe.xdp+xml",
     "application/xdp+xml" to
         "application/vnd.adobe.xdp+xml",
+    // The spellings a form-data document, statechart,
+    // pipeline document or software-identification tag
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/vnd.adobe.xfdf" to
+        "application/vnd.adobe.xfdf",
+    "application/xfdf+xml" to
+        "application/vnd.adobe.xfdf",
+    "application/scxml+xml" to "application/scxml+xml",
+    "application/x-scxml+xml" to "application/scxml+xml",
+    "application/xproc+xml" to "application/xproc+xml",
+    "application/x-xproc+xml" to "application/xproc+xml",
+    "application/swid+xml" to "application/swid+xml",
+    "application/x-swid+xml" to "application/swid+xml",
 )
 
 /**
