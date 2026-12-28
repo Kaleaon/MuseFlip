@@ -745,6 +745,14 @@ internal class KeypadLayer(
                     toast(activity.getString(R.string.keypad_selected, result.removePrefix("select:")))
                 result != null && result.startsWith("range:") ->
                     toast(activity.getString(R.string.keypad_selected, result.removePrefix("range:")))
+                // Center on a highlighted player plays or pauses it;
+                // say which, and say so when it would not play.
+                result == "media:playing" ->
+                    toast(activity.getString(R.string.keypad_media_playing))
+                result == "media:paused" ->
+                    toast(activity.getString(R.string.keypad_media_paused))
+                result == "media:failed" ->
+                    toast(activity.getString(R.string.keypad_media_failed))
             }
         }
     }
@@ -3113,7 +3121,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.revealHighlight) return;
+              if (window.__flipgpt && window.__flipgpt.mediaToggle) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3181,7 +3189,7 @@ internal class KeypadLayer(
                 return null;
               }
               function focusables() {
-                var sel = 'a[href],button,input,textarea,select,img,summary,' +
+                var sel = 'a[href],button,input,textarea,select,img,video,audio,summary,' +
                   'label[for],[contenteditable="true"],[role="button"],' +
                   '[role="switch"],[role="checkbox"],[role="radio"],' +
                   '[role="menuitem"],[role="tab"],[role="link"],[tabindex]';
@@ -3202,6 +3210,17 @@ internal class KeypadLayer(
                     var ir = el.getBoundingClientRect();
                     if (ir.width < 48 || ir.height < 48) continue;
                     if (!el.currentSrc && !el.src) continue;
+                  }
+                  // Players are highlightable so Center can play or
+                  // pause them (their own controls are touch targets),
+                  // but a player with no real size is a background
+                  // sound or a tracking pixel with a soundtrack, not
+                  // a stop. A sound player's bar is wide and short,
+                  // so the height bar is lower than an image's.
+                  var mediaTag = (el.tagName || '').toLowerCase();
+                  if (mediaTag === 'video' || mediaTag === 'audio') {
+                    var mr = el.getBoundingClientRect();
+                    if (mr.width < 48 || mr.height < 24) continue;
                   }
                   cands.push(el);
                 }
@@ -3358,6 +3377,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
+                mediaToggle: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -3511,6 +3531,37 @@ internal class KeypadLayer(
                   if ((cur.tagName || '').toLowerCase() === 'img') {
                     var isrc = cur.currentSrc || cur.src;
                     return isrc ? 'image:' + isrc : 'none';
+                  }
+                  // A player's own controls are touch targets, and a
+                  // plain click on the player only sometimes toggles
+                  // it (a custom player may just show its chrome), so
+                  // Center plays or pauses it outright. The answer
+                  // names the state the player is actually in after
+                  // the press: a play that stays paused (no source
+                  // the phone can play) reports the failure instead
+                  // of claiming it is playing. Playback needs no
+                  // touch gesture in either WebView, so the keypad
+                  // press is enough. The highlight stays on the
+                  // player, so Center again pauses it.
+                  var playerTag = (cur.tagName || '').toLowerCase();
+                  if (playerTag === 'video' || playerTag === 'audio') {
+                    var wasPaused = cur.paused || cur.ended;
+                    try {
+                      if (wasPaused) {
+                        var started = cur.play();
+                        if (started && started.catch) {
+                          started.catch(function () {});
+                        }
+                      } else {
+                        cur.pause();
+                      }
+                    } catch (e) {
+                      mark(cur);
+                      return 'media:failed';
+                    }
+                    mark(cur);
+                    if (!wasPaused) return 'media:paused';
+                    return cur.paused ? 'media:failed' : 'media:playing';
                   }
                   if (isEditable(cur)) {
                     realFocus(cur);
@@ -4468,6 +4519,10 @@ internal class KeypadLayer(
                   if (tag === 'img') {
                     var isrc = cur.currentSrc || cur.src;
                     if (isrc) return 'link:' + isrc;
+                  }
+                  if (tag === 'video' || tag === 'audio') {
+                    var msrc = cur.currentSrc || cur.src;
+                    if (msrc) return 'link:' + msrc;
                   }
                   if (isEditable(cur)) {
                     var draft = (typeof cur.value === 'string' && cur.value) ?
