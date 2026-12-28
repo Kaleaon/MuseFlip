@@ -1721,6 +1721,16 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/x-eagle" to listOf("eagle"),
     "application/x-synfig" to listOf("canvas"),
     "application/x-ofx" to listOf("ofx"),
+    // A form names itself by its XFDL root, a news
+    // message by its newsMessage root, a station
+    // record by its FDSNStationXML root, and a survey
+    // model by its LandXML root.
+    "application/vnd.xfdl" to listOf("xfdl"),
+    "application/vnd.iptc.g2.newsmessage+xml" to
+        listOf("newsmessage"),
+    "application/vnd.fdsn.stationxml+xml" to
+        listOf("fdsnstationxml"),
+    "application/x-landxml" to listOf("landxml"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -1729,6 +1739,16 @@ private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
     // header lines, not markup; the root follows them.
     if (matchesAscii(prefix, textKindStart(prefix, length), length, "ofxheader:")) {
         return "application/x-ofx"
+    }
+    // A packed form opens with its own kind and encoding
+    // named on the first line, not markup; the root
+    // follows inside the packed body.
+    if (matchesAscii(
+            prefix, textKindStart(prefix, length), length,
+            "application/vnd.xfdl;",
+        )
+    ) {
+        return "application/vnd.xfdl"
     }
     val root = xmlRootName(prefix, length)
     if (root != null) {
@@ -1758,6 +1778,15 @@ private fun couldBeXmlKindStart(
     // still be one; the whole header is sniffed above.
     if (kind == "application/x-ofx" &&
         couldBeTextKindStart(prefix, length, "ofxheader:")
+    ) {
+        return true
+    }
+    // A packed form cut off inside its first line could
+    // still be one; the whole line is sniffed above.
+    if (kind == "application/vnd.xfdl" &&
+        couldBeTextKindStart(
+            prefix, length, "application/vnd.xfdl;",
+        )
     ) {
         return true
     }
@@ -4009,6 +4038,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-sif" to "application/x-synfig",
     "application/x-ofx" to "application/x-ofx",
     "application/ofx" to "application/x-ofx",
+    // The spellings a form, news message, station
+    // record or survey model arrives under share the
+    // one root element, judged above, so the declared
+    // name is kept. A packed form names itself on its
+    // first line instead and is sniffed there.
+    "application/vnd.xfdl" to "application/vnd.xfdl",
+    "application/x-xfdl" to "application/vnd.xfdl",
+    "application/vnd.iptc.g2.newsmessage+xml" to
+        "application/vnd.iptc.g2.newsmessage+xml",
+    "application/newsmessage+xml" to
+        "application/vnd.iptc.g2.newsmessage+xml",
+    "application/vnd.fdsn.stationxml+xml" to
+        "application/vnd.fdsn.stationxml+xml",
+    "application/stationxml+xml" to
+        "application/vnd.fdsn.stationxml+xml",
+    "application/x-landxml" to "application/x-landxml",
+    "application/vnd.landxml+xml" to
+        "application/x-landxml",
 )
 
 /**
