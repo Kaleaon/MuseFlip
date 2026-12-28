@@ -1601,6 +1601,19 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/xproc+xml" to
         listOf("pipeline", "declare-step"),
     "application/swid+xml" to listOf("softwareidentity"),
+    // A harvest response names itself by its OAI-PMH
+    // root, a catalogue response by its
+    // GetRecordsResponse or GetRecordByIdResponse root,
+    // an access-policy document by its Policy or
+    // PolicySet root, and a service error by its
+    // ExceptionReport root.
+    "application/oai-pmh+xml" to listOf("oai-pmh"),
+    "application/vnd.ogc.csw_xml" to
+        listOf("getrecordsresponse", "getrecordbyidresponse"),
+    "application/xacml+xml" to
+        listOf("policy", "policyset"),
+    "application/vnd.ogc.ows_xml" to
+        listOf("exceptionreport"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3675,6 +3688,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-xproc+xml" to "application/xproc+xml",
     "application/swid+xml" to "application/swid+xml",
     "application/x-swid+xml" to "application/swid+xml",
+    // The spellings a harvest response, catalogue
+    // response, access-policy document or service error
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/oai-pmh+xml" to
+        "application/oai-pmh+xml",
+    "application/x-oai-pmh+xml" to
+        "application/oai-pmh+xml",
+    "application/vnd.ogc.csw_xml" to
+        "application/vnd.ogc.csw_xml",
+    "application/csw+xml" to
+        "application/vnd.ogc.csw_xml",
+    "application/xacml+xml" to "application/xacml+xml",
+    "application/x-xacml+xml" to "application/xacml+xml",
+    "application/vnd.ogc.ows_xml" to
+        "application/vnd.ogc.ows_xml",
+    "application/ows+xml" to
+        "application/vnd.ogc.ows_xml",
 )
 
 /**
