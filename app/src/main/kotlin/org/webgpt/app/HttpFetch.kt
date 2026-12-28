@@ -547,7 +547,7 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // likewise: its packets can carry that header inside
     // the prefix, and the stream is the kind.
     if (looksLikeMpegTs(prefix, length)) return "video/mp2t"
-    // A map, route or feed file before the PDF header
+    // A map, route, feed or scene file before the PDF header
     // likewise: its root element or top-level type names
     // it near the start, and its text can carry that
     // header inside the prefix. The zipped map kind shares
@@ -706,7 +706,7 @@ private fun couldBeFileKindStart(
     if (kind == "video/mp2t") {
         return couldBeMpegTsStart(prefix, length)
     }
-    // A map, route or feed file cut off inside its
+    // A map, route, feed or scene file cut off inside its
     // declaration, its root element's name, or before its
     // top-level type has arrived still names itself as far
     // as it goes; a body whose root or type is already
@@ -1343,11 +1343,12 @@ private fun couldBeTextKindStart(
 
 
 /**
- * The XML map, route and feed kinds, by the root element
- * that names each: a claimed one whose root is another
- * element is an error answer or another document, not a
- * map or feed to hand a reader that would fail on it far
- * from the download. A feed in the older RDF spelling
+ * The XML map, route, feed and 3D scene kinds, by the
+ * root element that names each: a claimed one whose root
+ * is another element is an error answer or another
+ * document, not a map, feed or scene to hand a reader
+ * that would fail on it far from the download. A feed in
+ * the older RDF spelling
  * names itself by that root instead, and shares the feed
  * family below so a claimed feed wearing it keeps its
  * declared name.
@@ -1361,9 +1362,11 @@ private val XML_KIND_ROOTS: Map<String, String> = mapOf(
     "application/rdf+xml" to "rdf",
     "application/atom+xml" to "feed",
     "application/x-opml+xml" to "opml",
+    "model/vnd.collada+xml" to "collada",
+    "model/x3d+xml" to "x3d",
 )
 
-/** The map, route or feed kind the opening names, or null. */
+/** The map, route, feed or scene kind the opening names, or null. */
 private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
     val root = xmlRootName(prefix, length)
     if (root != null) {
@@ -2745,6 +2748,12 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "model/ply" to "model/ply",
     "model/x-ply" to "model/ply",
     "application/x-ply" to "model/ply",
+    "model/vnd.collada+xml" to "model/vnd.collada+xml",
+    "model/collada+xml" to "model/vnd.collada+xml",
+    "application/vnd.collada+xml" to "model/vnd.collada+xml",
+    "model/x3d+xml" to "model/x3d+xml",
+    "application/x3d+xml" to "model/x3d+xml",
+    "model/x3d" to "model/x3d+xml",
     // A packaged scene and a 3D-printing model are zip
     // archives inside, so they share that opening and
     // keep their declared name instead of being renamed
