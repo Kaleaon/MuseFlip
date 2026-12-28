@@ -1825,6 +1825,38 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("mcvideo-mbms-usage-info"),
     "application/vnd.3gpp.mcptt-mbs-usage-info+xml" to
         listOf("mcptt-mbs-usage-info"),
+    // The newer video broadcast-usage note names itself
+    // by its mcvideo-mbs-usage-info root. A SEAL note
+    // names itself by its seal-request-uri root, a SEAL
+    // unicast note by its unicast-info or
+    // seal-unicast-info root, a SEAL broadcast-usage
+    // note by its mbms-info or seal-mbms-usage-info
+    // root, and the newer SEAL broadcast-usage note by
+    // its seal-mbs-usage-info or mbs-info root.
+    "application/vnd.3gpp.mcvideo-mbs-usage-info+xml" to
+        listOf("mcvideo-mbs-usage-info"),
+    "application/vnd.3gpp.seal-info+xml" to
+        listOf("seal-request-uri"),
+    "application/vnd.3gpp.seal-unicast-info+xml" to
+        listOf("unicast-info", "seal-unicast-info"),
+    "application/vnd.3gpp.seal-mbms-usage-info+xml" to
+        listOf("mbms-info", "seal-mbms-usage-info"),
+    "application/vnd.3gpp.seal-mbs-usage-info+xml" to
+        listOf("seal-mbs-usage-info", "mbs-info"),
+    // A SEAL network quality note names itself by its
+    // network-qos-management-info or
+    // seal-network-qos-management-info root, and a SEAL
+    // application-requirements note by its
+    // seal-app-comm-info root. (The SEAL location note
+    // shares the location-info root above, so it joins
+    // that family below.)
+    "application/vnd.3gpp.seal-network-qos-management-info+xml" to
+        listOf(
+            "network-qos-management-info",
+            "seal-network-qos-management-info",
+        ),
+    "application/vnd.3gpp.seal-app-comm-requirements-info+xml" to
+        listOf("seal-app-comm-info", "seal-appcomm-info"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4320,6 +4352,43 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.3gpp.mcptt-mbs-usage-info+xml",
     "application/3gpp.mcptt-mbs-usage-info+xml" to
         "application/vnd.3gpp.mcptt-mbs-usage-info+xml",
+    // The spellings the newer video broadcast-usage
+    // note, or a SEAL note, arrives under share the one
+    // root element, judged above, so the declared name
+    // is kept. The SEAL location note shares the
+    // location-info root, so it joins that family.
+    "application/vnd.3gpp.mcvideo-mbs-usage-info+xml" to
+        "application/vnd.3gpp.mcvideo-mbs-usage-info+xml",
+    "application/3gpp.mcvideo-mbs-usage-info+xml" to
+        "application/vnd.3gpp.mcvideo-mbs-usage-info+xml",
+    "application/vnd.3gpp.seal-info+xml" to
+        "application/vnd.3gpp.seal-info+xml",
+    "application/3gpp.seal-info+xml" to
+        "application/vnd.3gpp.seal-info+xml",
+    "application/vnd.3gpp.seal-unicast-info+xml" to
+        "application/vnd.3gpp.seal-unicast-info+xml",
+    "application/3gpp.seal-unicast-info+xml" to
+        "application/vnd.3gpp.seal-unicast-info+xml",
+    "application/vnd.3gpp.seal-mbms-usage-info+xml" to
+        "application/vnd.3gpp.seal-mbms-usage-info+xml",
+    "application/3gpp.seal-mbms-usage-info+xml" to
+        "application/vnd.3gpp.seal-mbms-usage-info+xml",
+    "application/vnd.3gpp.seal-mbs-usage-info+xml" to
+        "application/vnd.3gpp.seal-mbs-usage-info+xml",
+    "application/3gpp.seal-mbs-usage-info+xml" to
+        "application/vnd.3gpp.seal-mbs-usage-info+xml",
+    "application/vnd.3gpp.seal-network-qos-management-info+xml" to
+        "application/vnd.3gpp.seal-network-qos-management-info+xml",
+    "application/3gpp.seal-network-qos-management-info+xml" to
+        "application/vnd.3gpp.seal-network-qos-management-info+xml",
+    "application/vnd.3gpp.seal-app-comm-requirements-info+xml" to
+        "application/vnd.3gpp.seal-app-comm-requirements-info+xml",
+    "application/3gpp.seal-app-comm-requirements-info+xml" to
+        "application/vnd.3gpp.seal-app-comm-requirements-info+xml",
+    "application/vnd.3gpp.seal-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/3gpp.seal-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
 )
 
 /**
