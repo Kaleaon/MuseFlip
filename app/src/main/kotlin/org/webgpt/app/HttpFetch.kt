@@ -1583,6 +1583,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("wcs_capabilities", "coveragedescription"),
     "application/vnd.ogc.se_xml" to
         listOf("serviceexceptionreport"),
+    // A graph document names itself by its graphml root,
+    // a chemistry document by its cml root, a DAISY book
+    // by its dtbook root, and a form document by its
+    // xdp root.
+    "application/graphml+xml" to listOf("graphml"),
+    "chemical/x-cml" to listOf("cml"),
+    "application/x-dtbook+xml" to listOf("dtbook"),
+    "application/vnd.adobe.xdp+xml" to listOf("xdp"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3625,6 +3633,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ogc.se_xml",
     "application/ogc-se+xml" to
         "application/vnd.ogc.se_xml",
+    // The spellings a graph, chemistry, DAISY-book or
+    // form document arrives under share the one root
+    // element, judged above, so the declared name is
+    // kept.
+    "application/graphml+xml" to
+        "application/graphml+xml",
+    "application/x-graphml+xml" to
+        "application/graphml+xml",
+    "chemical/x-cml" to "chemical/x-cml",
+    "application/cml+xml" to "chemical/x-cml",
+    "application/x-dtbook+xml" to
+        "application/x-dtbook+xml",
+    "application/dtbook+xml" to
+        "application/x-dtbook+xml",
+    "application/vnd.adobe.xdp+xml" to
+        "application/vnd.adobe.xdp+xml",
+    "application/xdp+xml" to
+        "application/vnd.adobe.xdp+xml",
 )
 
 /**
