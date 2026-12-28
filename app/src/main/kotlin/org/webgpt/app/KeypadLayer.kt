@@ -757,6 +757,75 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Back/Forward 10 seconds: Center can play or pause a
+     * highlighted player, but its seek bar is a touch target, so
+     * missing a sentence meant starting over. The helper seeks the
+     * highlighted player, else the one playing, else the first real
+     * player on the visible page, and answers with where it landed
+     * so the toast can name the position instead of leaving the
+     * press unconfirmed. A live stream has no total to name.
+     */
+    private fun mediaSeek(forward: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (forward) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaSeek(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val parts = result.split(":")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:unready" ->
+                    toast(activity.getString(R.string.keypad_media_unready))
+                result == "media:seek-failed" ->
+                    toast(activity.getString(R.string.keypad_media_seek_failed))
+                parts.size == 4 && parts[0] == "media" && parts[1] == "edge" ->
+                    toast(
+                        activity.getString(
+                            if (parts[2] == "start") {
+                                R.string.keypad_media_at_start
+                            } else {
+                                R.string.keypad_media_at_end
+                            },
+                            formatMediaTime(parts[3].toLongOrNull() ?: 0L),
+                        )
+                    )
+                parts.size == 4 && parts[0] == "media" && parts[1] == "at" -> {
+                    val position = formatMediaTime(parts[2].toLongOrNull() ?: 0L)
+                    val total = parts[3].toLongOrNull()
+                    toast(
+                        if (total == null) {
+                            activity.getString(R.string.keypad_media_position_live, position)
+                        } else {
+                            activity.getString(
+                                R.string.keypad_media_position,
+                                position,
+                                formatMediaTime(total),
+                            )
+                        }
+                    )
+                }
+                else ->
+                    toast(activity.getString(R.string.keypad_media_seek_failed))
+            }
+        }
+    }
+
+    /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
+    private fun formatMediaTime(seconds: Long): String {
+        val safe = seconds.coerceAtLeast(0L)
+        val hours = safe / 3600
+        val minutes = (safe % 3600) / 60
+        val rest = safe % 60
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes, rest)
+        } else {
+            "%d:%02d".format(minutes, rest)
+        }
+    }
+
     /** Call key: start voice/dictation, or end it if already running. */
     private fun toggleVoice() {
         val webView = activeView() ?: return
@@ -1184,6 +1253,12 @@ internal class KeypadLayer(
             // line, and D-pad scrolling alone is dozens of presses.
             R.string.keypad_menu_prev_message to { jumpMessage(next = false) },
             R.string.keypad_menu_next_message to { jumpMessage(next = true) },
+            // Center plays or pauses a highlighted player; its seek
+            // bar is a touch target, so jumping back for a missed
+            // sentence (or past an intro) lives here, beside the
+            // other reading jumps.
+            R.string.keypad_menu_media_back to { mediaSeek(forward = false) },
+            R.string.keypad_menu_media_forward to { mediaSeek(forward = true) },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1346,7 +1421,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty-three rows, plus up to three that only appear while
+        // Fifty-five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1394,6 +1469,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_group_reading,
                 R.string.keypad_menu_prev_message,
                 R.string.keypad_menu_next_message,
+                R.string.keypad_menu_media_back,
+                R.string.keypad_menu_media_forward,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3121,7 +3198,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaToggle) return;
+              if (window.__flipgpt && window.__flipgpt.mediaSeek) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3377,7 +3454,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaToggle: true,
+                mediaSeek: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -3624,6 +3701,78 @@ internal class KeypadLayer(
                   cur.click();
                   afterClick(cur);
                   return 'clicked';
+                },
+                mediaSeek: function (dir) {
+                  // The menu's Back/Forward 10 seconds. Center plays
+                  // or pauses a highlighted player, but its seek bar
+                  // is a touch target. Act on the highlighted player
+                  // first, else the one actually playing, else the
+                  // first player with a real size (the same bar the
+                  // stepping walk uses, so a background sound is
+                  // never the target). The answer names where the
+                  // press landed, in whole seconds, so the toast can
+                  // confirm it; a live stream reports no total.
+                  function isPlayer(el) {
+                    var t = (el && el.tagName || '').toLowerCase();
+                    return t === 'video' || t === 'audio';
+                  }
+                  var target = liveCursor();
+                  if (!isPlayer(target)) {
+                    target = null;
+                    var players = document.querySelectorAll('video,audio');
+                    var first = null;
+                    for (var i = 0; i < players.length; i++) {
+                      var p = players[i];
+                      if (!visible(p)) continue;
+                      var r = p.getBoundingClientRect();
+                      if (r.width < 48 || r.height < 24) continue;
+                      if (!first) first = p;
+                      if (!p.paused && !p.ended) { target = p; break; }
+                    }
+                    if (!target) target = first;
+                  }
+                  if (!target) return 'media:none';
+                  var now = target.currentTime;
+                  var total = target.duration;
+                  if (typeof now !== 'number' || isNaN(now) ||
+                      typeof total !== 'number' || isNaN(total)) {
+                    return 'media:unready';
+                  }
+                  // Clamp inside what can actually be seeked: the
+                  // seekable ranges when the player reports them
+                  // (a live stream may only hold a window), else
+                  // the whole recording. An unbounded live stream
+                  // with no ranges keeps its position arithmetic
+                  // and just never goes below zero.
+                  var low = 0;
+                  var high = isFinite(total) ? total : Infinity;
+                  try {
+                    var ranges = target.seekable;
+                    if (ranges && ranges.length) {
+                      low = ranges.start(0);
+                      high = ranges.end(ranges.length - 1);
+                      if (isFinite(total)) high = Math.min(high, total);
+                    }
+                  } catch (e) {}
+                  var wanted = now + (dir < 0 ? -10 : 10);
+                  var landed = Math.max(low, Math.min(high, wanted));
+                  if (landed === now) {
+                    return 'media:edge:' + (dir < 0 ? 'start' : 'end') +
+                      ':' + Math.floor(now);
+                  }
+                  try {
+                    target.currentTime = landed;
+                  } catch (e) {
+                    return 'media:seek-failed';
+                  }
+                  // Show which player moved, unless the user is
+                  // typing: mark() would blur the box, and a seek
+                  // from the menu must not cost the draft its caret.
+                  if (!isEditable(document.activeElement)) mark(target);
+                  var at = target.currentTime;
+                  if (typeof at !== 'number' || isNaN(at)) at = landed;
+                  return 'media:at:' + Math.floor(at) + ':' +
+                    (isFinite(total) ? Math.floor(total) : 'live');
                 },
                 focusComposer: function () {
                   var el = composer();
