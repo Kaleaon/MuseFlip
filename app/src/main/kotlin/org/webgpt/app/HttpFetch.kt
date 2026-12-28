@@ -1742,6 +1742,15 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/dash-patch+xml" to listOf("patch"),
     "application/vnd.oma.drm.rights+xml" to
         listOf("rights"),
+    // A chemistry drawing names itself by its CDXML root
+    // and a trusted list by its TrustServiceStatusList
+    // root. (A media playlist shares the smil root judged
+    // above and a Quicken or QuickBooks statement shares
+    // the OFX root and header lines judged above, so
+    // neither needs an entry of its own here.)
+    "application/vnd.chemdraw+xml" to listOf("cdxml"),
+    "application/vnd.etsi.tsl+xml" to
+        listOf("trustservicestatuslist"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4088,6 +4097,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.oma.drm.rights+xml",
     "application/oma.drm.rights+xml" to
         "application/vnd.oma.drm.rights+xml",
+    // The spellings a chemistry drawing or trusted list
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept. A media
+    // playlist is a SMIL document and a Quicken or
+    // QuickBooks statement is an OFX document, so each
+    // joins that family and keeps its declared name; the
+    // binary chemistry spelling is packed inside and is
+    // deliberately not claimed here.
+    "application/vnd.chemdraw+xml" to
+        "application/vnd.chemdraw+xml",
+    "chemical/x-cdxml" to "application/vnd.chemdraw+xml",
+    "application/vnd.etsi.tsl+xml" to
+        "application/vnd.etsi.tsl+xml",
+    "application/etsi.tsl+xml" to
+        "application/vnd.etsi.tsl+xml",
+    "application/vnd.ms-wpl" to "application/smil+xml",
+    "application/vnd.intu.qfx" to "application/x-ofx",
+    "application/vnd.intu.qbo" to "application/x-ofx",
 )
 
 /**
