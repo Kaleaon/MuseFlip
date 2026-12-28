@@ -1516,6 +1516,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/rsd+xml" to listOf("rsd"),
     "application/rfc+xml" to listOf("rfc"),
     "application/epp+xml" to listOf("epp"),
+    // An encrypted document names itself by its
+    // EncryptedData root, a trust list by its
+    // TrustServiceStatusList root, a map style by its
+    // StyledLayerDescriptor root, and a sync document
+    // by its SyncML root.
+    "application/xenc+xml" to listOf("encrypteddata"),
+    "application/vnd.etsi.tsl+xml" to
+        listOf("trustservicestatuslist"),
+    "application/vnd.ogc.sld+xml" to
+        listOf("styledlayerdescriptor"),
+    "application/vnd.syncml+xml" to listOf("syncml"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3453,6 +3464,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-rfc+xml" to "application/rfc+xml",
     "application/epp+xml" to "application/epp+xml",
     "application/x-epp+xml" to "application/epp+xml",
+    // The spellings an encrypted document, trust list,
+    // map style or sync document arrives under share
+    // the one root element, judged above, so the
+    // declared name is kept.
+    "application/xenc+xml" to "application/xenc+xml",
+    "application/x-xenc+xml" to "application/xenc+xml",
+    "application/vnd.etsi.tsl+xml" to
+        "application/vnd.etsi.tsl+xml",
+    "application/tsl+xml" to
+        "application/vnd.etsi.tsl+xml",
+    "application/vnd.ogc.sld+xml" to
+        "application/vnd.ogc.sld+xml",
+    "application/sld+xml" to
+        "application/vnd.ogc.sld+xml",
+    "application/vnd.syncml+xml" to
+        "application/vnd.syncml+xml",
+    "application/syncml+xml" to
+        "application/vnd.syncml+xml",
 )
 
 /**
