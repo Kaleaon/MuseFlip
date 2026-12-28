@@ -1470,6 +1470,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/mads+xml" to
         listOf("mads", "madscollection"),
     "application/sbml+xml" to listOf("sbml"),
+    // A playlist names itself by its playlist root, a
+    // preservation record by its premis root, an ontology
+    // by its ontology root, and a bookmark list by its
+    // xbel root.
+    "application/xspf+xml" to listOf("playlist"),
+    "application/premis+xml" to listOf("premis"),
+    "application/owl+xml" to listOf("ontology"),
+    "application/xbel+xml" to listOf("xbel"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3341,6 +3349,18 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-mads+xml" to "application/mads+xml",
     "application/sbml+xml" to "application/sbml+xml",
     "application/x-sbml+xml" to "application/sbml+xml",
+    // The spellings a playlist, preservation record,
+    // ontology or bookmark list arrives under share the
+    // one root element, judged above, so the declared
+    // name is kept.
+    "application/xspf+xml" to "application/xspf+xml",
+    "application/x-xspf+xml" to "application/xspf+xml",
+    "application/premis+xml" to "application/premis+xml",
+    "application/x-premis+xml" to "application/premis+xml",
+    "application/owl+xml" to "application/owl+xml",
+    "application/x-owl+xml" to "application/owl+xml",
+    "application/xbel+xml" to "application/xbel+xml",
+    "application/x-xbel+xml" to "application/xbel+xml",
 )
 
 /**
