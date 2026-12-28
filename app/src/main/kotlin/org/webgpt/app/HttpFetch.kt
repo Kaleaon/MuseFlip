@@ -1508,6 +1508,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/pidf-diff+xml" to
         listOf("pidf-diff", "presence"),
     "application/cpl+xml" to listOf("cpl"),
+    // A service message names itself by its Envelope
+    // root, a discovery document by its rsd root, a
+    // standards draft by its rfc root, and a registry
+    // message by its epp root.
+    "application/soap+xml" to listOf("envelope"),
+    "application/rsd+xml" to listOf("rsd"),
+    "application/rfc+xml" to listOf("rfc"),
+    "application/epp+xml" to listOf("epp"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3433,6 +3441,18 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/pidf-diff+xml",
     "application/cpl+xml" to "application/cpl+xml",
     "application/x-cpl+xml" to "application/cpl+xml",
+    // The spellings a service message, discovery
+    // document, standards draft or registry message
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/soap+xml" to "application/soap+xml",
+    "application/x-soap+xml" to "application/soap+xml",
+    "application/rsd+xml" to "application/rsd+xml",
+    "application/x-rsd+xml" to "application/rsd+xml",
+    "application/rfc+xml" to "application/rfc+xml",
+    "application/x-rfc+xml" to "application/rfc+xml",
+    "application/epp+xml" to "application/epp+xml",
+    "application/x-epp+xml" to "application/epp+xml",
 )
 
 /**
