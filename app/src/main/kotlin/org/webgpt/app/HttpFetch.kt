@@ -1486,6 +1486,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/tmx+xml" to listOf("tmx"),
     "application/ead+xml" to listOf("ead"),
     "application/mei+xml" to listOf("mei"),
+    // A simulation experiment names itself by its sedml
+    // root, an evolutionary record by its nexml root, a
+    // phylogeny by its phyloxml root, and a mathematical
+    // document by its omdoc root.
+    "application/sedml+xml" to listOf("sedml"),
+    "application/nexml+xml" to listOf("nexml"),
+    "application/phyloxml+xml" to listOf("phyloxml"),
+    "application/omdoc+xml" to listOf("omdoc"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3381,6 +3389,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-ead+xml" to "application/ead+xml",
     "application/mei+xml" to "application/mei+xml",
     "application/x-mei+xml" to "application/mei+xml",
+    // The spellings a simulation experiment, evolutionary
+    // record, phylogeny or mathematical document arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept.
+    "application/sedml+xml" to "application/sedml+xml",
+    "application/x-sedml+xml" to "application/sedml+xml",
+    "application/nexml+xml" to "application/nexml+xml",
+    "application/x-nexml+xml" to "application/nexml+xml",
+    "application/phyloxml+xml" to
+        "application/phyloxml+xml",
+    "application/x-phyloxml+xml" to
+        "application/phyloxml+xml",
+    "application/omdoc+xml" to "application/omdoc+xml",
+    "application/x-omdoc+xml" to "application/omdoc+xml",
 )
 
 /**
