@@ -1478,6 +1478,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/premis+xml" to listOf("premis"),
     "application/owl+xml" to listOf("ontology"),
     "application/xbel+xml" to listOf("xbel"),
+    // A localisation bundle names itself by its xliff
+    // root, a translation memory by its tmx root, an
+    // archive description by its ead root, and a music
+    // encoding by its mei root.
+    "application/xliff+xml" to listOf("xliff"),
+    "application/tmx+xml" to listOf("tmx"),
+    "application/ead+xml" to listOf("ead"),
+    "application/mei+xml" to listOf("mei"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3361,6 +3369,18 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-owl+xml" to "application/owl+xml",
     "application/xbel+xml" to "application/xbel+xml",
     "application/x-xbel+xml" to "application/xbel+xml",
+    // The spellings a localisation bundle, translation
+    // memory, archive description or music encoding
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/xliff+xml" to "application/xliff+xml",
+    "application/x-xliff+xml" to "application/xliff+xml",
+    "application/tmx+xml" to "application/tmx+xml",
+    "application/x-tmx+xml" to "application/tmx+xml",
+    "application/ead+xml" to "application/ead+xml",
+    "application/x-ead+xml" to "application/ead+xml",
+    "application/mei+xml" to "application/mei+xml",
+    "application/x-mei+xml" to "application/mei+xml",
 )
 
 /**
