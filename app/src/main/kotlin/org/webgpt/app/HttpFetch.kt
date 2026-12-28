@@ -1760,6 +1760,19 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/x-gnucash" to listOf("gnc-v2"),
     "application/vnd.ms-printing.printticket+xml" to
         listOf("printticket"),
+    // A landmark collection names itself by its
+    // landmarkCollection root, a device description by
+    // its MgmtTree root, a client message by its
+    // WV-CSP-Message root, and a server message by its
+    // WV-SSP-Message root.
+    "application/vnd.nokia.landmarkcollection+xml" to
+        listOf("landmarkcollection"),
+    "application/vnd.syncml.dmddf+xml" to
+        listOf("mgmttree"),
+    "application/vnd.wv.csp+xml" to
+        listOf("wv-csp-message"),
+    "application/vnd.wv.ssp+xml" to
+        listOf("wv-ssp-message"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4141,6 +4154,29 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ms-printing.printticket+xml",
     "application/printticket+xml" to
         "application/vnd.ms-printing.printticket+xml",
+    // The spellings a landmark collection, device
+    // description, client message or server message
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept. A packed
+    // landmark collection or device description is
+    // binary inside and is deliberately not claimed
+    // here.
+    "application/vnd.nokia.landmarkcollection+xml" to
+        "application/vnd.nokia.landmarkcollection+xml",
+    "application/landmarkcollection+xml" to
+        "application/vnd.nokia.landmarkcollection+xml",
+    "application/vnd.syncml.dmddf+xml" to
+        "application/vnd.syncml.dmddf+xml",
+    "application/syncml.dmddf+xml" to
+        "application/vnd.syncml.dmddf+xml",
+    "application/vnd.wv.csp+xml" to
+        "application/vnd.wv.csp+xml",
+    "application/vnd.wv.csp.xml" to
+        "application/vnd.wv.csp+xml",
+    "application/vnd.wv.ssp+xml" to
+        "application/vnd.wv.ssp+xml",
+    "application/vnd.wv.ssp.xml" to
+        "application/vnd.wv.ssp+xml",
 )
 
 /**
