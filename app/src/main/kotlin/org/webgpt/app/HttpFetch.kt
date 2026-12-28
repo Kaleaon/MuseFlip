@@ -1702,6 +1702,15 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     ),
     "application/vnd.ms-playready.initiator+xml" to
         listOf("playreadyinitiator"),
+    // A score document names itself by its museScore
+    // root, a model-exchange document by its XMI root,
+    // a video-editor project by its mlt root, and a
+    // city model by its CityModel root.
+    "application/x-musescore+xml" to listOf("musescore"),
+    "application/vnd.xmi+xml" to listOf("xmi"),
+    "application/x-kdenlive" to listOf("mlt"),
+    "application/vnd.ogc.citygml+xml" to
+        listOf("citymodel"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3941,6 +3950,28 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ms-playready.initiator+xml",
     "application/ms-playready.initiator+xml" to
         "application/vnd.ms-playready.initiator+xml",
+    // The spellings a score, model-exchange, video-editor
+    // or city-model document arrives under share the one
+    // root element, judged above, so the declared name is
+    // kept. The compressed score spelling is a zip inside
+    // and is deliberately not claimed here.
+    "application/x-musescore+xml" to
+        "application/x-musescore+xml",
+    "application/musescore+xml" to
+        "application/x-musescore+xml",
+    "application/vnd.xmi+xml" to
+        "application/vnd.xmi+xml",
+    "application/xmi+xml" to
+        "application/vnd.xmi+xml",
+    "text/x-xmi" to "application/vnd.xmi+xml",
+    "application/x-kdenlive" to
+        "application/x-kdenlive",
+    "application/vnd.kde.kdenlive" to
+        "application/x-kdenlive",
+    "application/vnd.ogc.citygml+xml" to
+        "application/vnd.ogc.citygml+xml",
+    "application/citygml+xml" to
+        "application/vnd.ogc.citygml+xml",
 )
 
 /**
