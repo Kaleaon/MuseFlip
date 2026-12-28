@@ -1527,6 +1527,18 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/vnd.ogc.sld+xml" to
         listOf("styledlayerdescriptor"),
     "application/vnd.syncml+xml" to listOf("syncml"),
+    // A news item names itself by its newsItem root, a
+    // concept item by its conceptItem root, a package
+    // item by its packageItem root, and a planning item
+    // by its planningItem root.
+    "application/vnd.iptc.g2.newsitem+xml" to
+        listOf("newsitem"),
+    "application/vnd.iptc.g2.conceptitem+xml" to
+        listOf("conceptitem"),
+    "application/vnd.iptc.g2.packageitem+xml" to
+        listOf("packageitem"),
+    "application/vnd.iptc.g2.planningitem+xml" to
+        listOf("planningitem"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3482,6 +3494,26 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.syncml+xml",
     "application/syncml+xml" to
         "application/vnd.syncml+xml",
+    // The spellings a news item, concept item, package
+    // item or planning item arrives under share the one
+    // root element, judged above, so the declared name
+    // is kept.
+    "application/vnd.iptc.g2.newsitem+xml" to
+        "application/vnd.iptc.g2.newsitem+xml",
+    "application/newsitem+xml" to
+        "application/vnd.iptc.g2.newsitem+xml",
+    "application/vnd.iptc.g2.conceptitem+xml" to
+        "application/vnd.iptc.g2.conceptitem+xml",
+    "application/conceptitem+xml" to
+        "application/vnd.iptc.g2.conceptitem+xml",
+    "application/vnd.iptc.g2.packageitem+xml" to
+        "application/vnd.iptc.g2.packageitem+xml",
+    "application/packageitem+xml" to
+        "application/vnd.iptc.g2.packageitem+xml",
+    "application/vnd.iptc.g2.planningitem+xml" to
+        "application/vnd.iptc.g2.planningitem+xml",
+    "application/planningitem+xml" to
+        "application/vnd.iptc.g2.planningitem+xml",
 )
 
 /**
