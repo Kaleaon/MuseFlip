@@ -1451,6 +1451,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/inkml+xml" to listOf("ink"),
     "application/emma+xml" to listOf("emma"),
     "application/ccxml+xml" to listOf("ccxml"),
+    // A contact-card document names itself by its vcards
+    // root, a calendar document by its icalendar root, a
+    // download list by its metalink root, and a mount
+    // document by its davmount root.
+    "application/vcard+xml" to listOf("vcards"),
+    "application/calendar+xml" to listOf("icalendar"),
+    "application/metalink4+xml" to listOf("metalink"),
+    "application/davmount+xml" to listOf("davmount"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3293,6 +3301,23 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-emma+xml" to "application/emma+xml",
     "application/ccxml+xml" to "application/ccxml+xml",
     "application/x-ccxml+xml" to "application/ccxml+xml",
+    // The spellings a contact-card, calendar, download-list
+    // or mount document arrives under share the one root
+    // element, judged above, so the declared name is kept.
+    "application/vcard+xml" to "application/vcard+xml",
+    "application/x-vcard+xml" to "application/vcard+xml",
+    "application/calendar+xml" to
+        "application/calendar+xml",
+    "application/x-calendar+xml" to
+        "application/calendar+xml",
+    "application/metalink4+xml" to
+        "application/metalink4+xml",
+    "application/x-metalink4+xml" to
+        "application/metalink4+xml",
+    "application/davmount+xml" to
+        "application/davmount+xml",
+    "application/x-davmount+xml" to
+        "application/davmount+xml",
 )
 
 /**
