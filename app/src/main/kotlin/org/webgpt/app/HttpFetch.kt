@@ -1666,6 +1666,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("collection", "record"),
     "application/rlmi+xml" to listOf("list"),
     "application/xop+xml" to listOf("include"),
+    // A patch error names itself by its
+    // patch-ops-error root, a resource-list change by
+    // its resource-lists-diff root, and a data patch
+    // by its yang-patch root. (The older download
+    // description shares the metalink root judged
+    // above, so it needs no entry of its own here.)
+    "application/patch-ops-error+xml" to
+        listOf("patch-ops-error"),
+    "application/resource-lists-diff+xml" to
+        listOf("resource-lists-diff"),
+    "application/yang-patch+xml" to listOf("yang-patch"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3838,6 +3849,28 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-rlmi+xml" to "application/rlmi+xml",
     "application/xop+xml" to "application/xop+xml",
     "application/x-xop+xml" to "application/xop+xml",
+    // The spellings a download description, patch
+    // error, resource-list change or data patch arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept. The older download
+    // description shares the metalink root with its
+    // successor, so it joins that family.
+    "application/metalink+xml" to
+        "application/metalink4+xml",
+    "application/x-metalink+xml" to
+        "application/metalink4+xml",
+    "application/patch-ops-error+xml" to
+        "application/patch-ops-error+xml",
+    "application/x-patch-ops-error+xml" to
+        "application/patch-ops-error+xml",
+    "application/resource-lists-diff+xml" to
+        "application/resource-lists-diff+xml",
+    "application/x-resource-lists-diff+xml" to
+        "application/resource-lists-diff+xml",
+    "application/yang-patch+xml" to
+        "application/yang-patch+xml",
+    "application/x-yang-patch+xml" to
+        "application/yang-patch+xml",
 )
 
 /**
