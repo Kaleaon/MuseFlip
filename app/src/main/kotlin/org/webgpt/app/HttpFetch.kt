@@ -388,7 +388,7 @@ internal sealed interface FileBytesVerdict {
  * or package, a database, a program, a data file, a design
  * file, a disk image, an ebook, a scientific or capture
  * file, a calendar or contact file, a map or route file,
- * a torrent file, a certificate or key file, a feed
+ * a streaming or score file, a torrent file, a certificate or key file, a feed
  * file, a subtitle
  * or playlist file, a tracker or chiptune file, a font, a
  * sound or a video —
@@ -547,7 +547,8 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // likewise: its packets can carry that header inside
     // the prefix, and the stream is the kind.
     if (looksLikeMpegTs(prefix, length)) return "video/mp2t"
-    // A map, route, feed or scene file before the PDF header
+    // A map, route, feed, scene, streaming or score file
+    // before the PDF header
     // likewise: its root element or top-level type names
     // it near the start, and its text can carry that
     // header inside the prefix. The zipped map kind shares
@@ -712,7 +713,8 @@ private fun couldBeFileKindStart(
     if (kind == "video/mp2t") {
         return couldBeMpegTsStart(prefix, length)
     }
-    // A map, route, feed or scene file cut off inside its
+    // A map, route, feed, scene, streaming or score file
+    // cut off inside its
     // declaration, its root element's name, or before its
     // top-level type has arrived still names itself as far
     // as it goes; a body whose root or type is already
@@ -1357,35 +1359,44 @@ private fun couldBeTextKindStart(
 
 
 /**
- * The XML map, route, feed and 3D scene kinds, by the
- * root element that names each: a claimed one whose root
- * is another element is an error answer or another
- * document, not a map, feed or scene to hand a reader
- * that would fail on it far from the download. A feed in
- * the older RDF spelling
+ * The XML map, route, feed, 3D scene, streaming and score
+ * kinds, by the root elements that name each: a claimed
+ * one whose root is another element is an error answer
+ * or another document, not a map, feed, scene, manifest
+ * or score to hand a reader that would fail on it far
+ * from the download. A feed in the older RDF spelling
  * names itself by that root instead, and shares the feed
  * family below so a claimed feed wearing it keeps its
- * declared name.
+ * declared name; a score names itself by either of its
+ * two roots, partwise or timewise, under the one kind.
+ * The RDF entry sits before the feed one so a generic
+ * body wearing that root still takes its own name.
  */
-private val XML_KIND_ROOTS: Map<String, String> = mapOf(
-    "application/vnd.google-earth.kml+xml" to "kml",
-    "application/gpx+xml" to "gpx",
-    "application/vnd.garmin.tcx+xml" to "trainingcenterdatabase",
-    "application/x-osm+xml" to "osm",
-    "application/rss+xml" to "rss",
-    "application/rdf+xml" to "rdf",
-    "application/atom+xml" to "feed",
-    "application/x-opml+xml" to "opml",
-    "model/vnd.collada+xml" to "collada",
-    "model/x3d+xml" to "x3d",
+private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
+    "application/vnd.google-earth.kml+xml" to listOf("kml"),
+    "application/gpx+xml" to listOf("gpx"),
+    "application/vnd.garmin.tcx+xml" to
+        listOf("trainingcenterdatabase"),
+    "application/x-osm+xml" to listOf("osm"),
+    "application/rdf+xml" to listOf("rdf"),
+    "application/rss+xml" to listOf("rss", "rdf"),
+    "application/atom+xml" to listOf("feed"),
+    "application/x-opml+xml" to listOf("opml"),
+    "model/vnd.collada+xml" to listOf("collada"),
+    "model/x3d+xml" to listOf("x3d"),
+    "application/dash+xml" to listOf("mpd"),
+    "application/ttml+xml" to listOf("tt"),
+    "application/smil+xml" to listOf("smil"),
+    "application/vnd.recordare.musicxml+xml" to
+        listOf("score-partwise", "score-timewise"),
 )
 
-/** The map, route, feed or scene kind the opening names, or null. */
+/** The map, route, feed, scene, streaming or score kind named, or null. */
 private fun sniffXmlKindMime(prefix: ByteArray, length: Int): String? {
     val root = xmlRootName(prefix, length)
     if (root != null) {
-        for ((mime, name) in XML_KIND_ROOTS) {
-            if (root == name) return mime
+        for ((mime, names) in XML_KIND_ROOTS) {
+            if (root in names) return mime
         }
         return null
     }
@@ -1405,12 +1416,13 @@ private fun couldBeXmlKindStart(
     if (kind == "application/geo+json") {
         return geoJsonVerdict(prefix, length) == GEOJSON_COULD_BE
     }
-    val root = XML_KIND_ROOTS[kind] ?: return false
+    val roots = XML_KIND_ROOTS[kind] ?: return false
     val partial = xmlPartialRootName(prefix, length) ?: return false
     // No root name held yet (the body ends inside its
     // declaration or a comment before it) could still be
-    // any of these; a held fragment must be this kind's.
-    return partial.isEmpty() || root.startsWith(partial)
+    // any of these; a held fragment must be one of this
+    // kind's roots, either spelling of a score included.
+    return partial.isEmpty() || roots.any { it.startsWith(partial) }
 }
 
 /**
@@ -2284,9 +2296,9 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // a scene or drawing to hand an editor that would fail
     // on it far from the download. A binary glTF carries its
     // version after the magic, 1 or 2; the text kind is JSON
-    // and stays unjudged, as a JSON error and an honest scene
-    // open alike. A Blender file names its pointer size and
-    // byte order after the word, in either spelling.
+    // and is judged by its asset entry above. A Blender
+    // file names its pointer size and byte order after
+    // the word, in either spelling.
     "model/gltf-binary" to listOf(
         asciiSignature("glTF") + listOf(0x01, 0x00, 0x00, 0x00),
         asciiSignature("glTF") + listOf(0x02, 0x00, 0x00, 0x00),
@@ -3085,6 +3097,25 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-opml+xml" to "application/x-opml+xml",
     "application/x-opml" to "application/x-opml+xml",
     "text/x-opml" to "application/x-opml+xml",
+    // The spellings a streaming manifest, a timed-text or
+    // presentation file, and a score arrive under share
+    // the one root element, judged above, so the declared
+    // name is kept. A compressed score is a zip archive
+    // inside and shares that opening instead, as its type
+    // without the XML suffix says.
+    "application/dash+xml" to "application/dash+xml",
+    "video/vnd.mpeg.dash.mpd" to "application/dash+xml",
+    "application/ttml+xml" to "application/ttml+xml",
+    "application/x-ttml+xml" to "application/ttml+xml",
+    "application/smil+xml" to "application/smil+xml",
+    "application/smil" to "application/smil+xml",
+    "application/vnd.recordare.musicxml+xml" to
+        "application/vnd.recordare.musicxml+xml",
+    "application/musicxml+xml" to
+        "application/vnd.recordare.musicxml+xml",
+    "application/x-musicxml+xml" to
+        "application/vnd.recordare.musicxml+xml",
+    "application/vnd.recordare.musicxml" to "application/zip",
 )
 
 /**
