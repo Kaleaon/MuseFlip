@@ -1628,6 +1628,16 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         "getserviceboundaryresponse",
         "listservicesbylocationresponse",
     ),
+    // A key container names itself by its KeyContainer
+    // root, a problem document by its problem root, a
+    // sign-in assertion by its Assertion root, and a
+    // load-control document by its load-control root.
+    "application/pskc+xml" to listOf("keycontainer"),
+    "application/problem+xml" to listOf("problem"),
+    "application/samlassertion+xml" to
+        listOf("assertion"),
+    "application/load-control+xml" to
+        listOf("load-control"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3736,6 +3746,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ogc.filter+xml",
     "application/lost+xml" to "application/lost+xml",
     "application/x-lost+xml" to "application/lost+xml",
+    // The spellings a key container, problem document,
+    // sign-in assertion or load-control document arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept.
+    "application/pskc+xml" to "application/pskc+xml",
+    "application/x-pskc+xml" to "application/pskc+xml",
+    "application/problem+xml" to
+        "application/problem+xml",
+    "application/x-problem+xml" to
+        "application/problem+xml",
+    "application/samlassertion+xml" to
+        "application/samlassertion+xml",
+    "application/x-samlassertion+xml" to
+        "application/samlassertion+xml",
+    "application/load-control+xml" to
+        "application/load-control+xml",
+    "application/x-load-control+xml" to
+        "application/load-control+xml",
 )
 
 /**
