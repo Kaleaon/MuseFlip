@@ -1872,6 +1872,11 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "text/vnd.wap.emn+xml" to listOf("emn"),
     "application/vnd.omads-email+xml" to
         listOf("oma-mem-ds-emailobject"),
+    // An imaging document names itself by its
+    // NativeDicomModel root, and a clinical document by
+    // its ClinicalDocument root.
+    "application/dicom+xml" to listOf("nativedicommodel"),
+    "application/cda+xml" to listOf("clinicaldocument"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4426,6 +4431,13 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.omads-email+xml",
     "application/omads-email+xml" to
         "application/vnd.omads-email+xml",
+    // The imaging and clinical spellings share the one
+    // root element each, judged above, so the declared
+    // name is kept; the encapsulated clinical spelling
+    // joins the clinical family.
+    "application/dicom+xml" to "application/dicom+xml",
+    "application/cda+xml" to "application/cda+xml",
+    "application/xml+cda" to "application/cda+xml",
 )
 
 /**
