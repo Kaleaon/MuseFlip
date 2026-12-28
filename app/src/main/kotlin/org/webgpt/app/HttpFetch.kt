@@ -1614,6 +1614,20 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("policy", "policyset"),
     "application/vnd.ogc.ows_xml" to
         listOf("exceptionreport"),
+    // A catalog item names itself by its catalogItem
+    // root, a news document by its NewsML root, a
+    // filter document by its Filter root, and a
+    // location-service answer by any of its response
+    // roots.
+    "application/vnd.iptc.g2.catalogitem+xml" to
+        listOf("catalogitem"),
+    "application/newsml+xml" to listOf("newsml"),
+    "application/vnd.ogc.filter+xml" to listOf("filter"),
+    "application/lost+xml" to listOf(
+        "findserviceresponse", "listservicesresponse",
+        "getserviceboundaryresponse",
+        "listservicesbylocationresponse",
+    ),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3706,6 +3720,22 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ogc.ows_xml",
     "application/ows+xml" to
         "application/vnd.ogc.ows_xml",
+    // The spellings a catalog item, news document,
+    // filter document or location-service answer
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/vnd.iptc.g2.catalogitem+xml" to
+        "application/vnd.iptc.g2.catalogitem+xml",
+    "application/catalogitem+xml" to
+        "application/vnd.iptc.g2.catalogitem+xml",
+    "application/newsml+xml" to "application/newsml+xml",
+    "application/x-newsml+xml" to "application/newsml+xml",
+    "application/vnd.ogc.filter+xml" to
+        "application/vnd.ogc.filter+xml",
+    "application/filter+xml" to
+        "application/vnd.ogc.filter+xml",
+    "application/lost+xml" to "application/lost+xml",
+    "application/x-lost+xml" to "application/lost+xml",
 )
 
 /**
