@@ -1405,6 +1405,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/xslt+xml" to
         listOf("stylesheet", "transform"),
     "application/wsdl+xml" to listOf("definitions"),
+    // A query result names itself by its sparql root, a
+    // discovery document by its XRD root, and sign-in
+    // metadata by either of its two roots, one entity or
+    // a bundle of them, under the one kind.
+    "application/sparql-results+xml" to listOf("sparql"),
+    "application/xrd+xml" to listOf("xrd"),
+    "application/samlmetadata+xml" to
+        listOf("entitydescriptor", "entitiesdescriptor"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3167,6 +3175,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "text/xsl" to "application/xslt+xml",
     "application/wsdl+xml" to "application/wsdl+xml",
     "application/x-wsdl+xml" to "application/wsdl+xml",
+    // The spellings a query result, a discovery document
+    // or sign-in metadata arrives under share the one
+    // root element, judged above, so the declared name
+    // is kept.
+    "application/sparql-results+xml" to
+        "application/sparql-results+xml",
+    "application/x-sparql-results+xml" to
+        "application/sparql-results+xml",
+    "application/xrd+xml" to "application/xrd+xml",
+    "application/x-xrd+xml" to "application/xrd+xml",
+    "application/samlmetadata+xml" to
+        "application/samlmetadata+xml",
+    "application/x-samlmetadata+xml" to
+        "application/samlmetadata+xml",
 )
 
 /**
