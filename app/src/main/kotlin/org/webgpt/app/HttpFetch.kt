@@ -1857,6 +1857,21 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         ),
     "application/vnd.3gpp.seal-app-comm-requirements-info+xml" to
         listOf("seal-app-comm-info", "seal-appcomm-info"),
+    // A WAP service indication names itself by its si
+    // root, a service load by its sl root, a cache
+    // operation by its co root, and a provisioning
+    // document by its wap-provisioningdoc root.
+    "text/vnd.wap.si" to listOf("si"),
+    "text/vnd.wap.sl" to listOf("sl"),
+    "text/vnd.wap.co" to listOf("co"),
+    "text/vnd.wap.connectivity-xml" to
+        listOf("wap-provisioningdoc"),
+    // An email notification names itself by its emn
+    // root, and a synced email object by its
+    // OMA-MEM-DS-EmailObject root.
+    "text/vnd.wap.emn+xml" to listOf("emn"),
+    "application/vnd.omads-email+xml" to
+        listOf("oma-mem-ds-emailobject"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4389,6 +4404,28 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.3gpp.mcptt-location-info+xml",
     "application/3gpp.seal-location-info+xml" to
         "application/vnd.3gpp.mcptt-location-info+xml",
+    // The spellings a WAP push document, a provisioning
+    // document, an email notification or a synced email
+    // object arrives under share the one root element,
+    // judged above, so the declared name is kept.
+    "text/vnd.wap.si" to "text/vnd.wap.si",
+    "text/wap.si" to "text/vnd.wap.si",
+    "text/vnd.wap.sl" to "text/vnd.wap.sl",
+    "text/wap.sl" to "text/vnd.wap.sl",
+    "text/vnd.wap.co" to "text/vnd.wap.co",
+    "text/wap.co" to "text/vnd.wap.co",
+    "text/vnd.wap.connectivity-xml" to
+        "text/vnd.wap.connectivity-xml",
+    "text/wap.connectivity-xml" to
+        "text/vnd.wap.connectivity-xml",
+    "text/vnd.wap.emn+xml" to "text/vnd.wap.emn+xml",
+    "application/vnd.wap.emn+xml" to
+        "text/vnd.wap.emn+xml",
+    "text/wap.emn+xml" to "text/vnd.wap.emn+xml",
+    "application/vnd.omads-email+xml" to
+        "application/vnd.omads-email+xml",
+    "application/omads-email+xml" to
+        "application/vnd.omads-email+xml",
 )
 
 /**
