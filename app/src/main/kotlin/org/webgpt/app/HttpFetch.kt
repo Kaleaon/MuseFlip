@@ -1567,6 +1567,22 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/x-designer" to listOf("ui"),
     "application/x-freemind" to listOf("map"),
     "application/x-dia-diagram" to listOf("diagram"),
+    // A geographic feature collection names itself by
+    // its FeatureCollection root, a feature-service
+    // document by its WFS_Capabilities root (its feature
+    // answer carries that same collection root and is
+    // named the collection it is), a coverage-service
+    // document by its WCS_Capabilities root (or its
+    // CoverageDescription answer), and a map-service
+    // error by its ServiceExceptionReport root.
+    "application/vnd.ogc.gml+xml" to
+        listOf("featurecollection"),
+    "application/vnd.ogc.wfs_xml" to
+        listOf("wfs_capabilities"),
+    "application/vnd.ogc.wcs_xml" to
+        listOf("wcs_capabilities", "coveragedescription"),
+    "application/vnd.ogc.se_xml" to
+        listOf("serviceexceptionreport"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3589,6 +3605,26 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-dia-diagram" to
         "application/x-dia-diagram",
     "application/x-dia" to "application/x-dia-diagram",
+    // The spellings a feature collection, feature-service
+    // document, coverage-service document or map-service
+    // error arrives under share the one root element,
+    // judged above, so the declared name is kept.
+    "application/vnd.ogc.gml+xml" to
+        "application/vnd.ogc.gml+xml",
+    "application/gml+xml" to
+        "application/vnd.ogc.gml+xml",
+    "application/vnd.ogc.wfs_xml" to
+        "application/vnd.ogc.wfs_xml",
+    "application/wfs+xml" to
+        "application/vnd.ogc.wfs_xml",
+    "application/vnd.ogc.wcs_xml" to
+        "application/vnd.ogc.wcs_xml",
+    "application/wcs+xml" to
+        "application/vnd.ogc.wcs_xml",
+    "application/vnd.ogc.se_xml" to
+        "application/vnd.ogc.se_xml",
+    "application/ogc-se+xml" to
+        "application/vnd.ogc.se_xml",
 )
 
 /**
