@@ -1398,6 +1398,13 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/x-dtbncx+xml" to listOf("ncx"),
     "application/x-fictionbook+xml" to
         listOf("fictionbook"),
+    // A stylesheet names itself by either of its two
+    // roots, the long spelling or the short one, under
+    // the one kind; a service description by its
+    // definitions root.
+    "application/xslt+xml" to
+        listOf("stylesheet", "transform"),
+    "application/wsdl+xml" to listOf("definitions"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3152,6 +3159,14 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/x-fictionbook+xml",
     "application/fictionbook+xml" to
         "application/x-fictionbook+xml",
+    // The spellings a stylesheet or service description
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "application/xslt+xml" to "application/xslt+xml",
+    "application/x-xslt+xml" to "application/xslt+xml",
+    "text/xsl" to "application/xslt+xml",
+    "application/wsdl+xml" to "application/wsdl+xml",
+    "application/x-wsdl+xml" to "application/wsdl+xml",
 )
 
 /**
