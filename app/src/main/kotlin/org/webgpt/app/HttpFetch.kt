@@ -1877,6 +1877,16 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     // its ClinicalDocument root.
     "application/dicom+xml" to listOf("nativedicommodel"),
     "application/cda+xml" to listOf("clinicaldocument"),
+    // A privacy-policy document names itself by its
+    // ruleset root, a search description by its
+    // OpenSearchDescription root (or the older
+    // SearchPlugin spelling), and a document directory
+    // by its xcap-directory root.
+    "application/auth-policy+xml" to listOf("ruleset"),
+    "application/opensearchdescription+xml" to
+        listOf("opensearchdescription", "searchplugin"),
+    "application/vnd.oma.xcap-directory+xml" to
+        listOf("xcap-directory"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4438,6 +4448,26 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/dicom+xml" to "application/dicom+xml",
     "application/cda+xml" to "application/cda+xml",
     "application/xml+cda" to "application/cda+xml",
+    // The privacy-policy, search-description and
+    // document-directory spellings share the one root
+    // element each, judged above, so the declared name
+    // is kept.
+    "application/auth-policy+xml" to
+        "application/auth-policy+xml",
+    "application/x-auth-policy+xml" to
+        "application/auth-policy+xml",
+    "application/common-policy+xml" to
+        "application/auth-policy+xml",
+    "application/opensearchdescription+xml" to
+        "application/opensearchdescription+xml",
+    "application/x-opensearchdescription+xml" to
+        "application/opensearchdescription+xml",
+    "application/vnd.oma.xcap-directory+xml" to
+        "application/vnd.oma.xcap-directory+xml",
+    "application/oma.xcap-directory+xml" to
+        "application/vnd.oma.xcap-directory+xml",
+    "application/directory+xml" to
+        "application/vnd.oma.xcap-directory+xml",
 )
 
 /**
