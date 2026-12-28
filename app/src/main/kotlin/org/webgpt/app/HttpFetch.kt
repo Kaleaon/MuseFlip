@@ -554,6 +554,12 @@ internal fun sniffFileMime(prefix: ByteArray, length: Int): String? {
     // the zip opening above and keeps its declared name
     // in the groups below.
     sniffXmlKindMime(prefix, length)?.let { return it }
+    // A glTF scene in its JSON spelling likewise: its
+    // asset entry names the kind near the start, and its
+    // text can carry that header inside the prefix.
+    if (gltfVerdict(prefix, length) == GLTF_YES) {
+        return "model/gltf+json"
+    }
     // A torrent file before the PDF header likewise: its
     // announce address, comment or file names can carry
     // that header inside the prefix, and the torrent is
@@ -714,6 +720,14 @@ private fun couldBeFileKindStart(
     // all, does not.
     if (kind in XML_KIND_ROOTS || kind == "application/geo+json") {
         return couldBeXmlKindStart(kind, prefix, length)
+    }
+    // A glTF scene cut off before its asset entry, or
+    // inside that entry before its version, still names
+    // itself as far as it goes; a top level or asset entry
+    // that closes without one, or an opening that is no
+    // object at all, does not.
+    if (kind == "model/gltf+json") {
+        return gltfVerdict(prefix, length) == GLTF_COULD_BE
     }
     // A torrent file cut off before its info dictionary
     // has arrived -- a long announce list or comment can
@@ -1682,6 +1696,116 @@ private fun jsonStringAt(
         scan++
     }
     return null
+}
+
+private const val GLTF_NO = 0
+private const val GLTF_YES = 1
+private const val GLTF_COULD_BE = 2
+
+/**
+ * Judges a JSON opening as the glTF scene kind: yes when
+ * its top-level asset entry is an object holding a
+ * version naming a glTF release, could-be when the body
+ * ends before that entry or its version has arrived
+ * (other keys can come first, and a long one can push it
+ * past what was read), and no when the top level or the
+ * asset entry closes without one, the asset is no
+ * object, its version names no release, or the opening
+ * is not an object. An asset nested inside another value
+ * does not count: a plain answer that merely carries a
+ * scene inside it is not itself the scene file. The
+ * binary spelling names itself by its own signature
+ * above and is judged there.
+ */
+private fun gltfVerdict(prefix: ByteArray, length: Int): Int {
+    var at = textKindStart(prefix, length)
+    while (at < length && prefix[at].isPageBlank()) at++
+    // A byte-order mark or blank space alone names nothing.
+    if (at >= length) return GLTF_NO
+    if (prefix[at] != '{'.code.toByte()) return GLTF_NO
+    at++
+    var depth = 1
+    var inAsset = false
+    while (at < length) {
+        val byte = prefix[at]
+        when {
+            byte == '"'.code.toByte() -> {
+                val string = jsonStringAt(prefix, at, length)
+                    ?: return GLTF_COULD_BE
+                val (text, after) = string
+                val wanted = if (inAsset && depth == 2) {
+                    "version"
+                } else if (!inAsset && depth == 1) {
+                    "asset"
+                } else {
+                    null
+                }
+                if (wanted != null && text == wanted) {
+                    var scan = after
+                    while (scan < length &&
+                        prefix[scan].isPageBlank()
+                    ) {
+                        scan++
+                    }
+                    if (scan < length &&
+                        prefix[scan] == ':'.code.toByte()
+                    ) {
+                        scan++
+                        while (scan < length &&
+                            prefix[scan].isPageBlank()
+                        ) {
+                            scan++
+                        }
+                        if (scan >= length) return GLTF_COULD_BE
+                        if (!inAsset) {
+                            if (prefix[scan] != '{'.code.toByte()) {
+                                return GLTF_NO
+                            }
+                            inAsset = true
+                            depth = 2
+                            at = scan + 1
+                            continue
+                        }
+                        if (prefix[scan] != '"'.code.toByte()) {
+                            return GLTF_NO
+                        }
+                        val value = jsonStringAt(prefix, scan, length)
+                            ?: return GLTF_COULD_BE
+                        return if (isGltfVersion(value.first)) {
+                            GLTF_YES
+                        } else {
+                            GLTF_NO
+                        }
+                    }
+                }
+                at = after
+            }
+            byte == '{'.code.toByte() || byte == '['.code.toByte() -> {
+                depth++
+                at++
+            }
+            byte == '}'.code.toByte() || byte == ']'.code.toByte() -> {
+                depth--
+                // The asset entry closing without a version,
+                // or the top level closing without an asset,
+                // is a plain answer, not a scene.
+                if (depth == 0 || (inAsset && depth < 2)) {
+                    return GLTF_NO
+                }
+                at++
+            }
+            else -> at++
+        }
+    }
+    return GLTF_COULD_BE
+}
+
+/** A glTF release name: a major and minor number, dotted. */
+private fun isGltfVersion(text: String): Boolean {
+    val dot = text.indexOf('.')
+    if (dot <= 0 || dot >= text.length - 1) return false
+    return text.all { it in '0'..'9' || it == '.' } &&
+        text.count { it == '.' } == 1
 }
 
 private const val TORRENT_NO = 0
@@ -2654,6 +2778,11 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-npy" to "application/x-npy",
     "application/x-gguf" to "application/x-gguf",
     "model/gltf-binary" to "model/gltf-binary",
+    // The JSON spelling of the same scene is judged by
+    // its asset entry above; its alias spelling shares
+    // that opening, so the declared name is kept.
+    "model/gltf+json" to "model/gltf+json",
+    "application/gltf+json" to "model/gltf+json",
     "application/x-blender" to "application/x-blender",
     // A Photoshop document and the DWG and DXF drawings
     // are named with picture types, so their openings are
