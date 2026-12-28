@@ -1394,6 +1394,10 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/mathml+xml" to listOf("math"),
     "application/tei+xml" to listOf("tei", "teicorpus"),
     "application/xbrl+xml" to listOf("xbrl"),
+    "application/oebps-package+xml" to listOf("package"),
+    "application/x-dtbncx+xml" to listOf("ncx"),
+    "application/x-fictionbook+xml" to
+        listOf("fictionbook"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -2356,8 +2360,8 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // own letters; a Mobipocket book is judged by the name
     // in its header above, and a DjVu book, named with a
     // picture type, by the signatures with the pictures
-    // below. A FictionBook is XML and stays unjudged, as a
-    // JSON error and an honest book open alike.
+    // below. A FictionBook is XML and is judged by its
+    // root element with the other XML kinds above.
     "application/x-ms-reader" to listOf(asciiSignature("ITOLITLS")),
     // Scientific and capture files name themselves too, and
     // a claimed one whose bytes name none of these is an
@@ -3135,6 +3139,19 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-tei+xml" to "application/tei+xml",
     "application/xbrl+xml" to "application/xbrl+xml",
     "application/x-xbrl+xml" to "application/xbrl+xml",
+    // The spellings an ebook package, navigation or book
+    // file arrives under share the one root element,
+    // judged above, so the declared name is kept.
+    "application/oebps-package+xml" to
+        "application/oebps-package+xml",
+    "application/opf+xml" to
+        "application/oebps-package+xml",
+    "application/x-dtbncx+xml" to
+        "application/x-dtbncx+xml",
+    "application/x-fictionbook+xml" to
+        "application/x-fictionbook+xml",
+    "application/fictionbook+xml" to
+        "application/x-fictionbook+xml",
 )
 
 /**
