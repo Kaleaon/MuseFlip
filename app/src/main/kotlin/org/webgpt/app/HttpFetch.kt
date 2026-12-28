@@ -1786,6 +1786,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("kpml-response"),
     "application/poc-settings+xml" to
         listOf("poc-settings"),
+    // An IMS service note names itself by its ims-3gpp
+    // root, a supplementary-services document by its
+    // simservs root, a USSD message by its ussd-data
+    // root, and a mid-call note by its mid-call root.
+    "application/3gpp-ims+xml" to listOf("ims-3gpp"),
+    "application/vnd.etsi.simservs+xml" to
+        listOf("simservs"),
+    "application/vnd.3gpp.ussd+xml" to
+        listOf("ussd-data"),
+    "application/vnd.3gpp.mid-call+xml" to
+        listOf("mid-call"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4211,6 +4222,27 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/poc-settings+xml",
     "application/x-poc-settings+xml" to
         "application/poc-settings+xml",
+    // The spellings an IMS service note, a
+    // supplementary-services document, a USSD message
+    // or a mid-call note arrives under share the one
+    // root element, judged above, so the declared
+    // name is kept.
+    "application/3gpp-ims+xml" to
+        "application/3gpp-ims+xml",
+    "application/x-3gpp-ims+xml" to
+        "application/3gpp-ims+xml",
+    "application/vnd.etsi.simservs+xml" to
+        "application/vnd.etsi.simservs+xml",
+    "application/simservs+xml" to
+        "application/vnd.etsi.simservs+xml",
+    "application/vnd.3gpp.ussd+xml" to
+        "application/vnd.3gpp.ussd+xml",
+    "application/3gpp.ussd+xml" to
+        "application/vnd.3gpp.ussd+xml",
+    "application/vnd.3gpp.mid-call+xml" to
+        "application/vnd.3gpp.mid-call+xml",
+    "application/3gpp.mid-call+xml" to
+        "application/vnd.3gpp.mid-call+xml",
 )
 
 /**
