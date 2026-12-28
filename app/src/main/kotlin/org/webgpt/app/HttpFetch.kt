@@ -1731,6 +1731,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/vnd.fdsn.stationxml+xml" to
         listOf("fdsnstationxml"),
     "application/x-landxml" to listOf("landxml"),
+    // A citation style names itself by its style root, a
+    // diagram by its mxfile root (or the bare
+    // mxGraphModel spelling), a manifest patch by its
+    // Patch root, and a rights object by its rights root.
+    "application/vnd.citationstyles.style+xml" to
+        listOf("style"),
+    "application/vnd.jgraph.mxfile" to
+        listOf("mxfile", "mxgraphmodel"),
+    "application/dash-patch+xml" to listOf("patch"),
+    "application/vnd.oma.drm.rights+xml" to
+        listOf("rights"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4056,6 +4067,27 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-landxml" to "application/x-landxml",
     "application/vnd.landxml+xml" to
         "application/x-landxml",
+    // The spellings a citation style, diagram, manifest
+    // patch or rights object arrives under share the one
+    // root element, judged above, so the declared name is
+    // kept. The packed diagram spellings are pictures
+    // inside and are deliberately not claimed here.
+    "application/vnd.citationstyles.style+xml" to
+        "application/vnd.citationstyles.style+xml",
+    "application/citationstyles.style+xml" to
+        "application/vnd.citationstyles.style+xml",
+    "application/vnd.jgraph.mxfile" to
+        "application/vnd.jgraph.mxfile",
+    "application/x-drawio" to
+        "application/vnd.jgraph.mxfile",
+    "application/dash-patch+xml" to
+        "application/dash-patch+xml",
+    "application/x-dash-patch+xml" to
+        "application/dash-patch+xml",
+    "application/vnd.oma.drm.rights+xml" to
+        "application/vnd.oma.drm.rights+xml",
+    "application/oma.drm.rights+xml" to
+        "application/vnd.oma.drm.rights+xml",
 )
 
 /**
