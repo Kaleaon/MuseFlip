@@ -1690,6 +1690,18 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/vnd.ms-sstr+xml" to
         listOf("smoothstreamingmedia"),
     "application/vnd.oma.dd+xml" to listOf("media"),
+    // A launch descriptor names itself by its jnlp
+    // root, a media metafile by its ASX root, a layout
+    // document by its SCRIBUSUTF8NEW root (or either
+    // older spelling), and a rights initiator by its
+    // PlayReadyInitiator root.
+    "application/x-java-jnlp-file" to listOf("jnlp"),
+    "video/x-ms-asx" to listOf("asx"),
+    "application/vnd.scribus" to listOf(
+        "scribusutf8new", "scribusutf8", "scribus",
+    ),
+    "application/vnd.ms-playready.initiator+xml" to
+        listOf("playreadyinitiator"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3907,6 +3919,28 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.syncml+xml",
     "application/dm+xml" to
         "application/vnd.syncml+xml",
+    // The spellings a launch descriptor, media
+    // metafile, layout document or rights initiator
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept. The audio,
+    // video and shortcut metafile spellings are the
+    // same ASX document under other names.
+    "application/x-java-jnlp-file" to
+        "application/x-java-jnlp-file",
+    "application/x-java-jnlp" to
+        "application/x-java-jnlp-file",
+    "video/x-ms-asx" to "video/x-ms-asx",
+    "audio/x-ms-wax" to "video/x-ms-asx",
+    "video/x-ms-wvx" to "video/x-ms-asx",
+    "video/x-ms-wmx" to "video/x-ms-asx",
+    "application/vnd.scribus" to
+        "application/vnd.scribus",
+    "application/x-scribus" to
+        "application/vnd.scribus",
+    "application/vnd.ms-playready.initiator+xml" to
+        "application/vnd.ms-playready.initiator+xml",
+    "application/ms-playready.initiator+xml" to
+        "application/vnd.ms-playready.initiator+xml",
 )
 
 /**
