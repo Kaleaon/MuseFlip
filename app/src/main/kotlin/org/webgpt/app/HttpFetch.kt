@@ -1797,6 +1797,20 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("ussd-data"),
     "application/vnd.3gpp.mid-call+xml" to
         listOf("mid-call"),
+    // A mission-critical talk note names itself by its
+    // mcpttinfo root, a data note by its mcdatainfo
+    // root, a video note by its mcvideoinfo root, and
+    // a location note by its location-info root. (The
+    // data and video location notes share that root,
+    // so they join its family below.)
+    "application/vnd.3gpp.mcptt-info+xml" to
+        listOf("mcpttinfo"),
+    "application/vnd.3gpp.mcdata-info+xml" to
+        listOf("mcdatainfo"),
+    "application/vnd.3gpp.mcvideo-info+xml" to
+        listOf("mcvideoinfo"),
+    "application/vnd.3gpp.mcptt-location-info+xml" to
+        listOf("location-info"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4243,6 +4257,34 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.3gpp.mid-call+xml",
     "application/3gpp.mid-call+xml" to
         "application/vnd.3gpp.mid-call+xml",
+    // The spellings a mission-critical talk, data or
+    // video note, or a location note, arrives under
+    // share the one root element, judged above, so
+    // the declared name is kept.
+    "application/vnd.3gpp.mcptt-info+xml" to
+        "application/vnd.3gpp.mcptt-info+xml",
+    "application/3gpp.mcptt-info+xml" to
+        "application/vnd.3gpp.mcptt-info+xml",
+    "application/vnd.3gpp.mcdata-info+xml" to
+        "application/vnd.3gpp.mcdata-info+xml",
+    "application/3gpp.mcdata-info+xml" to
+        "application/vnd.3gpp.mcdata-info+xml",
+    "application/vnd.3gpp.mcvideo-info+xml" to
+        "application/vnd.3gpp.mcvideo-info+xml",
+    "application/3gpp.mcvideo-info+xml" to
+        "application/vnd.3gpp.mcvideo-info+xml",
+    "application/vnd.3gpp.mcptt-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/3gpp.mcptt-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/vnd.3gpp.mcdata-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/3gpp.mcdata-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/vnd.3gpp.mcvideo-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
+    "application/3gpp.mcvideo-location-info+xml" to
+        "application/vnd.3gpp.mcptt-location-info+xml",
 )
 
 /**
