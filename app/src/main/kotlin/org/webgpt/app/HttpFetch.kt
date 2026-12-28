@@ -1742,15 +1742,24 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/dash-patch+xml" to listOf("patch"),
     "application/vnd.oma.drm.rights+xml" to
         listOf("rights"),
-    // A chemistry drawing names itself by its CDXML root
-    // and a trusted list by its TrustServiceStatusList
-    // root. (A media playlist shares the smil root judged
-    // above and a Quicken or QuickBooks statement shares
-    // the OFX root and header lines judged above, so
-    // neither needs an entry of its own here.)
+    // A chemistry drawing names itself by its CDXML root.
+    // (A trusted list was already judged by its
+    // TrustServiceStatusList root above, a media playlist
+    // shares the smil root judged above, and a Quicken or
+    // QuickBooks statement shares the OFX root and header
+    // lines judged above, so none of those needs an entry
+    // of its own here.)
     "application/vnd.chemdraw+xml" to listOf("cdxml"),
-    "application/vnd.etsi.tsl+xml" to
-        listOf("trustservicestatuslist"),
+    // A bill of materials names itself by its bom root, a
+    // wireframe by its mockup root, an accounts book by
+    // its gnc-v2 root, and a print ticket by its
+    // PrintTicket root.
+    "application/vnd.cyclonedx+xml" to listOf("bom"),
+    "application/vnd.balsamiq.bmml+xml" to
+        listOf("mockup"),
+    "application/x-gnucash" to listOf("gnc-v2"),
+    "application/vnd.ms-printing.printticket+xml" to
+        listOf("printticket"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -4108,13 +4117,30 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/vnd.chemdraw+xml" to
         "application/vnd.chemdraw+xml",
     "chemical/x-cdxml" to "application/vnd.chemdraw+xml",
-    "application/vnd.etsi.tsl+xml" to
-        "application/vnd.etsi.tsl+xml",
     "application/etsi.tsl+xml" to
         "application/vnd.etsi.tsl+xml",
     "application/vnd.ms-wpl" to "application/smil+xml",
     "application/vnd.intu.qfx" to "application/x-ofx",
     "application/vnd.intu.qbo" to "application/x-ofx",
+    // The spellings a bill of materials, wireframe,
+    // accounts book or print ticket arrives under share
+    // the one root element, judged above, so the declared
+    // name is kept. A compressed accounts book is packed
+    // inside and is deliberately not claimed here.
+    "application/vnd.cyclonedx+xml" to
+        "application/vnd.cyclonedx+xml",
+    "application/cyclonedx+xml" to
+        "application/vnd.cyclonedx+xml",
+    "application/vnd.balsamiq.bmml+xml" to
+        "application/vnd.balsamiq.bmml+xml",
+    "application/bmml+xml" to
+        "application/vnd.balsamiq.bmml+xml",
+    "application/x-gnucash" to "application/x-gnucash",
+    "application/gnucash" to "application/x-gnucash",
+    "application/vnd.ms-printing.printticket+xml" to
+        "application/vnd.ms-printing.printticket+xml",
+    "application/printticket+xml" to
+        "application/vnd.ms-printing.printticket+xml",
 )
 
 /**
