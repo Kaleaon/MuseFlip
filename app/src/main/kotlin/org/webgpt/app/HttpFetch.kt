@@ -1413,6 +1413,17 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/xrd+xml" to listOf("xrd"),
     "application/samlmetadata+xml" to
         listOf("entitydescriptor", "entitiesdescriptor"),
+    // A presence document names itself by its presence
+    // root, a contact list by its resource-lists root, a
+    // list service by its rls-services root, and a
+    // watcher list by its watcherinfo root.
+    "application/pidf+xml" to listOf("presence"),
+    "application/resource-lists+xml" to
+        listOf("resource-lists"),
+    "application/rls-services+xml" to
+        listOf("rls-services"),
+    "application/watcherinfo+xml" to
+        listOf("watcherinfo"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3189,6 +3200,24 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/samlmetadata+xml",
     "application/x-samlmetadata+xml" to
         "application/samlmetadata+xml",
+    // The spellings a presence, contact-list, list-service
+    // or watcher-list document arrives under share the one
+    // root element, judged above, so the declared name is
+    // kept.
+    "application/pidf+xml" to "application/pidf+xml",
+    "application/x-pidf+xml" to "application/pidf+xml",
+    "application/resource-lists+xml" to
+        "application/resource-lists+xml",
+    "application/x-resource-lists+xml" to
+        "application/resource-lists+xml",
+    "application/rls-services+xml" to
+        "application/rls-services+xml",
+    "application/x-rls-services+xml" to
+        "application/rls-services+xml",
+    "application/watcherinfo+xml" to
+        "application/watcherinfo+xml",
+    "application/x-watcherinfo+xml" to
+        "application/watcherinfo+xml",
 )
 
 /**
