@@ -1638,6 +1638,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("assertion"),
     "application/load-control+xml" to
         listOf("load-control"),
+    // A sensor list names itself by its senml root, a
+    // module document by its module root, a location
+    // answer by its locationResponse root, and a
+    // configuration error by its xcap-error root.
+    "application/senml+xml" to listOf("senml"),
+    "application/yin+xml" to listOf("module"),
+    "application/held+xml" to listOf("locationresponse"),
+    "application/xcap-error+xml" to listOf("xcap-error"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3764,6 +3772,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/load-control+xml",
     "application/x-load-control+xml" to
         "application/load-control+xml",
+    // The spellings a sensor list, module document,
+    // location answer or configuration error arrives
+    // under share the one root element, judged above, so
+    // the declared name is kept.
+    "application/senml+xml" to "application/senml+xml",
+    "application/x-senml+xml" to "application/senml+xml",
+    "application/yin+xml" to "application/yin+xml",
+    "application/x-yin+xml" to "application/yin+xml",
+    "application/held+xml" to "application/held+xml",
+    "application/x-held+xml" to "application/held+xml",
+    "application/xcap-error+xml" to
+        "application/xcap-error+xml",
+    "application/x-xcap-error+xml" to
+        "application/xcap-error+xml",
 )
 
 /**
