@@ -1551,6 +1551,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
         listOf("knowledgeitem"),
     "application/vnd.ogc.wms_xml" to
         listOf("wms_capabilities", "wmt_ms_capabilities"),
+    // A wireless page names itself by its wml root, a
+    // user-interface document by its window root, a
+    // property list by its plist root, and a word-processor
+    // document by its abiword root.
+    "text/vnd.wap.wml" to listOf("wml"),
+    "application/vnd.mozilla.xul+xml" to listOf("window"),
+    "application/x-plist" to listOf("plist"),
+    "application/x-abiword" to listOf("abiword"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3545,6 +3553,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/vnd.ogc.wms_xml",
     "application/wms+xml" to
         "application/vnd.ogc.wms_xml",
+    // The spellings a wireless page, user-interface
+    // document, property list or word-processor document
+    // arrives under share the one root element, judged
+    // above, so the declared name is kept.
+    "text/vnd.wap.wml" to "text/vnd.wap.wml",
+    "application/vnd.wap.wml+xml" to "text/vnd.wap.wml",
+    "application/vnd.mozilla.xul+xml" to
+        "application/vnd.mozilla.xul+xml",
+    "application/x-xul+xml" to
+        "application/vnd.mozilla.xul+xml",
+    "application/x-plist" to "application/x-plist",
+    "application/plist" to "application/x-plist",
+    "application/x-abiword" to "application/x-abiword",
+    "application/abiword" to "application/x-abiword",
 )
 
 /**
