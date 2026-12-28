@@ -1443,6 +1443,14 @@ private val XML_KIND_ROOTS: Map<String, List<String>> = mapOf(
     "application/srgs+xml" to listOf("grammar"),
     "application/pls+xml" to listOf("lexicon"),
     "application/voicexml+xml" to listOf("vxml"),
+    // An emotion document names itself by its emotionml
+    // root, a pen-ink document by its ink root, an
+    // interpretation document by its emma root, and a
+    // call-control document by its ccxml root.
+    "application/emotionml+xml" to listOf("emotionml"),
+    "application/inkml+xml" to listOf("ink"),
+    "application/emma+xml" to listOf("emma"),
+    "application/ccxml+xml" to listOf("ccxml"),
 )
 
 /** The map, route, feed, scene, streaming, score or document kind named, or null. */
@@ -3271,6 +3279,20 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
         "application/voicexml+xml",
     "application/x-voicexml+xml" to
         "application/voicexml+xml",
+    // The spellings an emotion, pen-ink, interpretation
+    // or call-control document arrives under share the
+    // one root element, judged above, so the declared
+    // name is kept.
+    "application/emotionml+xml" to
+        "application/emotionml+xml",
+    "application/x-emotionml+xml" to
+        "application/emotionml+xml",
+    "application/inkml+xml" to "application/inkml+xml",
+    "application/x-inkml+xml" to "application/inkml+xml",
+    "application/emma+xml" to "application/emma+xml",
+    "application/x-emma+xml" to "application/emma+xml",
+    "application/ccxml+xml" to "application/ccxml+xml",
+    "application/x-ccxml+xml" to "application/ccxml+xml",
 )
 
 /**
