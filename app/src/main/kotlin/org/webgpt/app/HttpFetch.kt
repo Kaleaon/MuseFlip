@@ -296,6 +296,10 @@ internal fun sniffImageMime(prefix: ByteArray, length: Int): String? {
     for ((mime, signatures) in IMAGE_SIGNATURES) {
         if (signatures.any { signatureMatches(prefix, length, it) }) return mime
     }
+    // A DXF drawing is named with a picture type, like a
+    // DWG one, but its text opening is pairs of lines, not
+    // a signature, so it is judged by its pairs below.
+    if (dxfVerdict(prefix, length) == DXF_YES) return "image/vnd.dxf"
     if (looksLikeSvg(prefix, length)) return "image/svg+xml"
     return null
 }
@@ -330,6 +334,17 @@ internal fun resolveImageMime(
     // signature this app does not know.
     if (sniffFileMime(prefix, length) != null) return null
     val declared = declaredMime?.let { IMAGE_MIME_ALIASES[it] ?: it }
+    if (declared == "image/vnd.dxf") {
+        // Judged by its pairs, not a signature, so the
+        // signature table below cannot speak for it: a
+        // body that is not a drawing, nor the start of
+        // one, is refused under its claimed name.
+        return if (dxfVerdict(prefix, length) == DXF_COULD_BE) {
+            declared
+        } else {
+            null
+        }
+    }
     if (declared != null && declared in IMAGE_SIGNATURES) {
         val couldBeStart = IMAGE_SIGNATURES.getValue(declared).any { signature ->
             length < signature.size &&
@@ -707,6 +722,13 @@ private fun couldBeFileKindStart(
     // one, or whose info is no dictionary, does not.
     if (kind == "application/x-bittorrent") {
         return torrentVerdict(prefix, length) == TORRENT_COULD_BE
+    }
+    // A DXF drawing cut off inside its binary sentinel,
+    // a comment pair, or the section opening that follows
+    // still names itself as far as it goes; a first pair
+    // that is neither a comment nor that opening does not.
+    if (kind == "image/vnd.dxf") {
+        return dxfVerdict(prefix, length) == DXF_COULD_BE
     }
     val signatures = FILE_SIGNATURES[kind] ?: return false
     return signatures.any { signature ->
@@ -1129,6 +1151,133 @@ private fun looksLikeAss(prefix: ByteArray, length: Int): Boolean =
  */
 private fun looksLikeM3u(prefix: ByteArray, length: Int): Boolean =
     matchesTextKindOpening(prefix, length, "#extm3u")
+
+private const val DXF_NO = 0
+private const val DXF_YES = 1
+private const val DXF_COULD_BE = 2
+
+/** The sentinel a binary DXF drawing opens with, whole. */
+private val DXF_BINARY_SENTINEL: List<Int> =
+    "AutoCAD Binary DXF".map { it.code } +
+        listOf(0x0D, 0x0A, 0x1A, 0x00)
+
+/**
+ * A DXF drawing opening, in either encoding. The binary
+ * kind opens with its sentinel whole. The text kind is
+ * pairs of lines -- a group code, then its value -- and
+ * opens with comment pairs (code 999) at most, then the
+ * section opening: code 0 naming SECTION, code 2 naming
+ * the section. That shape is what tells it from a plain
+ * text error answer, whose first lines are no such pairs.
+ * A body cut off inside the sentinel, a comment pair or
+ * the section opening could still be one; a first pair
+ * that is neither a comment nor that opening could not.
+ */
+private fun dxfVerdict(prefix: ByteArray, length: Int): Int {
+    if (length == 0) return DXF_NO
+    if (signatureMatches(prefix, length, DXF_BINARY_SENTINEL)) {
+        return DXF_YES
+    }
+    if (length < DXF_BINARY_SENTINEL.size &&
+        signatureStartMatches(prefix, length, DXF_BINARY_SENTINEL)
+    ) {
+        return DXF_COULD_BE
+    }
+    val start = textKindStart(prefix, length)
+    if (start >= length) return DXF_NO
+    // The opening lines, each with whether its line ending
+    // arrived: a last line without one may still grow.
+    val lines = mutableListOf<Pair<String, Boolean>>()
+    var at = start
+    while (at < length && lines.size < 80) {
+        var end = at
+        while (end < length && prefix[end] != '\n'.code.toByte()) end++
+        val ended = end < length
+        var lineEnd = end
+        if (lineEnd > at && prefix[lineEnd - 1] == '\r'.code.toByte()) {
+            lineEnd--
+        }
+        val line = buildString(lineEnd - at) {
+            for (i in at until lineEnd) {
+                append((prefix[i].toInt() and 0xFF).toChar())
+            }
+        }
+        lines += line to ended
+        at = end + 1
+    }
+    var index = 0
+    var comments = 0
+    while (true) {
+        if (index >= lines.size) return DXF_COULD_BE
+        val (codeLine, codeEnded) = lines[index]
+        val codeText = codeLine.trim(' ', '\t')
+        if (codeText.isEmpty() || codeText.any { it !in '0'..'9' }) {
+            return if (!codeEnded && codeText.isEmpty()) {
+                DXF_COULD_BE
+            } else {
+                DXF_NO
+            }
+        }
+        if (!codeEnded) {
+            // A code line still arriving counts only while
+            // it could still become a comment or the
+            // section opening's code.
+            return if (codeText in setOf("0", "9", "99", "999")) {
+                DXF_COULD_BE
+            } else {
+                DXF_NO
+            }
+        }
+        val code = codeText.toIntOrNull() ?: return DXF_NO
+        if (code != 999 && code != 0) return DXF_NO
+        if (index + 1 >= lines.size) return DXF_COULD_BE
+        val (valueLine, valueEnded) = lines[index + 1]
+        val value = valueLine.trim(' ', '\t')
+        if (code == 999) {
+            comments++
+            if (comments > 32) return DXF_NO
+            if (!valueEnded) return DXF_COULD_BE
+            index += 2
+            continue
+        }
+        if (!value.equals("SECTION", ignoreCase = true)) {
+            return if (!valueEnded && value.isNotEmpty() &&
+                "SECTION".startsWith(value.uppercase(Locale.ROOT))
+            ) {
+                DXF_COULD_BE
+            } else {
+                DXF_NO
+            }
+        }
+        if (!valueEnded) return DXF_COULD_BE
+        // The section's own name pair must follow.
+        if (index + 2 >= lines.size) return DXF_COULD_BE
+        val (nameCodeLine, nameCodeEnded) = lines[index + 2]
+        val nameCode = nameCodeLine.trim(' ', '\t')
+        if (!nameCodeEnded) {
+            return if (nameCode.isEmpty() || nameCode == "2") {
+                DXF_COULD_BE
+            } else {
+                DXF_NO
+            }
+        }
+        if (nameCode != "2") return DXF_NO
+        if (index + 3 >= lines.size) return DXF_COULD_BE
+        val (nameLine, nameEnded) = lines[index + 3]
+        val name = nameLine.trim(' ', '\t')
+        if (name.isEmpty() ||
+            name.any { it !in 'A'..'Z' && it !in 'a'..'z' &&
+                it !in '0'..'9' && it != '_' }
+        ) {
+            return if (!nameEnded && name.isEmpty()) {
+                DXF_COULD_BE
+            } else {
+                DXF_NO
+            }
+        }
+        return if (nameEnded) DXF_YES else DXF_COULD_BE
+    }
+}
 
 /**
  * [opening] whole at a text kind's start, ended by its
@@ -2114,9 +2263,9 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
     // model opens with the standard's own number. The
     // scene kinds with no opening of their own stay
     // unjudged rather than guessed at: a mesh in the
-    // plain-text or raw-triangle spellings, and the XML
-    // scene kinds, open the way an honest file and an
-    // error answer alike can.
+    // raw-triangle spelling, and the XML scene kinds,
+    // open the way an honest file and an error answer
+    // alike can.
     "application/vnd.autodesk.fbx" to listOf(
         asciiSignature("Kaydara FBX Binary  ") +
             listOf(0, 0x1A, 0),
@@ -2132,6 +2281,19 @@ private val FILE_SIGNATURES: Map<String, List<List<Int>>> = mapOf(
         asciiSignature("#VRML Draft #2 V2.0 utf8"),
     ),
     "application/step" to listOf(asciiSignature("ISO-10303-21;")),
+    // A polygon mesh names itself and its encoding in
+    // its first two lines, in the text and binary kinds
+    // alike, so either line ending is judged whole: a
+    // text file that merely starts with the word is not
+    // claimed as one.
+    "model/ply" to listOf(
+        asciiSignature("ply\nformat ascii "),
+        asciiSignature("ply\r\nformat ascii "),
+        asciiSignature("ply\nformat binary_little_endian "),
+        asciiSignature("ply\r\nformat binary_little_endian "),
+        asciiSignature("ply\nformat binary_big_endian "),
+        asciiSignature("ply\r\nformat binary_big_endian "),
+    ),
     // Tracker and chiptune music files name themselves too,
     // and a claimed one whose bytes name none of these is an
     // error answer, not a song to hand a player that would
@@ -2490,11 +2652,11 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-gguf" to "application/x-gguf",
     "model/gltf-binary" to "model/gltf-binary",
     "application/x-blender" to "application/x-blender",
-    // A Photoshop document and a DWG drawing are named with
-    // picture types, so their signatures live with the
-    // pictures below; these spellings are the ones that
-    // arrive as plain downloads, and they share the family
-    // so the declared name is kept.
+    // A Photoshop document and the DWG and DXF drawings
+    // are named with picture types, so their openings are
+    // judged with the pictures below; these spellings are
+    // the ones that arrive as plain downloads, and they
+    // share the family so the declared name is kept.
     "image/vnd.adobe.photoshop" to "image/vnd.adobe.photoshop",
     "application/x-photoshop" to "image/vnd.adobe.photoshop",
     "application/photoshop" to "image/vnd.adobe.photoshop",
@@ -2503,6 +2665,10 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/x-acad" to "image/vnd.dwg",
     "application/dwg" to "image/vnd.dwg",
     "application/x-dwg" to "image/vnd.dwg",
+    "image/vnd.dxf" to "image/vnd.dxf",
+    "image/x-dxf" to "image/vnd.dxf",
+    "application/dxf" to "image/vnd.dxf",
+    "application/x-dxf" to "image/vnd.dxf",
     "application/x-qemu-disk" to "application/x-qemu-disk",
     "application/x-qcow2" to "application/x-qemu-disk",
     "application/x-vhdx" to "application/x-vhdx",
@@ -2576,6 +2742,9 @@ private val FILE_KIND_GROUPS: Map<String, String> = mapOf(
     "application/step" to "application/step",
     "model/step" to "application/step",
     "application/x-step" to "application/step",
+    "model/ply" to "model/ply",
+    "model/x-ply" to "model/ply",
+    "application/x-ply" to "model/ply",
     // A packaged scene and a 3D-printing model are zip
     // archives inside, so they share that opening and
     // keep their declared name instead of being renamed
@@ -3010,6 +3179,7 @@ private val IMAGE_MIME_ALIASES = mapOf(
     "image/x-pgm" to "image/x-portable-graymap",
     "image/x-ppm" to "image/x-portable-pixmap",
     "image/x-pam" to "image/x-portable-anymap",
+    "image/x-dxf" to "image/vnd.dxf",
 )
 
 /**
