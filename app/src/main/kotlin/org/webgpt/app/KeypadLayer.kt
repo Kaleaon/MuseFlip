@@ -814,8 +814,8 @@ internal class KeypadLayer(
     }
 
     /**
-     * Menu Mute/unmute player and Player speed: the other two
-     * controls a player's own chrome hides behind touch. Same
+     * Menu Mute/unmute player, Player volume and Player speed:
+     * the controls a player's own chrome hides behind touch. Same
      * target choice as the seek rows (highlighted, else playing,
      * else first real player); the helper answers with the state
      * it actually landed in, so the toast never claims a mute or
@@ -833,6 +833,39 @@ internal class KeypadLayer(
                     toast(activity.getString(R.string.keypad_media_unmuted))
                 "media:none" ->
                     toast(activity.getString(R.string.keypad_media_none))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
+    /**
+     * Menu Player volume up/down: mute alone is all-or-nothing,
+     * and the level slider is a touch target. Ten percent a press,
+     * same target choice as the other player rows; a volume press
+     * on a muted player unmutes it, volume down to nothing silences it,
+     * and either end says so instead of pressing into the wall.
+     * The helper answers with the level actually landed on.
+     */
+    private fun mediaVolume(up: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (up) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaVolume(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val level = result.removePrefix("media:volume:")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:volume-edge:max" ->
+                    toast(activity.getString(R.string.keypad_media_volume_max))
+                result == "media:volume-edge:min" ->
+                    toast(activity.getString(R.string.keypad_media_volume_min))
+                result == "media:volume:0" ->
+                    toast(activity.getString(R.string.keypad_media_volume_silent))
+                result.startsWith("media:volume:") && level.isNotEmpty() ->
+                    toast(activity.getString(R.string.keypad_media_volume, level))
                 else ->
                     toast(activity.getString(R.string.keypad_media_control_failed))
             }
@@ -1303,9 +1336,12 @@ internal class KeypadLayer(
             // other reading jumps.
             R.string.keypad_menu_media_back to { mediaSeek(forward = false) },
             R.string.keypad_menu_media_forward to { mediaSeek(forward = true) },
-            // Mute and speed are the other touch-only player controls;
-            // they keep the seek rows company in Reading and finding.
+            // Mute, volume and speed are the other touch-only player
+            // controls; they keep the seek rows company in Reading
+            // and finding.
             R.string.keypad_menu_media_mute to { mediaMute() },
+            R.string.keypad_menu_media_volume_up to { mediaVolume(up = true) },
+            R.string.keypad_menu_media_volume_down to { mediaVolume(up = false) },
             R.string.keypad_menu_media_speed to { mediaSpeed() },
             R.string.keypad_menu_find to { findInPage() },
         )
@@ -1469,7 +1505,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty-seven rows, plus up to three that only appear while
+        // Fifty-nine rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1520,6 +1556,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_back,
                 R.string.keypad_menu_media_forward,
                 R.string.keypad_menu_media_mute,
+                R.string.keypad_menu_media_volume_up,
+                R.string.keypad_menu_media_volume_down,
                 R.string.keypad_menu_media_speed,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
@@ -3248,7 +3286,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaSpeed) return;
+              if (window.__flipgpt && window.__flipgpt.mediaVolume) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3506,7 +3544,7 @@ internal class KeypadLayer(
               // one first, else the one actually playing, else the
               // first player with a real size (the same bar the
               // stepping walk uses, so a background sound is never
-              // the target). Shared by seek, mute and speed.
+              // the target). Shared by seek, mute, volume and speed.
               function playerTarget() {
                 function isPlayer(el) {
                   var t = (el && el.tagName || '').toLowerCase();
@@ -3528,7 +3566,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaSpeed: true,
+                mediaVolume: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -3850,6 +3888,41 @@ internal class KeypadLayer(
                   }
                   if (!isEditable(document.activeElement)) mark(target);
                   return want ? 'media:muted' : 'media:unmuted';
+                },
+                // Menu Player volume up/down: ten percent a press
+                // on the same target as mute, stepping from the
+                // level the player holds. A volume press unmutes
+                // (the way a television volume key does), stepping
+                // down to nothing mutes, so the mute row and this
+                // one never disagree about whether sound is on.
+                // Either end is named instead of pressing into
+                // the wall, and the answer carries the level
+                // actually landed on.
+                mediaVolume: function (dir) {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var now = target.volume;
+                  if (typeof now !== 'number' || isNaN(now)) now = 1;
+                  now = Math.max(0, Math.min(1, now));
+                  var wanted = Math.round((now + (dir < 0 ? -0.1 : 0.1)) * 10) / 10;
+                  wanted = Math.max(0, Math.min(1, wanted));
+                  if (wanted === now && !!target.muted === (wanted === 0)) {
+                    return 'media:volume-edge:' + (dir < 0 ? 'min' : 'max');
+                  }
+                  try {
+                    target.volume = wanted;
+                    target.muted = wanted === 0;
+                  } catch (e) {
+                    return 'media:control-failed';
+                  }
+                  var landed = target.volume;
+                  if (typeof landed !== 'number' || isNaN(landed) ||
+                      Math.abs(landed - wanted) > 0.01 ||
+                      !!target.muted !== (wanted === 0)) {
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  return 'media:volume:' + Math.round(landed * 100);
                 },
                 // Menu Player speed: cycles the usual ladder and
                 // wraps, like Center on a dropdown. The answer
