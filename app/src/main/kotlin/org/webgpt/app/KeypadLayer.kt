@@ -2845,6 +2845,14 @@ internal class KeypadLayer(
             // missing service from a job still waiting.
             // Existing rows keep their places.
             R.string.keypad_menu_printing to { showPrinting() },
+            // Spell checker keeps Printing company at the end
+            // of App and account: whether spell checking is
+            // turned on, whether a checker is chosen and how
+            // many checker services there are, instead of
+            // words never being checked and no way to tell a
+            // missing checker from one never chosen.
+            // Existing rows keep their places.
+            R.string.keypad_menu_spell_checker to { showSpellChecker() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2950,7 +2958,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and twenty-three rows, plus up to three that only appear while
+        // One hundred and twenty-four rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3118,6 +3126,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_autofill,
                 R.string.keypad_menu_file_picker,
                 R.string.keypad_menu_printing,
+                R.string.keypad_menu_spell_checker,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -7387,6 +7396,94 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_printing_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Spell checker: whether spell checking is turned
+     * on, whether a checker is chosen and how many checker
+     * services there are, in one D-pad-scrollable dialog
+     * with Copy on the positive button. Words never being
+     * checked are otherwise a guess between spell checking
+     * turned off, no checker chosen and no checker fitted.
+     * Nothing here checks spelling, shows typed words or
+     * changes a setting; services are counted by package,
+     * never named, and the chosen checker is only ever
+     * asked whether one is set, never read out. Every
+     * lookup fails soft to unknown instead of closing the
+     * app over a status, and the text copied is the text
+     * shown.
+     */
+    private fun showSpellChecker() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun yesNo(value: Boolean?): String = activity.getString(
+            when (value) {
+                true -> R.string.keypad_spell_checker_yes
+                false -> R.string.keypad_spell_checker_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        // The setting names are not public constants, so
+        // they are spelled out; reading them is all that
+        // happens here, and only presence is ever shown
+        // for the chosen checker, never its value.
+        val turnedOn = yesNo(
+            runCatching {
+                Settings.Secure.getInt(
+                    activity.contentResolver,
+                    "spell_checker_enabled",
+                ) != 0
+            }.getOrNull()
+        )
+        val chosen = yesNo(
+            runCatching {
+                !Settings.Secure.getString(
+                    activity.contentResolver,
+                    "selected_spell_checker",
+                ).isNullOrEmpty()
+            }.getOrNull()
+        )
+        val services = runCatching {
+            activity.packageManager.queryIntentServices(
+                Intent("android.service.textservice.SpellCheckerService"),
+                PackageManager.MATCH_ALL,
+            ).map { it.serviceInfo.packageName }
+                .distinct().size.toString()
+        }.getOrNull() ?: unknown
+        val details = activity.getString(
+            R.string.keypad_spell_checker_body,
+            turnedOn,
+            chosen,
+            services,
+            activity.getString(R.string.keypad_spell_checker_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_spell_checker_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_spell_checker)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_spell_checker_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_spell_checker_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_spell_checker_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.

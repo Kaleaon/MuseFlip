@@ -106,6 +106,12 @@
         <intent>
             <action android:name="android.printservice.PrintService"/>
         </intent>
+        <!-- Spell checker status counts checker services without
+             naming them; Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.service.textservice.SpellCheckerService"/>
+        </intent>
     </queries>
 
     <application
