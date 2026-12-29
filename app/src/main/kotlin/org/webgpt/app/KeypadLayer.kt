@@ -758,6 +758,34 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Play/pause player: Center plays or pauses a highlighted
+     * player, but a player that is playing off-highlight (started
+     * before the highlight walked away, or by the page itself) had
+     * no keypad way to stop it short of hunting it down first. The
+     * helper acts on the highlighted player, else the one playing,
+     * else the first real player, and answers with the state it
+     * landed in so the toast never claims playback the player
+     * refused.
+     */
+    private fun mediaPlayPause() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaPlayPause();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "media:playing" ->
+                    toast(activity.getString(R.string.keypad_media_playing_menu))
+                "media:paused" ->
+                    toast(activity.getString(R.string.keypad_media_paused_menu))
+                "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_failed))
+            }
+        }
+    }
+
+    /**
      * Menu Back/Forward 10 seconds: Center can play or pause a
      * highlighted player, but its seek bar is a touch target, so
      * missing a sentence meant starting over. The helper seeks the
@@ -1438,15 +1466,17 @@ internal class KeypadLayer(
             // line, and D-pad scrolling alone is dozens of presses.
             R.string.keypad_menu_prev_message to { jumpMessage(next = false) },
             R.string.keypad_menu_next_message to { jumpMessage(next = true) },
-            // Center plays or pauses a highlighted player; its seek
-            // bar is a touch target, so jumping back for a missed
-            // sentence (or past an intro) lives here, beside the
-            // other reading jumps.
+            // Center plays or pauses a highlighted player, but a
+            // player playing off-highlight had no keypad stop short
+            // of hunting it down; Play/pause leads the Player group,
+            // and its seek bar is a touch target, so jumping back
+            // for a missed sentence (or past an intro) lives here too.
+            R.string.keypad_menu_media_play_pause to { mediaPlayPause() },
             R.string.keypad_menu_media_back to { mediaSeek(forward = false) },
             R.string.keypad_menu_media_forward to { mediaSeek(forward = true) },
             // Mute, volume, speed, restart and loop are the other
             // touch-only player controls; they keep the seek rows
-            // company in Reading and finding.
+            // company in Player.
             R.string.keypad_menu_media_mute to { mediaMute() },
             R.string.keypad_menu_media_volume_up to { mediaVolume(up = true) },
             R.string.keypad_menu_media_volume_down to { mediaVolume(up = false) },
@@ -1457,7 +1487,7 @@ internal class KeypadLayer(
             // seconds at a time to the start is no way to restart.
             R.string.keypad_menu_media_restart to { mediaRestart() },
             R.string.keypad_menu_media_loop to { mediaLoop() },
-            // Captions keep loop company: the CC button is the last
+            // Captions keep loop company: the CC button is a
             // touch-only player control, and with the sound down it
             // is how a clip stays followable on this screen.
             R.string.keypad_menu_media_captions to { mediaCaptions() },
@@ -1623,12 +1653,12 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-two rows, plus up to three that only appear while
+        // Sixty-three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
-        // sits in six groups, so the main menu is fifteen rows and no
+        // sits in seven groups, so the main menu is sixteen rows and no
         // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
@@ -1671,15 +1701,6 @@ internal class KeypadLayer(
                 R.string.keypad_menu_group_reading,
                 R.string.keypad_menu_prev_message,
                 R.string.keypad_menu_next_message,
-                R.string.keypad_menu_media_back,
-                R.string.keypad_menu_media_forward,
-                R.string.keypad_menu_media_mute,
-                R.string.keypad_menu_media_volume_up,
-                R.string.keypad_menu_media_volume_down,
-                R.string.keypad_menu_media_speed,
-                R.string.keypad_menu_media_restart,
-                R.string.keypad_menu_media_loop,
-                R.string.keypad_menu_media_captions,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -1691,6 +1712,24 @@ internal class KeypadLayer(
                 R.string.keypad_menu_cut,
                 R.string.keypad_menu_undo,
                 R.string.keypad_menu_redo,
+            ),
+            // The player rows outgrew Reading and finding (fifteen
+            // rows with the conditional Clear find, at the cap), so
+            // they sit in their own group. It goes after Editing so
+            // the main-menu keys people already have (0 Reply
+            // actions, * Reading and finding, # Editing) stay put.
+            group(
+                R.string.keypad_menu_group_player,
+                R.string.keypad_menu_media_play_pause,
+                R.string.keypad_menu_media_back,
+                R.string.keypad_menu_media_forward,
+                R.string.keypad_menu_media_mute,
+                R.string.keypad_menu_media_volume_up,
+                R.string.keypad_menu_media_volume_down,
+                R.string.keypad_menu_media_speed,
+                R.string.keypad_menu_media_restart,
+                R.string.keypad_menu_media_loop,
+                R.string.keypad_menu_media_captions,
             ),
             group(
                 R.string.keypad_menu_group_view,
@@ -3407,7 +3446,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaCaptions) return;
+              if (window.__flipgpt && window.__flipgpt.mediaPlayPause) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3935,6 +3974,36 @@ internal class KeypadLayer(
                   cur.click();
                   afterClick(cur);
                   return 'clicked';
+                },
+                mediaPlayPause: function () {
+                  // The menu's Play/pause player. Center only reaches
+                  // a highlighted player; this reaches the highlighted
+                  // one, else the one playing, else the first real
+                  // player (playerTarget, shared with the other player
+                  // rows), so a clip playing off-highlight can be
+                  // stopped without hunting it down first. The answer
+                  // names the state landed in, so a player that would
+                  // not play is reported instead of claimed.
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var wasPaused = target.paused || target.ended;
+                  try {
+                    if (wasPaused) {
+                      var started = target.play();
+                      if (started && started.catch) {
+                        started.catch(function () {});
+                      }
+                    } else {
+                      target.pause();
+                    }
+                  } catch (e) {
+                    return 'media:failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  if (!wasPaused) {
+                    return target.paused ? 'media:paused' : 'media:failed';
+                  }
+                  return target.paused ? 'media:failed' : 'media:playing';
                 },
                 mediaSeek: function (dir) {
                   // The menu's Back/Forward 10 seconds. Center plays
