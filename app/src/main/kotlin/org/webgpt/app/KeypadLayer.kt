@@ -1,5 +1,6 @@
 package org.webgpt.app
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import android.print.PrintManager
+import android.provider.Settings
 import android.text.InputType
 import android.text.format.Formatter
 import android.util.Log
@@ -2699,8 +2701,15 @@ internal class KeypadLayer(
             // Clear page cache row that frees part of it. Existing
             // rows keep their places.
             R.string.keypad_menu_storage to { showStorageUsed() },
+            // Permissions keeps Storage used company at the end of
+            // App and account: whether the microphone, camera,
+            // Download folder and installing updates are allowed,
+            // instead of a dead voice button and a hunt through
+            // Android Settings to learn why. Existing rows keep
+            // their places.
+            R.string.keypad_menu_permissions to { showPermissions() },
         )
-        // Ninety-six rows, plus up to three that only appear while
+        // Ninety-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2851,6 +2860,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
                 R.string.keypad_menu_storage,
+                R.string.keypad_menu_permissions,
             ),
         )
         // A row added later without a group must not become
@@ -4589,6 +4599,95 @@ internal class KeypadLayer(
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Permissions: whether Android lets MuseFlip use the
+     * microphone (voice), camera (photo attach), Download folder
+     * (saving files, Android 9 and below) and install updates, in
+     * one D-pad-scrollable dialog, with Android app settings on
+     * the positive button. Until now the only way to learn a
+     * denied microphone was a dead voice button and a walk through
+     * Android Settings, Apps, MuseFlip, Permissions by hand --
+     * exactly the hunt the menu exists to save. Nothing here asks
+     * for a permission or changes one: the ask still happens at
+     * first voice or camera use, and changing a choice stays in
+     * Android app settings, one press away. Every lookup fails
+     * soft: a check that cannot run reads not allowed, the safe
+     * side, instead of closing the app over a status.
+     */
+    private fun showPermissions() {
+        fun state(allowed: Boolean): String = activity.getString(
+            if (allowed) {
+                R.string.keypad_permissions_allowed
+            } else {
+                R.string.keypad_permissions_not_allowed
+            }
+        )
+        val notNeeded =
+            activity.getString(R.string.keypad_permissions_not_needed)
+        val details = activity.getString(
+            R.string.keypad_permissions_body,
+            state(activity.hasPermission(Manifest.permission.RECORD_AUDIO)),
+            state(activity.hasPermission(Manifest.permission.CAMERA)),
+            // WRITE_EXTERNAL_STORAGE stops at Android 9 (maxSdk 28
+            // in the manifest); newer Android saves through
+            // MediaStore and never asks.
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                state(
+                    activity.hasPermission(
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    )
+                )
+            } else {
+                notNeeded
+            },
+            // Installing updates is gated per app from Android 8;
+            // before that there is no per-app choice to report.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                state(
+                    runCatching {
+                        activity.packageManager.canRequestPackageInstalls()
+                    }.getOrDefault(false)
+                )
+            } else {
+                notNeeded
+            },
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_permissions_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_permissions)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_permissions_open) { _, _ ->
+                try {
+                    activity.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${activity.packageName}"),
+                        )
+                    )
+                } catch (t: Throwable) {
+                    toast(
+                        activity.getString(
+                            R.string.keypad_permissions_open_failed
+                        )
+                    )
+                }
+            }
+            .setNegativeButton(R.string.keypad_permissions_ok, null)
+            .showOrNull()
+            // 1 opens Android app settings and 2 closes, matching
+            // the numbers in the button labels; right softkey
+            // still cancels.
             ?.buttonsByNumber(
                 DialogInterface.BUTTON_POSITIVE,
                 DialogInterface.BUTTON_NEGATIVE,
