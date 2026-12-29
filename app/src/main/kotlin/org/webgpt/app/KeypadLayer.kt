@@ -1132,6 +1132,61 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Player next chapter: a long recording's chapter list is
+     * behind its touch chrome, and stepping forward ten seconds at
+     * a time is no way to reach the next section. Same target
+     * choice as the other player rows; the helper reads the
+     * chapter track the player carries (captions deliberately
+     * skip that kind), jumps to the next chapter start, and
+     * answers with the chapter it landed on, so a player with no
+     * chapters, or already in its last one, says so instead of
+     * claiming a jump that never happened.
+     */
+    private fun mediaChapter() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaChapter();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val parts = result.split(":", limit = 4)
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:no-chapters" ->
+                    toast(activity.getString(R.string.keypad_media_no_chapters))
+                result == "media:last-chapter" ->
+                    toast(activity.getString(R.string.keypad_media_last_chapter))
+                result == "media:unready" ->
+                    toast(activity.getString(R.string.keypad_media_unready))
+                result == "media:seek-failed" ->
+                    toast(activity.getString(R.string.keypad_media_seek_failed))
+                parts.size == 4 && parts[0] == "media" &&
+                    parts[1] == "chapter" -> {
+                    val at = parts[2].toLongOrNull()
+                    val title = parts[3].trim()
+                    if (at == null || title.isEmpty()) {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_control_failed
+                            )
+                        )
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_chapter,
+                                title,
+                                formatMediaTime(at),
+                            )
+                        )
+                    }
+                }
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1606,6 +1661,12 @@ internal class KeypadLayer(
             // squinting at its own time readout or nudging it to find
             // out. Existing Player rows keep their places.
             R.string.keypad_menu_media_position to { mediaPosition() },
+            // Next chapter keeps position company at the end of
+            // Player: the chapter list sits behind touch chrome,
+            // and ten-second steps are no way to reach the next
+            // section of a long recording. Existing rows keep
+            // their places.
+            R.string.keypad_menu_media_chapter to { mediaChapter() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1768,7 +1829,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-five rows, plus up to three that only appear while
+        // Sixty-six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1847,6 +1908,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_captions,
                 R.string.keypad_menu_media_fullscreen,
                 R.string.keypad_menu_media_position,
+                R.string.keypad_menu_media_chapter,
             ),
             group(
                 R.string.keypad_menu_group_view,
@@ -3563,7 +3625,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaPosition) return;
+              if (window.__flipgpt && window.__flipgpt.mediaChapter) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4451,6 +4513,69 @@ internal class KeypadLayer(
                   return 'media:position:' + Math.floor(now) + ':' +
                     (isFinite(total) ? Math.floor(total) : 'live') +
                     ':' + state;
+                },
+                // Menu Player next chapter: reads the chapter
+                // track the player carries (the captions row
+                // deliberately skips that kind) and jumps to the
+                // next chapter start past where the player sits.
+                // A disabled chapter track is switched to hidden
+                // so its cues load without showing. The answer
+                // names the chapter landed on; no chapters, or
+                // already in the last one, is reported instead
+                // of claimed.
+                mediaChapter: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var now = target.currentTime;
+                  if (typeof now !== 'number' || isNaN(now)) {
+                    return 'media:unready';
+                  }
+                  var all = target.textTracks;
+                  var cues = [];
+                  if (all) {
+                    for (var i = 0; i < all.length; i++) {
+                      var kind = (all[i].kind || '').toLowerCase();
+                      if (kind !== 'chapters') continue;
+                      try {
+                        if (all[i].mode === 'disabled') {
+                          all[i].mode = 'hidden';
+                        }
+                      } catch (e) {}
+                      var list = all[i].cues;
+                      if (!list) continue;
+                      for (var j = 0; j < list.length; j++) {
+                        var start = list[j].startTime;
+                        if (typeof start !== 'number' ||
+                            isNaN(start) || start < 0) continue;
+                        var title = String(list[j].text || '')
+                          .replace(/<[^>]*>/g, ' ')
+                          .replace(/[:\r\n]+/g, ' ')
+                          .replace(/\s+/g, ' ').trim().slice(0, 40);
+                        cues.push({start: start, title: title});
+                      }
+                    }
+                  }
+                  if (!cues.length) return 'media:no-chapters';
+                  cues.sort(function (a, b) { return a.start - b.start; });
+                  var next = null;
+                  for (var m = 0; m < cues.length; m++) {
+                    if (cues[m].start > now + 1) {
+                      next = cues[m];
+                      next.index = m;
+                      break;
+                    }
+                  }
+                  if (!next) return 'media:last-chapter';
+                  try {
+                    target.currentTime = next.start;
+                  } catch (e) {
+                    return 'media:seek-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  var at = target.currentTime;
+                  if (typeof at !== 'number' || isNaN(at)) at = next.start;
+                  return 'media:chapter:' + Math.floor(at) + ':' +
+                    (next.title || ('chapter ' + (next.index + 1)));
                 },
                 focusComposer: function () {
                   var el = composer();
