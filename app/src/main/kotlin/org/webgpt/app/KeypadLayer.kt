@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.media.AudioManager
@@ -2873,8 +2874,16 @@ internal class KeypadLayer(
             // not connect and no way to see which switch did
             // it. Existing rows keep their places.
             R.string.keypad_menu_bluetooth to { showBluetooth() },
+            // Camera keeps Bluetooth company at the end of
+            // Phone and system: how many cameras this phone
+            // has and whether a front camera, flash and
+            // autofocus are fitted, instead of an Attach
+            // photo that fails and no way to see whether
+            // the camera or the permission is why.
+            // Existing rows keep their places.
+            R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and fourteen rows, plus up to three that only appear while
+        // One hundred and fifteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3055,6 +3064,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_location,
                 R.string.keypad_menu_security,
                 R.string.keypad_menu_bluetooth,
+                R.string.keypad_menu_camera,
             ),
         )
         // A row added later without a group must not become
@@ -6504,6 +6514,78 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_bluetooth_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Camera: how many cameras this phone has and
+     * whether a front camera, flash and autofocus are
+     * fitted, in one D-pad-scrollable dialog with Copy on
+     * the positive button. Attaching a photo that fails is
+     * otherwise a guess between the camera and the
+     * permission (Permissions in this menu names that
+     * half). Nothing here opens a camera, takes a photo,
+     * asks for the camera permission or changes a
+     * setting; only the count and the fitted kinds are
+     * named, never a camera name or a photo. Every
+     * lookup fails soft to unknown instead of closing
+     * the app over a status, and the text copied is the
+     * text shown.
+     */
+    private fun showCamera() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun fitted(value: Boolean?): String = value?.let { isFitted ->
+            activity.getString(
+                if (isFitted) {
+                    R.string.keypad_sensors_present
+                } else {
+                    R.string.keypad_sensors_absent
+                }
+            )
+        } ?: unknown
+        fun feature(name: String): Boolean? = runCatching {
+            activity.packageManager.hasSystemFeature(name)
+        }.getOrNull()
+        val count = runCatching {
+            (activity.getSystemService(Context.CAMERA_SERVICE)
+                as? CameraManager)?.cameraIdList?.size?.toString()
+        }.getOrNull() ?: unknown
+        val details = activity.getString(
+            R.string.keypad_camera_body,
+            count,
+            fitted(feature(PackageManager.FEATURE_CAMERA_ANY)),
+            fitted(feature(PackageManager.FEATURE_CAMERA_FRONT)),
+            fitted(feature(PackageManager.FEATURE_CAMERA_FLASH)),
+            fitted(feature(PackageManager.FEATURE_CAMERA_AUTOFOCUS)),
+            activity.getString(R.string.keypad_camera_not_taken),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_camera_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_camera)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_camera_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_camera_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_camera_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
