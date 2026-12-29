@@ -2105,7 +2105,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventy-four rows, plus up to three that only appear while
+        // Seventy-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2159,6 +2159,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_code,
                 R.string.keypad_menu_prev_table,
                 R.string.keypad_menu_next_table,
+                R.string.keypad_menu_prev_list,
+                R.string.keypad_menu_next_list,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
