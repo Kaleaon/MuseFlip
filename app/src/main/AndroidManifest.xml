@@ -140,6 +140,14 @@
             <action android:name="android.intent.action.DIAL"/>
             <data android:scheme="tel"/>
         </intent>
+        <!-- Text message app status counts apps that can
+             write a text message without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="smsto"/>
+        </intent>
     </queries>
 
     <application
