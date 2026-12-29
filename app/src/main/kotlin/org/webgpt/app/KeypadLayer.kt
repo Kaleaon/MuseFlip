@@ -1583,6 +1583,45 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Copy last code block: take the newest code block in the
+     * chat onto the clipboard, so carrying code elsewhere does not
+     * mean stepping the highlight back onto the page's small
+     * copy-code button — and Copy last reply takes the whole reply,
+     * prose and all. The helper only reads a real pre block (inline
+     * code in a sentence never counts), the lowest one loaded, with
+     * any button living inside it left out of the text; the code
+     * itself is never named in the toast, only its line count.
+     */
+    private fun copyLastCodeBlock() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.copyLastCodeBlock();"
+        ) { value ->
+            val result = parseJsString(value)
+            val payload = result?.takeIf { it.startsWith("code:") }
+                ?.removePrefix("code:")
+            when {
+                payload.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_copy_code_none))
+                activity.copyText(payload) -> {
+                    val lines = payload.count { it == '\n' } + 1
+                    toast(
+                        activity.getString(
+                            if (lines == 1) {
+                                R.string.keypad_copy_code_done_one
+                            } else {
+                                R.string.keypad_copy_code_done
+                            },
+                            lines,
+                        )
+                    )
+                }
+                else -> toast(activity.getString(R.string.keypad_copy_failed))
+            }
+        }
+    }
+
+    /**
      * Menu Previous/Next message: jump between messages in a long
      * chat instead of D-pad scrolling through every line. The helper
      * only jumps to blocks the page itself marks as messages
@@ -2206,6 +2245,12 @@ internal class KeypadLayer(
             // cut off mid-thought puts its continue button back up
             // the chat with the rest of that row.
             R.string.keypad_menu_continue_reply to { continueLastReply() },
+            // Copy last code block keeps Continue company at the
+            // end of Reply actions: the newest code in the chat,
+            // without the prose around it and without hunting
+            // its small copy-code button. Existing rows keep
+            // their places.
+            R.string.keypad_menu_copy_code to { copyLastCodeBlock() },
             // Previous/Next message keep Continue company: reading back
             // through a long chat is message by message, not line by
             // line, and D-pad scrolling alone is dozens of presses.
@@ -2506,7 +2551,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Ninety rows, plus up to three that only appear while
+        // Ninety-one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2549,6 +2594,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_share_reply,
                 R.string.keypad_menu_more_reply,
                 R.string.keypad_menu_continue_reply,
+                R.string.keypad_menu_copy_code,
             ),
             group(
                 R.string.keypad_menu_group_reading,
@@ -4356,7 +4402,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.readingPosition) return;
+              if (window.__flipgpt && window.__flipgpt.copyLastCodeBlock) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -7053,6 +7099,67 @@ internal class KeypadLayer(
                   best.click();
                   afterClick(best);
                   return 'continuing';
+                },
+                // Menu Copy last code block: hand back the text
+                // of the lowest real pre block loaded, so the
+                // newest code in the chat copies without the
+                // prose around it. Inline code never counts, a
+                // block holding the message box is chrome, and
+                // nested blocks keep the outermost one. A copy
+                // button living inside the block is chrome too:
+                // it comes out of a clone before the text is
+                // read, so its label never lands in the code.
+                // Blank lines at either end go; the indentation
+                // of the first line stays. Nothing moves and
+                // the highlight is untouched.
+                copyLastCodeBlock: function () {
+                  var all = document.querySelectorAll('pre');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    var text = (el.textContent || '').trim();
+                    if (!text) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var blocks = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) blocks.push(found[j]);
+                  }
+                  if (!blocks.length) return 'none';
+                  blocks.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = blocks[blocks.length - 1];
+                  var source = target;
+                  if (target.cloneNode) {
+                    source = target.cloneNode(true);
+                    var chrome = source.querySelectorAll(
+                      'button,[role="button"],[aria-hidden="true"]');
+                    for (var m = chrome.length - 1; m >= 0; m--) {
+                      if (chrome[m].parentNode) {
+                        chrome[m].parentNode.removeChild(chrome[m]);
+                      }
+                    }
+                  }
+                  var code = (source.textContent || '')
+                    .replace(/\r\n?/g, '\n')
+                    .replace(/^\n+/, '')
+                    .replace(/\s+$/, '');
+                  if (!code.trim()) return 'none';
+                  return 'code:' + code;
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
