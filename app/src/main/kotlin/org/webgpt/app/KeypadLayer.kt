@@ -2,11 +2,13 @@ package org.webgpt.app
 
 import android.Manifest
 import android.app.DownloadManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -2736,8 +2738,14 @@ internal class KeypadLayer(
             // goes dark mid-reply. Existing rows keep their
             // places.
             R.string.keypad_menu_screen to { showScreen() },
+            // Sound keeps Screen company at the end of App and
+            // account: ringer mode, Do Not Disturb, the volume
+            // levels and where sound is going, instead of a
+            // silent phone and a guess at which switch did it.
+            // Existing rows keep their places.
+            R.string.keypad_menu_sound to { showSound() },
         )
-        // One hundred rows, plus up to three that only appear while
+        // One hundred and one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2892,6 +2900,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_connection,
                 R.string.keypad_menu_battery,
                 R.string.keypad_menu_screen,
+                R.string.keypad_menu_sound,
             ),
         )
         // A row added later without a group must not become
@@ -5244,6 +5253,133 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_screen_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Sound: ringer mode, Do Not Disturb, the ring,
+     * notification, alarm, media and call volume levels, where
+     * sound is going out and whether the microphone is muted,
+     * in one D-pad-scrollable dialog with Copy on the positive
+     * button. A phone that stays silent through a reply
+     * notification or a voice note is otherwise a guess at
+     * which switch did it. Nothing here changes a sound
+     * setting. Every lookup fails soft to unknown instead of
+     * closing the app over a status, and the text copied is
+     * the text shown.
+     */
+    private fun showSound() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        fun onOff(value: Boolean?): String = value?.let { isOn ->
+            text(
+                if (isOn) {
+                    R.string.keypad_app_details_on
+                } else {
+                    R.string.keypad_app_details_off
+                }
+            )
+        } ?: unknown
+        val audio = runCatching {
+            activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }.getOrNull()
+        val ringer = when (runCatching { audio?.ringerMode }.getOrNull()) {
+            AudioManager.RINGER_MODE_NORMAL ->
+                text(R.string.keypad_sound_ringer_normal)
+            AudioManager.RINGER_MODE_VIBRATE ->
+                text(R.string.keypad_sound_ringer_vibrate)
+            AudioManager.RINGER_MODE_SILENT ->
+                text(R.string.keypad_sound_ringer_silent)
+            else -> unknown
+        }
+        val doNotDisturb = if (Build.VERSION.SDK_INT <
+            Build.VERSION_CODES.M
+        ) {
+            text(R.string.keypad_sound_dnd_old_android)
+        } else {
+            val filter = runCatching {
+                (activity.getSystemService(
+                    Context.NOTIFICATION_SERVICE
+                ) as? NotificationManager)?.currentInterruptionFilter
+            }.getOrNull()
+            when (filter) {
+                NotificationManager.INTERRUPTION_FILTER_ALL ->
+                    text(R.string.keypad_sound_dnd_off)
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+                    text(R.string.keypad_sound_dnd_priority)
+                NotificationManager.INTERRUPTION_FILTER_NONE ->
+                    text(R.string.keypad_sound_dnd_none)
+                NotificationManager.INTERRUPTION_FILTER_ALARMS ->
+                    text(R.string.keypad_sound_dnd_alarms)
+                else -> unknown
+            }
+        }
+        fun volume(stream: Int): String {
+            val manager = audio ?: return unknown
+            val level = runCatching {
+                manager.getStreamVolume(stream)
+            }.getOrNull() ?: return unknown
+            val top = runCatching {
+                manager.getStreamMaxVolume(stream)
+            }.getOrNull() ?: return unknown
+            if (top <= 0 || level < 0) return unknown
+            if (level == 0) return text(R.string.keypad_sound_volume_off)
+            return activity.getString(
+                R.string.keypad_sound_volume_value,
+                level * 100 / top,
+            )
+        }
+        @Suppress("DEPRECATION")
+        val soundOut = when {
+            audio == null -> unknown
+            runCatching { audio.isBluetoothA2dpOn }.getOrNull() == true ->
+                text(R.string.keypad_sound_out_bluetooth)
+            runCatching { audio.isWiredHeadsetOn }.getOrNull() == true ->
+                text(R.string.keypad_sound_out_headset)
+            runCatching { audio.isSpeakerphoneOn }.getOrNull() == true ->
+                text(R.string.keypad_sound_out_speakerphone)
+            else -> text(R.string.keypad_sound_out_phone)
+        }
+        val micMuted = runCatching { audio?.isMicrophoneMute }.getOrNull()
+        val details = activity.getString(
+            R.string.keypad_sound_body,
+            ringer,
+            doNotDisturb,
+            volume(AudioManager.STREAM_RING),
+            volume(AudioManager.STREAM_NOTIFICATION),
+            volume(AudioManager.STREAM_ALARM),
+            volume(AudioManager.STREAM_MUSIC),
+            volume(AudioManager.STREAM_VOICE_CALL),
+            soundOut,
+            onOff(micMuted),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_sound_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_sound)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_sound_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_sound_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_sound_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
