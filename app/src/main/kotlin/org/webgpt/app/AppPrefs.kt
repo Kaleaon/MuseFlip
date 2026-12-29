@@ -430,6 +430,40 @@ internal object DarkPages {
 }
 
 /**
+ * Persisted fit-page-to-width choice from the keypad menu. On is
+ * the default and what MuseFlip has always done: the wide viewport
+ * plus overview mode scale a page to the small screen whole, so
+ * nothing hides off the side. Off is the escape hatch for a page
+ * that shrinks to unreadable under that scaling: it lays out at
+ * the screen's own width instead, which can mean sideways room to
+ * cover, so the menu toast says how to switch back. Remembered
+ * across restarts and applied to the main page and every popup;
+ * a page already loaded keeps the layout it loaded with until it
+ * reloads or the next page opens, so toggling never throws away
+ * a draft or a half-finished sign-in.
+ */
+internal object FitWidth {
+    private const val PREF_KEY = "keypad_fit_width"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Applies the saved choice to one view's settings. */
+    fun applyTo(context: Context, settings: WebSettings) {
+        val enabled = isEnabled(context)
+        settings.useWideViewPort = enabled
+        settings.loadWithOverviewMode = enabled
+    }
+}
+
+/**
  * Persisted keep-screen-on choice from the keypad menu. Off is the
  * default, so the phone's own screen timeout rules; on holds the
  * window awake (FLAG_KEEP_SCREEN_ON, no permission needed) while

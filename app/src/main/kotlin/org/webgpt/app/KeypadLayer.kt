@@ -2697,6 +2697,18 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_bars_hide
             }) to { toggleImmersiveBars() },
+            // Fit page to width on/off at the end of Page view,
+            // naming the state a press switches to like the rows
+            // above: on scales the whole page to this small screen,
+            // off lays it out at the screen's own width when that
+            // scaling shrinks a page to unreadable. Remembered (see
+            // FitWidth); a loaded page keeps its layout until it
+            // reloads, so nothing typed is thrown away.
+            (if (FitWidth.isEnabled(activity)) {
+                R.string.keypad_menu_fit_width_off
+            } else {
+                R.string.keypad_menu_fit_width_on
+            }) to { toggleFitWidth() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -2782,7 +2794,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_accessibility to { showAccessibility() },
         )
-        // One hundred and five rows, plus up to three that only appear while
+        // One hundred and six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2906,6 +2918,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_screen_off,
                 R.string.keypad_menu_bars_hide,
                 R.string.keypad_menu_bars_show,
+                R.string.keypad_menu_fit_width_on,
+                R.string.keypad_menu_fit_width_off,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -3016,6 +3030,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_bars_show)
             R.string.keypad_menu_bars_show ->
                 listOf(R.string.keypad_menu_bars_hide)
+            R.string.keypad_menu_fit_width_on ->
+                listOf(R.string.keypad_menu_fit_width_off)
+            R.string.keypad_menu_fit_width_off ->
+                listOf(R.string.keypad_menu_fit_width_on)
             else -> emptyList()
         }
 
@@ -3575,6 +3593,28 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_dark_on
                 else R.string.keypad_dark_off
+            )
+        )
+    }
+
+    /**
+     * Menu Fit page to width on / Fit page to width off: flips
+     * the saved choice and applies it to the main page and every
+     * popup at once, with no reload, so a draft or half-finished
+     * sign-in survives. A page already loaded keeps the layout
+     * it loaded with until it reloads or the next page opens;
+     * the toast says so instead of claiming the screen changed.
+     */
+    private fun toggleFitWidth() {
+        val enabled = FitWidth.toggle(activity)
+        activity.webViewOrNull?.settings?.let { settings ->
+            FitWidth.applyTo(activity, settings)
+        }
+        activity.popups.applyFitWidth()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_fit_width_on
+                else R.string.keypad_fit_width_off
             )
         )
     }
@@ -4536,6 +4576,7 @@ internal class KeypadLayer(
             ),
             onOff(PageImages.isEnabled(activity)),
             onOff(DarkPages.isEnabled(activity)),
+            onOff(FitWidth.isEnabled(activity)),
         )
         val body = scrollableDialogMessage(
             activity,

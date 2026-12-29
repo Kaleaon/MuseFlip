@@ -703,8 +703,10 @@ class MainActivity : Activity() {
             // remembered, so a rebuilt WebView keeps the chosen form.
             userAgentString = SiteMode.userAgent(this@MainActivity)
 
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            // Remembered Fit page to width choice from the keypad
+            // menu (see FitWidth); on scales the whole page to the
+            // screen, off lays it out at the screen's own width.
+            FitWidth.applyTo(this@MainActivity, this)
             builtInZoomControls = true
             setSupportZoom(true)
             displayZoomControls = false

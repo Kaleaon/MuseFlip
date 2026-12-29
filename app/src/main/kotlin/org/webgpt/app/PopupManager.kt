@@ -114,13 +114,12 @@ internal class PopupManager(private val activity: MainActivity) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
-            // Same viewport and media rules as the main page: without
-            // the wide viewport a sign-in page can render at desktop
-            // width and shrink to unreadable on a 480-wide screen,
-            // and voice/media in a popup should not need a touch
-            // gesture this phone cannot make.
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            // Same remembered Fit page to width choice as the main
+            // page (see FitWidth), so a sign-in popup lays out the
+            // same way as the page that opened it, and voice/media
+            // in a popup should not need a touch gesture this
+            // phone cannot make.
+            FitWidth.applyTo(activity, this)
             mediaPlaybackRequiresUserGesture = false
         }
 
@@ -214,6 +213,18 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyDarkPages() {
         for (popup in views.toList()) {
             DarkPages.applyTo(activity, popup.settings)
+        }
+    }
+
+    /**
+     * Applies a Fit page to width toggle to every popup already
+     * created, so a sign-in popup opened afterwards and one still
+     * around lay out the same way as the main page. A popup page
+     * already loaded keeps its layout until it reloads.
+     */
+    fun applyFitWidth() {
+        for (popup in views.toList()) {
+            FitWidth.applyTo(activity, popup.settings)
         }
     }
 
