@@ -1622,6 +1622,45 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Copy last table: take the newest table in the chat
+     * onto the clipboard, one row per line with the columns
+     * kept apart by tabs, so carrying a comparison elsewhere
+     * does not mean Copy last reply and its prose, or stepping
+     * the highlight onto the table and copying a label. The
+     * helper only reads a real table (a table element or a
+     * table role), the lowest one loaded, caption first; the
+     * table itself is never named in the toast, only its row
+     * count.
+     */
+    private fun copyLastTable() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.copyLastTable();"
+        ) { value ->
+            val result = parseJsString(value)
+            val payload = result?.takeIf { it.startsWith("table:") }
+                ?.removePrefix("table:")
+            val rows = payload?.substringBefore('\n')?.toIntOrNull()
+            val text = payload?.substringAfter('\n', "")
+            when {
+                rows == null || text.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_copy_table_none))
+                activity.copyText(text) -> toast(
+                    activity.getString(
+                        if (rows == 1) {
+                            R.string.keypad_copy_table_done_one
+                        } else {
+                            R.string.keypad_copy_table_done
+                        },
+                        rows,
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_copy_failed))
+            }
+        }
+    }
+
+    /**
      * Menu Previous/Next message: jump between messages in a long
      * chat instead of D-pad scrolling through every line. The helper
      * only jumps to blocks the page itself marks as messages
@@ -2245,12 +2284,17 @@ internal class KeypadLayer(
             // cut off mid-thought puts its continue button back up
             // the chat with the rest of that row.
             R.string.keypad_menu_continue_reply to { continueLastReply() },
-            // Copy last code block keeps Continue company at the
-            // end of Reply actions: the newest code in the chat,
+            // Copy last code block keeps Continue company in
+            // Reply actions: the newest code in the chat,
             // without the prose around it and without hunting
             // its small copy-code button. Existing rows keep
             // their places.
             R.string.keypad_menu_copy_code to { copyLastCodeBlock() },
+            // Copy last table keeps Copy last code block
+            // company at the end of Reply actions: the newest
+            // table in the chat, columns and all, without the
+            // prose around it. Existing rows keep their places.
+            R.string.keypad_menu_copy_table to { copyLastTable() },
             // Previous/Next message keep Continue company: reading back
             // through a long chat is message by message, not line by
             // line, and D-pad scrolling alone is dozens of presses.
@@ -2551,7 +2595,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Ninety-one rows, plus up to three that only appear while
+        // Ninety-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2595,6 +2639,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_more_reply,
                 R.string.keypad_menu_continue_reply,
                 R.string.keypad_menu_copy_code,
+                R.string.keypad_menu_copy_table,
             ),
             group(
                 R.string.keypad_menu_group_reading,
@@ -4402,7 +4447,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.copyLastCodeBlock) return;
+              if (window.__flipgpt && window.__flipgpt.copyLastTable) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -7160,6 +7205,120 @@ internal class KeypadLayer(
                     .replace(/\s+$/, '');
                   if (!code.trim()) return 'none';
                   return 'code:' + code;
+                },
+                // Menu Copy last table: hand back the rows of
+                // the lowest real table loaded, one row per
+                // line with the columns kept apart by tabs, so
+                // the newest table in the chat copies without
+                // the prose around it and pastes back as a
+                // table. Only a table element or a table role
+                // counts; a table holding the message box is
+                // chrome, nested tables keep the outermost
+                // one, and rows or cells belonging to a nested
+                // table never join in. A caption leads as its
+                // own line; a button living in a cell is
+                // chrome and comes out of a clone first. The
+                // answer carries the row count (caption not
+                // counted) ahead of the text. Nothing moves
+                // and the highlight is untouched.
+                copyLastTable: function () {
+                  var all = document.querySelectorAll(
+                    'table,[role="table"]');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var tables = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) tables.push(found[j]);
+                  }
+                  if (!tables.length) return 'none';
+                  tables.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = tables[tables.length - 1];
+                  var source = target;
+                  if (target.cloneNode) {
+                    source = target.cloneNode(true);
+                    var chrome = source.querySelectorAll(
+                      'button,[role="button"]');
+                    for (var m = chrome.length - 1; m >= 0; m--) {
+                      if (chrome[m].parentNode) {
+                        chrome[m].parentNode.removeChild(chrome[m]);
+                      }
+                    }
+                  }
+                  function cellText(el) {
+                    return (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  var lines = [];
+                  var captions = source.querySelectorAll('caption');
+                  for (var c = 0; c < captions.length; c++) {
+                    var capOwner = captions[c].closest ?
+                      captions[c].closest('table,[role="table"]') :
+                      null;
+                    if (capOwner && capOwner !== source &&
+                        capOwner !== target) continue;
+                    var cap = cellText(captions[c]);
+                    if (cap) { lines.push(cap); break; }
+                  }
+                  var rows = source.querySelectorAll(
+                    'tr,[role="row"]');
+                  var rowCount = 0;
+                  for (var r = 0; r < rows.length; r++) {
+                    var row = rows[r];
+                    var owner = row.closest ?
+                      row.closest('table,[role="table"]') : null;
+                    if (owner && owner !== source &&
+                        owner !== target) continue;
+                    if (row.getAttribute &&
+                        row.getAttribute('aria-hidden') === 'true') {
+                      continue;
+                    }
+                    var cells = row.querySelectorAll(
+                      'th,td,[role="cell"],[role="columnheader"],' +
+                      '[role="rowheader"]');
+                    var parts = [];
+                    var any = false;
+                    for (var d = 0; d < cells.length; d++) {
+                      var cell = cells[d];
+                      var cellRow = cell.closest ?
+                        cell.closest('tr,[role="row"]') : null;
+                      if (cellRow && cellRow !== row) continue;
+                      var value = '';
+                      if (!(cell.getAttribute &&
+                          cell.getAttribute('aria-hidden') ===
+                            'true')) {
+                        value = cellText(cell);
+                      }
+                      if (value) any = true;
+                      parts.push(value);
+                    }
+                    if (!parts.length || !any) continue;
+                    lines.push(parts.join('\t'));
+                    rowCount++;
+                  }
+                  if (!rowCount) return 'none';
+                  return 'table:' + rowCount + '\n' +
+                    lines.join('\n');
                 },
                 newChat: function () {
                   var els = document.querySelectorAll('a[href],button');
