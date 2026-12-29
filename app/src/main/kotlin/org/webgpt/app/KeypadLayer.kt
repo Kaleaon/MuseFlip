@@ -10,6 +10,8 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -2769,21 +2771,22 @@ internal class KeypadLayer(
             // instead of dug out of Settings screens. Existing rows
             // keep their places.
             R.string.keypad_menu_app_details to { showAppDetails() },
-            // Storage used keeps App details company at the end of
-            // App and account: how much room the app files and cache
+            // Storage used leads Phone and system, the group the
+            // phone-status rows moved to when App and account
+            // filled: how much room the app files and cache
             // take on a phone that is always nearly full, beside the
             // Clear page cache row that frees part of it. Existing
             // rows keep their places.
             R.string.keypad_menu_storage to { showStorageUsed() },
             // Permissions keeps Storage used company at the end of
-            // App and account: whether the microphone, camera,
+            // Phone and system: whether the microphone, camera,
             // Download folder and installing updates are allowed,
             // instead of a dead voice button and a hunt through
             // Android Settings to learn why. Existing rows keep
             // their places.
             R.string.keypad_menu_permissions to { showPermissions() },
             // Connection keeps Permissions company at the end of
-            // App and account: whether this phone is on Wi-Fi,
+            // Phone and system: whether this phone is on Wi-Fi,
             // mobile data, Ethernet or a VPN, whether Android has
             // checked that connection reaches the internet, and
             // what metered, Data Saver and airplane mode are
@@ -2817,7 +2820,7 @@ internal class KeypadLayer(
             // no way to see why. Existing rows keep their places.
             R.string.keypad_menu_datetime to { showDateTime() },
             // Language and keyboard keeps Date and time company at
-            // the end of App and account: the phone language, the
+            // the end of Phone and system: the phone language, the
             // keyboard in use and the built-in keypad kind, instead
             // of typing that comes out wrong with no way to see
             // which keyboard or language is in force. Existing rows
@@ -2838,13 +2841,19 @@ internal class KeypadLayer(
             // which switch did it. Existing rows keep their
             // places.
             R.string.keypad_menu_accessibility to { showAccessibility() },
+            // Sensors keeps Accessibility company at the end of
+            // Phone and system: which kinds of sensor this phone
+            // is fitted with, instead of a page or an app waiting
+            // on motion, light or steps that can never come.
+            // Existing rows keep their places.
+            R.string.keypad_menu_sensors to { showSensors() },
         )
-        // One hundred and ten rows, plus up to three that only appear while
+        // One hundred and eleven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
-        // sits in seven groups, so the main menu is sixteen rows and no
+        // sits in eight groups, so the main menu is seventeen rows and no
         // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
@@ -2999,6 +3008,13 @@ internal class KeypadLayer(
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
+            ),
+            // The phone-status rows outgrew App and account
+            // (fifteen rows, at the cap), so they sit in their
+            // own group. It goes last so every group already on
+            // the main menu keeps its place and its key.
+            group(
+                R.string.keypad_menu_group_phone,
                 R.string.keypad_menu_storage,
                 R.string.keypad_menu_permissions,
                 R.string.keypad_menu_connection,
@@ -3009,6 +3025,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_language,
                 R.string.keypad_menu_memory,
                 R.string.keypad_menu_accessibility,
+                R.string.keypad_menu_sensors,
             ),
         )
         // A row added later without a group must not become
@@ -6063,6 +6080,88 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_accessibility_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Sensors: how many sensors this phone has in all,
+     * and whether motion, gyroscope, light, proximity, compass,
+     * air pressure, step counter, room temperature and humidity
+     * sensors are fitted, in one D-pad-scrollable dialog with
+     * Copy on the positive button. A page or an app waiting on
+     * motion, light or steps that never come is otherwise a
+     * guess at a switch. Nothing here turns a sensor on or
+     * reads one; only the kinds fitted are named, never a
+     * reading. Every lookup fails soft to unknown instead of
+     * closing the app over a status, and the text copied is
+     * the text shown.
+     */
+    private fun showSensors() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun fitted(value: Boolean?): String = value?.let { isFitted ->
+            activity.getString(
+                if (isFitted) {
+                    R.string.keypad_sensors_present
+                } else {
+                    R.string.keypad_sensors_absent
+                }
+            )
+        } ?: unknown
+        val manager = runCatching {
+            activity.getSystemService(Context.SENSOR_SERVICE)
+                as? SensorManager
+        }.getOrNull()
+        fun has(type: Int): Boolean? = runCatching {
+            manager?.getDefaultSensor(type) != null
+        }.getOrNull()?.takeIf { manager != null }
+        val total = runCatching {
+            manager?.getSensorList(Sensor.TYPE_ALL)?.size
+        }.getOrNull()?.let { sensors ->
+            activity.getString(
+                R.string.keypad_sensors_count_value,
+                sensors,
+            )
+        } ?: unknown
+        val details = activity.getString(
+            R.string.keypad_sensors_body,
+            total,
+            fitted(has(Sensor.TYPE_ACCELEROMETER)),
+            fitted(has(Sensor.TYPE_GYROSCOPE)),
+            fitted(has(Sensor.TYPE_LIGHT)),
+            fitted(has(Sensor.TYPE_PROXIMITY)),
+            fitted(has(Sensor.TYPE_MAGNETIC_FIELD)),
+            fitted(has(Sensor.TYPE_PRESSURE)),
+            fitted(has(Sensor.TYPE_STEP_COUNTER)),
+            fitted(has(Sensor.TYPE_AMBIENT_TEMPERATURE)),
+            fitted(has(Sensor.TYPE_RELATIVE_HUMIDITY)),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_sensors_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_sensors)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_sensors_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_sensors_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_sensors_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
