@@ -2782,8 +2782,9 @@ internal class KeypadLayer(
             // instead of dug out of Settings screens. Existing rows
             // keep their places.
             R.string.keypad_menu_app_details to { showAppDetails() },
-            // Notifications keeps App details company at the end
-            // of App and account: whether MuseFlip may post
+            // Notifications leads App services, the group the
+            // service-status rows moved to when App and account
+            // filled again: whether MuseFlip may post
             // notifications at all, how loudly, and how many of
             // its notification channels are silenced, instead
             // of a reply alert that never comes and no way to
@@ -2791,7 +2792,7 @@ internal class KeypadLayer(
             // their places.
             R.string.keypad_menu_notifications to { showNotifications() },
             // Links open in keeps Notifications company at the
-            // end of App and account: where a Muse link and a
+            // end of App services: where a Muse link and a
             // web link tapped in another app would open, and
             // how many apps could take a Muse link, instead
             // of a link landing in the wrong app and no way
@@ -2799,7 +2800,7 @@ internal class KeypadLayer(
             // their places.
             R.string.keypad_menu_links_open_in to { showLinksOpenIn() },
             // Voice services keeps Links open in company at the
-            // end of App and account: whether this phone offers
+            // end of App services: whether this phone offers
             // speech recognition and text-to-speech at all, and
             // whether MuseFlip may use the microphone, instead
             // of a dead Call key and no way to tell a missing
@@ -2807,14 +2808,14 @@ internal class KeypadLayer(
             // keep their places.
             R.string.keypad_menu_voice_services to { showVoiceServices() },
             // Sharing keeps Voice services company at the end of
-            // App and account: how many apps could take shared
+            // App services: how many apps could take shared
             // text or an image, and whether MuseFlip itself can
             // receive them, instead of a share sheet that comes
             // up empty or missing MuseFlip with no way to see
             // why. Existing rows keep their places.
             R.string.keypad_menu_sharing to { showSharing() },
             // Clipboard keeps Sharing company at the end of
-            // App and account: whether anything is waiting to
+            // App services: whether anything is waiting to
             // paste, how many pieces, and whether text, an
             // image or a link is among them, instead of Paste
             // doing nothing and no way to tell an empty
@@ -2822,7 +2823,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_clipboard to { showClipboard() },
             // Autofill keeps Clipboard company at the end of
-            // App and account: whether this phone has autofill,
+            // App services: whether this phone has autofill,
             // whether it is turned on and whether a filling
             // service is chosen, instead of sign-in boxes that
             // never offer to fill and no way to tell a missing
@@ -2830,7 +2831,7 @@ internal class KeypadLayer(
             // keep their places.
             R.string.keypad_menu_autofill to { showAutofill() },
             // File picker keeps Autofill company at the end of
-            // App and account: how many apps could pick an
+            // App services: how many apps could pick an
             // image or any file, save a file, or take a photo
             // for an attachment, instead of Attach coming up
             // empty and no way to tell a missing picker from
@@ -2838,7 +2839,7 @@ internal class KeypadLayer(
             // their places.
             R.string.keypad_menu_file_picker to { showFilePicker() },
             // Printing keeps File picker company at the end of
-            // App and account: whether this phone has printing,
+            // App services: whether this phone has printing,
             // how many print services it has and whether a
             // MuseFlip print job is still going, instead of a
             // print that never comes out and no way to tell a
@@ -2846,7 +2847,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_printing to { showPrinting() },
             // Spell checker keeps Printing company at the end
-            // of App and account: whether spell checking is
+            // of App services: whether spell checking is
             // turned on, whether a checker is chosen and how
             // many checker services there are, instead of
             // words never being checked and no way to tell a
@@ -2854,12 +2855,20 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_spell_checker to { showSpellChecker() },
             // Text selection keeps Spell checker company at the
-            // end of App and account: how many apps could take
+            // end of App services: how many apps could take
             // selected text, and whether MuseFlip is among
             // them, instead of a selection menu missing an app
             // and no way to see why. Existing rows keep their
             // places.
             R.string.keypad_menu_text_selection to { showTextSelection() },
+            // Home screen keeps Text selection company at the
+            // end of App services: how many apps could be the
+            // home screen, whether MuseFlip is among them and
+            // where the Home key goes, instead of a Home press
+            // landing somewhere unexpected and no way to see
+            // which default did it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_home_screen to { showHomeScreen() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2965,12 +2974,12 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and twenty-five rows, plus up to three that only appear while
+        // One hundred and twenty-six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
-        // sits in eight groups, so the main menu is seventeen rows and no
+        // sits in nine groups, so the main menu is eighteen rows and no
         // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
@@ -3125,16 +3134,6 @@ internal class KeypadLayer(
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
-                R.string.keypad_menu_notifications,
-                R.string.keypad_menu_links_open_in,
-                R.string.keypad_menu_voice_services,
-                R.string.keypad_menu_sharing,
-                R.string.keypad_menu_clipboard,
-                R.string.keypad_menu_autofill,
-                R.string.keypad_menu_file_picker,
-                R.string.keypad_menu_printing,
-                R.string.keypad_menu_spell_checker,
-                R.string.keypad_menu_text_selection,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -3157,6 +3156,25 @@ internal class KeypadLayer(
                 R.string.keypad_menu_security,
                 R.string.keypad_menu_bluetooth,
                 R.string.keypad_menu_camera,
+            ),
+            // The service-status rows outgrew App and account
+            // (fifteen rows, at the cap again), so they sit in
+            // their own group. It goes last so every group
+            // already on the main menu keeps its place and
+            // its key.
+            group(
+                R.string.keypad_menu_group_services,
+                R.string.keypad_menu_notifications,
+                R.string.keypad_menu_links_open_in,
+                R.string.keypad_menu_voice_services,
+                R.string.keypad_menu_sharing,
+                R.string.keypad_menu_clipboard,
+                R.string.keypad_menu_autofill,
+                R.string.keypad_menu_file_picker,
+                R.string.keypad_menu_printing,
+                R.string.keypad_menu_spell_checker,
+                R.string.keypad_menu_text_selection,
+                R.string.keypad_menu_home_screen,
             ),
         )
         // A row added later without a group must not become
@@ -7558,6 +7576,100 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_text_selection_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Home screen: how many apps could be the home
+     * screen, whether MuseFlip is among them, and where
+     * the Home key goes -- MuseFlip, asks each time,
+     * another app, or no app at all -- in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. A Home press landing somewhere unexpected
+     * is otherwise a guess about which default Android
+     * holds. Nothing here opens a home screen, asks
+     * Android to choose, or changes a default; other
+     * apps are counted once by package, never named.
+     * Every lookup fails soft to unknown instead of
+     * closing the app over a status, and the text copied
+     * is the text shown.
+     */
+    private fun showHomeScreen() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                homeIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_home_screen_yes
+                false -> R.string.keypad_home_screen_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_home_screen_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_home_screen_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_home_screen_asks
+                    else -> R.string.keypad_home_screen_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_home_screen_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_home_screen_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_home_screen_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_home_screen)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_home_screen_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_home_screen_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_home_screen_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
