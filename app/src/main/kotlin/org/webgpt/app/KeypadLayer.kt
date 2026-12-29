@@ -5,6 +5,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.StatFs
@@ -2708,8 +2710,16 @@ internal class KeypadLayer(
             // Android Settings to learn why. Existing rows keep
             // their places.
             R.string.keypad_menu_permissions to { showPermissions() },
+            // Connection keeps Permissions company at the end of
+            // App and account: whether this phone is on Wi-Fi,
+            // mobile data, Ethernet or a VPN, whether Android has
+            // checked that connection reaches the internet, and
+            // what metered, Data Saver and airplane mode are
+            // doing, instead of a page that just will not load.
+            // Existing rows keep their places.
+            R.string.keypad_menu_connection to { showConnection() },
         )
-        // Ninety-seven rows, plus up to three that only appear while
+        // Ninety-eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2861,6 +2871,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_app_details,
                 R.string.keypad_menu_storage,
                 R.string.keypad_menu_permissions,
+                R.string.keypad_menu_connection,
             ),
         )
         // A row added later without a group must not become
@@ -4688,6 +4699,201 @@ internal class KeypadLayer(
             // 1 opens Android app settings and 2 closes, matching
             // the numbers in the button labels; right softkey
             // still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Connection: how this phone is reaching the internet
+     * right now -- Wi-Fi, mobile data, Ethernet or a VPN (more
+     * than one can be named, as a VPN over Wi-Fi is both) --
+     * whether Android has checked that the connection actually
+     * reaches the internet, whether it is metered, what Data
+     * Saver is doing to this app, and whether airplane mode is
+     * on, in one D-pad-scrollable dialog with Copy on the
+     * positive button. A page that will not load otherwise says
+     * nothing about which of those is the reason, and on a
+     * keypad phone the hunt through Android Settings for each
+     * one is the long way round. Only the kind of connection is
+     * named, never a network name, an address or a carrier, so a
+     * copied bundle carries nothing private. Nothing here turns
+     * anything on or off. Every lookup fails soft to unknown
+     * instead of closing the app over a status, and the text
+     * copied is the text shown.
+     */
+    private fun showConnection() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        val manager = runCatching {
+            activity.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager
+        }.getOrNull()
+        var connection = unknown
+        var internet = unknown
+        var hasConnection: Boolean? = null
+        if (manager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val capabilities = runCatching {
+                    manager.activeNetwork?.let { network ->
+                        manager.getNetworkCapabilities(network)
+                    }
+                }.getOrNull()
+                if (capabilities == null) {
+                    hasConnection = false
+                    connection = text(R.string.keypad_connection_none)
+                    internet = text(R.string.keypad_connection_none)
+                } else {
+                    hasConnection = true
+                    val kinds = mutableListOf<String>()
+                    if (capabilities.hasTransport(
+                            NetworkCapabilities.TRANSPORT_WIFI
+                        )
+                    ) {
+                        kinds += text(R.string.keypad_connection_wifi)
+                    }
+                    if (capabilities.hasTransport(
+                            NetworkCapabilities.TRANSPORT_CELLULAR
+                        )
+                    ) {
+                        kinds += text(R.string.keypad_connection_mobile)
+                    }
+                    if (capabilities.hasTransport(
+                            NetworkCapabilities.TRANSPORT_ETHERNET
+                        )
+                    ) {
+                        kinds += text(R.string.keypad_connection_ethernet)
+                    }
+                    if (capabilities.hasTransport(
+                            NetworkCapabilities.TRANSPORT_VPN
+                        )
+                    ) {
+                        kinds += text(R.string.keypad_connection_vpn)
+                    }
+                    connection = if (kinds.isEmpty()) {
+                        text(R.string.keypad_connection_other)
+                    } else {
+                        kinds.joinToString(" + ")
+                    }
+                    internet = when {
+                        capabilities.hasCapability(
+                            NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                        ) -> text(R.string.keypad_connection_validated)
+                        capabilities.hasCapability(
+                            NetworkCapabilities.NET_CAPABILITY_INTERNET
+                        ) -> text(R.string.keypad_connection_not_validated)
+                        else -> text(R.string.keypad_connection_no_internet)
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val info = runCatching {
+                    manager.activeNetworkInfo
+                }.getOrNull()
+                if (info == null || !info.isConnected) {
+                    hasConnection = false
+                    connection = text(R.string.keypad_connection_none)
+                    internet = text(R.string.keypad_connection_none)
+                } else {
+                    hasConnection = true
+                    connection = text(
+                        when (info.type) {
+                            ConnectivityManager.TYPE_WIFI ->
+                                R.string.keypad_connection_wifi
+                            ConnectivityManager.TYPE_MOBILE ->
+                                R.string.keypad_connection_mobile
+                            ConnectivityManager.TYPE_ETHERNET ->
+                                R.string.keypad_connection_ethernet
+                            ConnectivityManager.TYPE_VPN ->
+                                R.string.keypad_connection_vpn
+                            else -> R.string.keypad_connection_other
+                        }
+                    )
+                }
+            }
+        }
+        val metered = when {
+            hasConnection == false ->
+                text(R.string.keypad_connection_not_applicable)
+            manager == null -> unknown
+            else -> runCatching { manager.isActiveNetworkMetered }
+                .getOrNull()?.let { isMetered ->
+                    text(
+                        if (isMetered) {
+                            R.string.keypad_connection_yes
+                        } else {
+                            R.string.keypad_connection_no
+                        }
+                    )
+                } ?: unknown
+        }
+        val dataSaver = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.N ->
+                text(R.string.keypad_connection_not_on_this_android)
+            manager == null -> unknown
+            else -> runCatching { manager.restrictBackgroundStatus }
+                .getOrNull()?.let { status ->
+                    text(
+                        when (status) {
+                            ConnectivityManager
+                                .RESTRICT_BACKGROUND_STATUS_ENABLED ->
+                                R.string.keypad_connection_saver_restricted
+                            ConnectivityManager
+                                .RESTRICT_BACKGROUND_STATUS_WHITELISTED ->
+                                R.string.keypad_connection_saver_allowed
+                            else -> R.string.keypad_connection_saver_off
+                        }
+                    )
+                } ?: unknown
+        }
+        val airplane = runCatching {
+            Settings.Global.getInt(
+                activity.contentResolver,
+                Settings.Global.AIRPLANE_MODE_ON,
+                0,
+            ) != 0
+        }.getOrNull()?.let { isOn ->
+            text(
+                if (isOn) {
+                    R.string.keypad_app_details_on
+                } else {
+                    R.string.keypad_app_details_off
+                }
+            )
+        } ?: unknown
+        val details = activity.getString(
+            R.string.keypad_connection_body,
+            connection,
+            internet,
+            metered,
+            dataSaver,
+            airplane,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_connection_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_connection)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_connection_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_connection_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_connection_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
             ?.buttonsByNumber(
                 DialogInterface.BUTTON_POSITIVE,
                 DialogInterface.BUTTON_NEGATIVE,
