@@ -693,7 +693,11 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
 
             cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = false
+            // Remembered Autoplay media choice from the keypad
+            // menu (see AutoplayMedia); on lets a voice reply
+            // start without a touch gesture this phone cannot
+            // make, off makes media wait for a press.
+            AutoplayMedia.applyTo(this@MainActivity, this)
 
             // Needed so window.open() from sign-in and share menus reaches onCreateWindow.
             setSupportMultipleWindows(true)

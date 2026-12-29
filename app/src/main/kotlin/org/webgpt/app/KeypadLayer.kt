@@ -2709,6 +2709,18 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_fit_width_on
             }) to { toggleFitWidth() },
+            // Autoplay media on/off at the end of Page view,
+            // naming the state a press switches to like the rows
+            // above: on lets sound and video start by themselves
+            // (a voice reply needs no touch gesture), off makes
+            // media wait for a press, for a quiet room or metered
+            // data. Remembered (see AutoplayMedia); anything
+            // already playing keeps playing until it is paused.
+            (if (AutoplayMedia.isEnabled(activity)) {
+                R.string.keypad_menu_autoplay_off
+            } else {
+                R.string.keypad_menu_autoplay_on
+            }) to { toggleAutoplayMedia() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -2794,7 +2806,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_accessibility to { showAccessibility() },
         )
-        // One hundred and six rows, plus up to three that only appear while
+        // One hundred and seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2920,6 +2932,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_bars_show,
                 R.string.keypad_menu_fit_width_on,
                 R.string.keypad_menu_fit_width_off,
+                R.string.keypad_menu_autoplay_on,
+                R.string.keypad_menu_autoplay_off,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -3034,6 +3048,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_fit_width_off)
             R.string.keypad_menu_fit_width_off ->
                 listOf(R.string.keypad_menu_fit_width_on)
+            R.string.keypad_menu_autoplay_on ->
+                listOf(R.string.keypad_menu_autoplay_off)
+            R.string.keypad_menu_autoplay_off ->
+                listOf(R.string.keypad_menu_autoplay_on)
             else -> emptyList()
         }
 
@@ -3615,6 +3633,28 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_fit_width_on
                 else R.string.keypad_fit_width_off
+            )
+        )
+    }
+
+    /**
+     * Menu Autoplay media on / Autoplay media off: flips the
+     * saved choice and applies it to the main page and every
+     * popup at once, with no reload, so a draft or half-finished
+     * sign-in survives. Media already playing keeps playing
+     * until it is paused; the toast says so instead of claiming
+     * the sound stopped.
+     */
+    private fun toggleAutoplayMedia() {
+        val enabled = AutoplayMedia.toggle(activity)
+        activity.webViewOrNull?.settings?.let { settings ->
+            AutoplayMedia.applyTo(activity, settings)
+        }
+        activity.popups.applyAutoplayMedia()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_autoplay_on
+                else R.string.keypad_autoplay_off
             )
         )
     }
@@ -4577,6 +4617,7 @@ internal class KeypadLayer(
             onOff(PageImages.isEnabled(activity)),
             onOff(DarkPages.isEnabled(activity)),
             onOff(FitWidth.isEnabled(activity)),
+            onOff(AutoplayMedia.isEnabled(activity)),
         )
         val body = scrollableDialogMessage(
             activity,

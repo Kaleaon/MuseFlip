@@ -464,6 +464,36 @@ internal object FitWidth {
 }
 
 /**
+ * Persisted autoplay-media choice from the keypad menu. On is
+ * the default and what MuseFlip has always done: sound and video
+ * may start by themselves, so a voice reply needs no touch
+ * gesture this phone cannot make. Off asks the WebView to wait
+ * for a press before media plays, for a quiet room or a metered
+ * connection. Remembered across restarts and applied to the main
+ * page and every popup; media already playing keeps playing
+ * until it is paused, so toggling never cuts a reply off
+ * mid-sentence.
+ */
+internal object AutoplayMedia {
+    private const val PREF_KEY = "keypad_autoplay_media"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Applies the saved choice to one view's settings. */
+    fun applyTo(context: Context, settings: WebSettings) {
+        settings.mediaPlaybackRequiresUserGesture = !isEnabled(context)
+    }
+}
+
+/**
  * Persisted keep-screen-on choice from the keypad menu. Off is the
  * default, so the phone's own screen timeout rules; on holds the
  * window awake (FLAG_KEEP_SCREEN_ON, no permission needed) while

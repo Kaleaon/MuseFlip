@@ -116,11 +116,12 @@ internal class PopupManager(private val activity: MainActivity) {
             }
             // Same remembered Fit page to width choice as the main
             // page (see FitWidth), so a sign-in popup lays out the
-            // same way as the page that opened it, and voice/media
-            // in a popup should not need a touch gesture this
-            // phone cannot make.
+            // same way as the page that opened it.
             FitWidth.applyTo(activity, this)
-            mediaPlaybackRequiresUserGesture = false
+            // Same remembered Autoplay media choice as the main
+            // page (see AutoplayMedia), so media in a popup
+            // follows the same rule as media behind it.
+            AutoplayMedia.applyTo(activity, this)
         }
 
         // Third-party cookies stay enabled here: the Muse sign-in redirect
@@ -225,6 +226,18 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyFitWidth() {
         for (popup in views.toList()) {
             FitWidth.applyTo(activity, popup.settings)
+        }
+    }
+
+    /**
+     * Applies an Autoplay media toggle to every popup already
+     * created, so a sign-in popup opened afterwards and one still
+     * around follow the same media rule as the main page. Media
+     * already playing in a popup keeps playing until paused.
+     */
+    fun applyAutoplayMedia() {
+        for (popup in views.toList()) {
+            AutoplayMedia.applyTo(activity, popup.settings)
         }
     }
 
