@@ -148,6 +148,14 @@
             <action android:name="android.intent.action.SENDTO"/>
             <data android:scheme="smsto"/>
         </intent>
+        <!-- Maps app status counts apps that can show a
+             place on a map without naming them; Android
+             11+ package visibility would hide them
+             without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="geo"/>
+        </intent>
     </queries>
 
     <application
