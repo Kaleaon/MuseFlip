@@ -2786,6 +2786,14 @@ internal class KeypadLayer(
             // see which switch did it. Existing rows keep
             // their places.
             R.string.keypad_menu_notifications to { showNotifications() },
+            // Links open in keeps Notifications company at the
+            // end of App and account: where a Muse link and a
+            // web link tapped in another app would open, and
+            // how many apps could take a Muse link, instead
+            // of a link landing in the wrong app and no way
+            // to see which default did it. Existing rows keep
+            // their places.
+            R.string.keypad_menu_links_open_in to { showLinksOpenIn() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2891,7 +2899,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and sixteen rows, plus up to three that only appear while
+        // One hundred and seventeen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3052,6 +3060,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
                 R.string.keypad_menu_notifications,
+                R.string.keypad_menu_links_open_in,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -6713,6 +6722,95 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_notifications_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Links open in: where a Muse link and a web link
+     * tapped in another app would open -- MuseFlip, asks
+     * each time, another app, or no app at all -- and how
+     * many apps could take a Muse link, in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. A link landing in the wrong app is otherwise
+     * a guess about which default Android holds. Nothing
+     * here opens a link, asks Android to choose, or
+     * changes a default; only the kind of destination and
+     * the count are named, never another app. Every lookup
+     * fails soft to unknown instead of closing the app over
+     * a status, and the text copied is the text shown.
+     */
+    private fun showLinksOpenIn() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun destination(uri: String): String {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    intent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return unknown
+            val resolved = lookup.getOrNull()
+                ?: return activity.getString(
+                    R.string.keypad_links_open_in_none
+                )
+            val info = resolved.activityInfo ?: return unknown
+            return activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_links_open_in_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_links_open_in_asks
+                    else -> R.string.keypad_links_open_in_another
+                }
+            )
+        }
+        val museIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://muse.ai/"),
+        ).addCategory(Intent.CATEGORY_BROWSABLE)
+        val museApps = runCatching {
+            activity.packageManager.queryIntentActivities(
+                museIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).size.toString()
+        }.getOrNull() ?: unknown
+        val details = activity.getString(
+            R.string.keypad_links_open_in_body,
+            destination("https://muse.ai/"),
+            destination("https://example.com/"),
+            museApps,
+            activity.getString(R.string.keypad_links_open_in_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_links_open_in_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_links_open_in)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_links_open_in_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_links_open_in_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_links_open_in_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
