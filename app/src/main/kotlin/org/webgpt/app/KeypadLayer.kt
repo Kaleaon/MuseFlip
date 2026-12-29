@@ -1776,6 +1776,54 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next text box: a sign-in form is a row of
+     * boxes (email, password, code) and stepping the highlight
+     * through every link and button between them is the slow
+     * way from one to the next. The helper jumps between the
+     * boxes that can actually be typed in and highlights the
+     * one landed on — Center there starts typing, so the
+     * orange highlight stays the only indicator until then.
+     * The answer names the box by its label or placeholder,
+     * never by anything typed in it; a page with no box, or
+     * none earlier/later, says so instead.
+     */
+    private fun jumpField(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpField(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result.startsWith("jumped:") -> {
+                    val name = result.removePrefix("jumped:").trim()
+                    if (name.isEmpty()) {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_field_landed_plain
+                            )
+                        )
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_field_landed,
+                                name,
+                            )
+                        )
+                    }
+                }
+                result == "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_field_edge
+                        else R.string.keypad_prev_field_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_field_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -1962,6 +2010,12 @@ internal class KeypadLayer(
             // the box being typed in or highlighted, beside Cut.
             R.string.keypad_menu_undo to { editHistory(redo = false) },
             R.string.keypad_menu_redo to { editHistory(redo = true) },
+            // Previous/Next text box keep Undo/Redo company in
+            // Editing: a sign-in form's email, password and code
+            // boxes are far apart in highlight steps, with every
+            // link and button between them a stop on the way.
+            R.string.keypad_menu_prev_field to { jumpField(next = false) },
+            R.string.keypad_menu_next_field to { jumpField(next = true) },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2105,7 +2159,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventy-seven rows, plus up to three that only appear while
+        // Seventy-nine rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2172,6 +2226,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_cut,
                 R.string.keypad_menu_undo,
                 R.string.keypad_menu_redo,
+                R.string.keypad_menu_prev_field,
+                R.string.keypad_menu_next_field,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -3911,7 +3967,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpList) return;
+              if (window.__flipgpt && window.__flipgpt.jumpField) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4601,6 +4657,119 @@ internal class KeypadLayer(
                   if (!name) {
                     name = (target.textContent || '')
                       .replace(/\s+/g, ' ').trim();
+                  }
+                  if (name.length > 80) {
+                    name = name.slice(0, 79).trim() + '…';
+                  }
+                  return 'jumped:' + name;
+                },
+                // Menu Previous/Next text box: the same jump
+                // between the boxes that can be typed in, for
+                // sign-in forms whose email, password and code
+                // boxes sit far apart in highlight steps. Only
+                // editable, enabled, writable boxes count, and
+                // a box nested inside another editable box is
+                // the same stop, not a second one. Stepping is
+                // from the box being typed in or highlighted
+                // when there is one, else from the screen top
+                // like the other jumps. The box landed on is
+                // highlighted, not focused: Center starts
+                // typing there, so orange stays the only
+                // indicator until then. The answer names the
+                // box by its label or placeholder, never by
+                // anything typed in it; 'edge' means boxes
+                // exist but none is earlier/later, 'none'
+                // that there are none.
+                jumpField: function (dir) {
+                  var all = document.querySelectorAll(
+                    'input,textarea,[contenteditable="true"]');
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!isEditable(el)) continue;
+                    if (el.disabled || el.readOnly) continue;
+                    if (el.getAttribute &&
+                        el.getAttribute('aria-disabled') === 'true') {
+                      continue;
+                    }
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    found.push(el);
+                  }
+                  var fields = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) fields.push(found[j]);
+                  }
+                  if (!fields.length) return 'none';
+                  fields.sort(function (a, b) {
+                    var ra = a.getBoundingClientRect();
+                    var rb = b.getBoundingClientRect();
+                    return (ra.top - rb.top) || (ra.left - rb.left);
+                  });
+                  var anchor = null;
+                  var ae = document.activeElement;
+                  if (ae && fields.indexOf(ae) >= 0) {
+                    anchor = ae;
+                  } else {
+                    var cur = liveCursor();
+                    if (cur && fields.indexOf(cur) >= 0) anchor = cur;
+                  }
+                  var target = null;
+                  if (anchor) {
+                    target = fields[fields.indexOf(anchor) +
+                      (dir > 0 ? 1 : -1)] || null;
+                  } else if (dir > 0) {
+                    for (var m = 0; m < fields.length; m++) {
+                      if (fields[m].getBoundingClientRect().top > 24) {
+                        target = fields[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = fields.length - 1; n >= 0; n--) {
+                      if (fields[n].getBoundingClientRect().top < -24) {
+                        target = fields[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  function clean(s) {
+                    return (s || '').replace(/\s+/g, ' ').trim();
+                  }
+                  var name = '';
+                  if (target.getAttribute) {
+                    name = clean(target.getAttribute('aria-label'));
+                    if (!name) {
+                      var ids = clean(
+                        target.getAttribute('aria-labelledby'));
+                      if (ids) {
+                        var parts = [];
+                        var idList = ids.split(' ');
+                        for (var p = 0; p < idList.length; p++) {
+                          var lab = document.getElementById &&
+                            document.getElementById(idList[p]);
+                          if (lab) parts.push(clean(lab.textContent));
+                        }
+                        name = clean(parts.join(' '));
+                      }
+                    }
+                  }
+                  if (!name && target.labels && target.labels.length) {
+                    name = clean(target.labels[0].textContent);
+                  }
+                  if (!name && target.getAttribute) {
+                    name = clean(target.getAttribute('placeholder')) ||
+                      clean(target.getAttribute('title')) ||
+                      clean((target.getAttribute('name') || '')
+                        .replace(/[_-]+/g, ' '));
                   }
                   if (name.length > 80) {
                     name = name.slice(0, 79).trim() + '…';
