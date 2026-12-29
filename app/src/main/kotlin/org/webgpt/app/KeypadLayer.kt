@@ -1,6 +1,7 @@
 package org.webgpt.app
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.DownloadManager
 import android.app.NotificationManager
 import android.content.Context
@@ -2763,8 +2764,15 @@ internal class KeypadLayer(
             // which keyboard or language is in force. Existing rows
             // keep their places.
             R.string.keypad_menu_language to { showLanguageKeyboard() },
+            // Memory keeps Language and keyboard company at the end
+            // of App and account: how much memory the phone has and
+            // has free, whether Android calls it low, and how much
+            // room MuseFlip itself has, instead of a page that
+            // reloads or closes with no way to see memory was why.
+            // Existing rows keep their places.
+            R.string.keypad_menu_memory to { showMemory() },
         )
-        // One hundred and three rows, plus up to three that only appear while
+        // One hundred and four rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2922,6 +2930,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_sound,
                 R.string.keypad_menu_datetime,
                 R.string.keypad_menu_language,
+                R.string.keypad_menu_memory,
             ),
         )
         // A row added later without a group must not become
@@ -5641,6 +5650,98 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_language_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Memory: how much memory the phone has and has free,
+     * whether Android calls memory low and where that line sits,
+     * whether this is a low-memory phone, and how much room
+     * MuseFlip itself has and is using, in one D-pad-scrollable
+     * dialog with Copy on the positive button. A page that
+     * reloads, a reply that vanishes or the app closing under a
+     * long chat is otherwise a guess at memory. Nothing here
+     * frees or changes anything, and no other app is named.
+     * Every lookup fails soft to unknown instead of closing the
+     * app over a status, and the text copied is the text shown.
+     */
+    private fun showMemory() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        fun yesNo(value: Boolean?): String = value?.let { isYes ->
+            text(
+                if (isYes) {
+                    R.string.keypad_memory_yes
+                } else {
+                    R.string.keypad_memory_no
+                }
+            )
+        } ?: unknown
+        fun size(bytes: Long?): String = runCatching {
+            bytes?.takeIf { it >= 0L }
+                ?.let { Formatter.formatFileSize(activity, it) }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: unknown
+        val manager = runCatching {
+            activity.getSystemService(Context.ACTIVITY_SERVICE)
+                as? ActivityManager
+        }.getOrNull()
+        val info = runCatching {
+            ActivityManager.MemoryInfo().also { memory ->
+                manager?.getMemoryInfo(memory)
+            }
+        }.getOrNull()?.takeIf { manager != null }
+        val runtime = runCatching { Runtime.getRuntime() }.getOrNull()
+        val heapMax = runCatching { runtime?.maxMemory() }.getOrNull()
+        val heapUsed = runCatching {
+            val total = runtime?.totalMemory()
+            val free = runtime?.freeMemory()
+            if (total == null || free == null) null else total - free
+        }.getOrNull()
+        val appLimit = runCatching { manager?.memoryClass }
+            .getOrNull()?.takeIf { it > 0 }?.let { megabytes ->
+                activity.getString(
+                    R.string.keypad_memory_limit_value,
+                    megabytes,
+                )
+            } ?: unknown
+        val details = activity.getString(
+            R.string.keypad_memory_body,
+            size(info?.totalMem),
+            size(info?.availMem),
+            yesNo(info?.lowMemory),
+            size(info?.threshold),
+            yesNo(runCatching { manager?.isLowRamDevice }.getOrNull()),
+            appLimit,
+            size(heapMax),
+            size(heapUsed),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_memory_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_memory)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_memory_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_memory_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_memory_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
