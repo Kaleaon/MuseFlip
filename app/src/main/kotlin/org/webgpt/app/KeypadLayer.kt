@@ -890,6 +890,82 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Restart player: back to the start and playing, without
+     * stepping the seek row back ten seconds at a time. Same target
+     * choice as the other player rows; the helper answers with the
+     * position it actually landed on (a live stream restarts at the
+     * start of the window it holds, not at zero).
+     */
+    private fun mediaRestart() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaRestart();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val parts = result.split(":")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:unready" ->
+                    toast(activity.getString(R.string.keypad_media_unready))
+                result == "media:seek-failed" ->
+                    toast(activity.getString(R.string.keypad_media_seek_failed))
+                result == "media:failed" ->
+                    toast(activity.getString(R.string.keypad_media_failed))
+                parts.size == 4 && parts[0] == "media" &&
+                    parts[1] == "restarted" -> {
+                    val at = parts[2].toLongOrNull()
+                    val total = parts[3].toLongOrNull()
+                    if (at == null) {
+                        toast(activity.getString(R.string.keypad_media_seek_failed))
+                    } else if (total == null) {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_restarted_live,
+                                formatMediaTime(at),
+                            )
+                        )
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_restarted,
+                                formatMediaTime(at),
+                                formatMediaTime(total),
+                            )
+                        )
+                    }
+                }
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
+    /**
+     * Menu Loop player on/off: hearing a clip again and again
+     * without reaching for it at the end. Same target choice as
+     * the other player rows; the helper answers with the state
+     * it actually landed in.
+     */
+    private fun mediaLoop() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaLoop();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "media:loop-on" ->
+                    toast(activity.getString(R.string.keypad_media_loop_on))
+                "media:loop-off" ->
+                    toast(activity.getString(R.string.keypad_media_loop_off))
+                "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1336,13 +1412,19 @@ internal class KeypadLayer(
             // other reading jumps.
             R.string.keypad_menu_media_back to { mediaSeek(forward = false) },
             R.string.keypad_menu_media_forward to { mediaSeek(forward = true) },
-            // Mute, volume and speed are the other touch-only player
-            // controls; they keep the seek rows company in Reading
-            // and finding.
+            // Mute, volume, speed, restart and loop are the other
+            // touch-only player controls; they keep the seek rows
+            // company in Reading and finding.
             R.string.keypad_menu_media_mute to { mediaMute() },
             R.string.keypad_menu_media_volume_up to { mediaVolume(up = true) },
             R.string.keypad_menu_media_volume_down to { mediaVolume(up = false) },
             R.string.keypad_menu_media_speed to { mediaSpeed() },
+            // Restart and loop keep speed company: starting a clip
+            // over, or hearing it again and again, are the other
+            // touch-only player controls, and stepping back ten
+            // seconds at a time to the start is no way to restart.
+            R.string.keypad_menu_media_restart to { mediaRestart() },
+            R.string.keypad_menu_media_loop to { mediaLoop() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1505,7 +1587,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Fifty-nine rows, plus up to three that only appear while
+        // Sixty-one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1559,6 +1641,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_volume_up,
                 R.string.keypad_menu_media_volume_down,
                 R.string.keypad_menu_media_speed,
+                R.string.keypad_menu_media_restart,
+                R.string.keypad_menu_media_loop,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3286,7 +3370,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaVolume) return;
+              if (window.__flipgpt && window.__flipgpt.mediaLoop) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3544,7 +3628,8 @@ internal class KeypadLayer(
               // one first, else the one actually playing, else the
               // first player with a real size (the same bar the
               // stepping walk uses, so a background sound is never
-              // the target). Shared by seek, mute, volume and speed.
+              // the target). Shared by seek, mute, volume, speed,
+              // restart and loop.
               function playerTarget() {
                 function isPlayer(el) {
                   var t = (el && el.tagName || '').toLowerCase();
@@ -3566,7 +3651,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaVolume: true,
+                mediaLoop: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -3953,6 +4038,65 @@ internal class KeypadLayer(
                   if (!isEditable(document.activeElement)) mark(target);
                   var label = String(Math.round(landed * 100) / 100);
                   return 'media:speed:' + label;
+                },
+                // Menu Restart player: to the start and playing.
+                // The start is the seekable window's low end when
+                // the player reports one (a live stream holds only
+                // a window), else zero. A player that will not
+                // seek, or will not play from there, says so
+                // instead of claiming a restart. The answer
+                // carries where it landed, like the seek rows.
+                mediaRestart: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var now = target.currentTime;
+                  var total = target.duration;
+                  if (typeof now !== 'number' || isNaN(now) ||
+                      typeof total !== 'number' || isNaN(total)) {
+                    return 'media:unready';
+                  }
+                  var low = 0;
+                  try {
+                    var ranges = target.seekable;
+                    if (ranges && ranges.length) low = ranges.start(0);
+                  } catch (e) {}
+                  try {
+                    target.currentTime = low;
+                  } catch (e) {
+                    return 'media:seek-failed';
+                  }
+                  try {
+                    var started = target.play();
+                    if (started && started.catch) {
+                      started.catch(function () {});
+                    }
+                  } catch (e) {
+                    return 'media:failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  if (target.paused) return 'media:failed';
+                  var at = target.currentTime;
+                  if (typeof at !== 'number' || isNaN(at)) at = low;
+                  return 'media:restarted:' + Math.floor(at) + ':' +
+                    (isFinite(total) ? Math.floor(total) : 'live');
+                },
+                // Menu Loop player on/off: the answer names the
+                // state actually landed in, so a player that
+                // refuses the change is reported, not claimed.
+                mediaLoop: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var want = !target.loop;
+                  try {
+                    target.loop = want;
+                  } catch (e) {
+                    return 'media:control-failed';
+                  }
+                  if (!!target.loop !== want) {
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  return want ? 'media:loop-on' : 'media:loop-off';
                 },
                 focusComposer: function () {
                   var el = composer();
