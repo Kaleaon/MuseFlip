@@ -1196,6 +1196,75 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Player go to end: Restart's opposite, and on a live
+     * stream the catch-up press that takes a paused or fallen-behind
+     * player back to the live edge. Same target choice as the other
+     * player rows; the helper answers with where it landed, says so
+     * when the player is already there, and names a live player
+     * that does not report where its end is instead of guessing.
+     */
+    private fun mediaGoToEnd() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaGoToEnd();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val parts = result.split(":")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:unready" ->
+                    toast(activity.getString(R.string.keypad_media_unready))
+                result == "media:no-end" ->
+                    toast(activity.getString(R.string.keypad_media_no_end))
+                result == "media:seek-failed" ->
+                    toast(activity.getString(R.string.keypad_media_seek_failed))
+                result == "media:failed" ->
+                    toast(activity.getString(R.string.keypad_media_failed))
+                parts.size == 3 && parts[0] == "media" &&
+                    parts[1] == "already-end" -> {
+                    val at = parts[2].toLongOrNull()
+                    if (at == null) {
+                        toast(activity.getString(R.string.keypad_media_control_failed))
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_at_end,
+                                formatMediaTime(at),
+                            )
+                        )
+                    }
+                }
+                parts.size == 4 && parts[0] == "media" &&
+                    parts[1] == "went-end" -> {
+                    val at = parts[2].toLongOrNull()
+                    val total = parts[3].toLongOrNull()
+                    if (at == null) {
+                        toast(activity.getString(R.string.keypad_media_seek_failed))
+                    } else if (total == null) {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_went_end_live,
+                                formatMediaTime(at),
+                            )
+                        )
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_went_end,
+                                formatMediaTime(at),
+                                formatMediaTime(total),
+                            )
+                        )
+                    }
+                }
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1681,6 +1750,11 @@ internal class KeypadLayer(
             R.string.keypad_menu_media_chapter_prev to {
                 mediaChapter(previous = true)
             },
+            // Go to end keeps the chapters company at the end of
+            // Player: Restart's opposite, and on a live stream the
+            // catch-up press back to the live edge. Existing rows
+            // keep their places.
+            R.string.keypad_menu_media_end to { mediaGoToEnd() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1843,7 +1917,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-seven rows, plus up to three that only appear while
+        // Sixty-eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1924,6 +1998,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_position,
                 R.string.keypad_menu_media_chapter,
                 R.string.keypad_menu_media_chapter_prev,
+                R.string.keypad_menu_media_end,
             ),
             group(
                 R.string.keypad_menu_group_view,
@@ -3640,7 +3715,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaChapterStep) return;
+              if (window.__flipgpt && window.__flipgpt.mediaGoToEnd) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4611,6 +4686,58 @@ internal class KeypadLayer(
                   if (typeof at !== 'number' || isNaN(at)) at = next.start;
                   return 'media:chapter:' + Math.floor(at) + ':' +
                     (next.title || ('chapter ' + (next.index + 1)));
+                },
+                // Menu Player go to end: Restart's opposite. The
+                // end is the recording's total, or the seekable
+                // window's high end on a live stream (the live
+                // edge); a stream that reports neither is named
+                // instead of guessed at. A live player is set
+                // playing from the edge, so catching up is one
+                // press; a recording is left as it was, since
+                // playing from its end would only end or loop it.
+                // Already there is reported, not re-seeked.
+                mediaGoToEnd: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var now = target.currentTime;
+                  var total = target.duration;
+                  if (typeof now !== 'number' || isNaN(now) ||
+                      typeof total !== 'number' || isNaN(total)) {
+                    return 'media:unready';
+                  }
+                  var high = isFinite(total) ? total : Infinity;
+                  try {
+                    var ranges = target.seekable;
+                    if (ranges && ranges.length) {
+                      high = ranges.end(ranges.length - 1);
+                      if (isFinite(total)) high = Math.min(high, total);
+                    }
+                  } catch (e) {}
+                  if (!isFinite(high)) return 'media:no-end';
+                  if (target.ended || now >= high - 1) {
+                    return 'media:already-end:' + Math.floor(now);
+                  }
+                  try {
+                    target.currentTime = high;
+                  } catch (e) {
+                    return 'media:seek-failed';
+                  }
+                  if (!isFinite(total)) {
+                    try {
+                      var started = target.play();
+                      if (started && started.catch) {
+                        started.catch(function () {});
+                      }
+                    } catch (e) {
+                      return 'media:failed';
+                    }
+                    if (target.paused) return 'media:failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  var at = target.currentTime;
+                  if (typeof at !== 'number' || isNaN(at)) at = high;
+                  return 'media:went-end:' + Math.floor(at) + ':' +
+                    (isFinite(total) ? Math.floor(total) : 'live');
                 },
                 focusComposer: function () {
                   var el = composer();
