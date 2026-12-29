@@ -1907,6 +1907,64 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Delete previous/next word: the Ctrl+Backspace and
+     * Ctrl+Delete steps a keypad has no chord for, beside the
+     * caret word jumps. Deleting is destructive, so like Cut
+     * and Undo it only ever touches the box being typed in or
+     * highlighted — never the composer on its own. A selection
+     * is deleted as itself instead of a word. The answer
+     * never names anything typed in the box; no box, a
+     * read-only box, a box that will not take a caret
+     * position, and nothing on that side of the caret each
+     * say so instead.
+     */
+    private fun deleteWord(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.deleteWord(" + dir + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "deleted" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            if (next) R.string.keypad_delete_next_word_done
+                            else R.string.keypad_delete_prev_word_done
+                        )
+                    )
+                }
+                "deleted-selection" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            R.string.keypad_delete_selection_done
+                        )
+                    )
+                }
+                "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_delete_next_word_edge
+                        else R.string.keypad_delete_prev_word_edge
+                    )
+                )
+                "readonly" ->
+                    toast(activity.getString(R.string.keypad_paste_readonly))
+                "unsupported" -> toast(
+                    activity.getString(
+                        R.string.keypad_delete_word_unsupported
+                    )
+                )
+                else -> toast(
+                    activity.getString(R.string.keypad_delete_word_none)
+                )
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -2114,6 +2172,17 @@ internal class KeypadLayer(
             R.string.keypad_menu_caret_next_word to {
                 moveCaretWord(next = true)
             },
+            // Delete previous/next word keep the caret jumps
+            // company in Editing: the Ctrl+Backspace and
+            // Ctrl+Delete steps, for taking a mistyped word
+            // out of a long draft without clear-keying it
+            // character by character.
+            R.string.keypad_menu_delete_prev_word to {
+                deleteWord(next = false)
+            },
+            R.string.keypad_menu_delete_next_word to {
+                deleteWord(next = true)
+            },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2257,7 +2326,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-three rows, plus up to three that only appear while
+        // Eighty-five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2330,6 +2399,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_caret_end,
                 R.string.keypad_menu_caret_prev_word,
                 R.string.keypad_menu_caret_next_word,
+                R.string.keypad_menu_delete_prev_word,
+                R.string.keypad_menu_delete_next_word,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -4069,7 +4140,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.moveCaretWord) return;
+              if (window.__flipgpt && window.__flipgpt.deleteWord) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4987,6 +5058,144 @@ internal class KeypadLayer(
                         sel.anchorOffset === offset) ?
                         'edge' : 'moved';
                     }
+                  } catch (e) {}
+                  return 'unsupported';
+                },
+                // Menu Delete previous/next word: the
+                // Ctrl+Backspace and Ctrl+Delete steps a
+                // keypad has no chord for. Deleting is
+                // destructive, so like Cut and Undo there
+                // is no composer fallback: only the box
+                // being typed in or highlighted is touched.
+                // A selection is deleted as itself. A word
+                // is a run of non-space characters, with
+                // the spaces on the caret side of it going
+                // too, the way the chord behaves. The
+                // native delete command is tried first so
+                // undo history survives; the value setter
+                // is the fallback, with an input event so
+                // controlled fields notice. Returns
+                // 'deleted', 'deleted-selection', 'edge'
+                // (nothing on that side of the caret),
+                // 'readonly', 'unsupported' (a field that
+                // refuses a caret position, or a rich-text
+                // box whose selection will not step by
+                // word), or 'none' (no box). The text in
+                // the box is never read into the answer.
+                deleteWord: function (dir) {
+                  var ae = document.activeElement;
+                  var target = null;
+                  if (isEditable(ae) && visible(ae)) {
+                    target = ae;
+                  } else {
+                    var cur = liveCursor();
+                    if (cur && isEditable(cur)) target = cur;
+                  }
+                  if (!target) return 'none';
+                  if (target.disabled || target.readOnly) {
+                    return 'readonly';
+                  }
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    var start = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : null;
+                    var end = typeof target.selectionEnd === 'number' ?
+                      target.selectionEnd : null;
+                    if (start === null || end === null) {
+                      return 'unsupported';
+                    }
+                    var chosen = end > start;
+                    var from = start;
+                    var to = end;
+                    if (!chosen && dir > 0) {
+                      while (to < value.length &&
+                          /\s/.test(value.charAt(to))) to++;
+                      while (to < value.length &&
+                          !/\s/.test(value.charAt(to))) to++;
+                    } else if (!chosen) {
+                      while (from > 0 &&
+                          /\s/.test(value.charAt(from - 1))) from--;
+                      while (from > 0 &&
+                          !/\s/.test(value.charAt(from - 1))) from--;
+                    }
+                    if (to <= from) return 'edge';
+                    var expected = value.slice(0, from) +
+                      value.slice(to);
+                    try {
+                      target.setSelectionRange(from, to);
+                    } catch (e) {
+                      return 'unsupported';
+                    }
+                    var nativeDone = false;
+                    try {
+                      nativeDone = !!(document.execCommand &&
+                        document.execCommand('delete', false, null));
+                    } catch (e) {}
+                    if (!nativeDone || target.value === value) {
+                      try {
+                        var proto = tag === 'textarea' ?
+                          window.HTMLTextAreaElement.prototype :
+                          window.HTMLInputElement.prototype;
+                        var desc = Object.getOwnPropertyDescriptor(
+                          proto, 'value');
+                        if (desc && desc.set) {
+                          desc.set.call(target, expected);
+                        } else target.value = expected;
+                      } catch (e) { target.value = expected; }
+                      try {
+                        target.setSelectionRange(from, from);
+                      } catch (e) {}
+                      try {
+                        target.dispatchEvent(new InputEvent('input', {
+                          bubbles: true,
+                          inputType: dir > 0 ?
+                            'deleteContentForward' :
+                            'deleteContentBackward'
+                        }));
+                      } catch (e) {
+                        target.dispatchEvent(
+                          new Event('input', {bubbles: true}));
+                      }
+                    }
+                    return chosen ? 'deleted-selection' : 'deleted';
+                  }
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (!sel || !sel.rangeCount || !sel.anchorNode ||
+                        !target.contains ||
+                        !target.contains(sel.anchorNode)) {
+                      return 'unsupported';
+                    }
+                    var hadSelection = !sel.isCollapsed;
+                    if (!hadSelection) {
+                      if (!sel.modify) return 'unsupported';
+                      sel.modify('extend',
+                        dir > 0 ? 'forward' : 'backward', 'word');
+                      if (sel.isCollapsed) return 'edge';
+                    }
+                    var beforeText = target.textContent || '';
+                    var done = false;
+                    try {
+                      done = !!(document.execCommand &&
+                        document.execCommand('delete', false, null));
+                    } catch (e) {}
+                    if (!done ||
+                        (target.textContent || '') === beforeText) {
+                      var range = sel.rangeCount &&
+                        sel.getRangeAt ? sel.getRangeAt(0) : null;
+                      if (!range || !range.deleteContents) {
+                        return 'unsupported';
+                      }
+                      range.deleteContents();
+                      target.dispatchEvent(
+                        new Event('input', {bubbles: true}));
+                    }
+                    return hadSelection ?
+                      'deleted-selection' : 'deleted';
                   } catch (e) {}
                   return 'unsupported';
                 },
