@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -2810,6 +2811,14 @@ internal class KeypadLayer(
             // up empty or missing MuseFlip with no way to see
             // why. Existing rows keep their places.
             R.string.keypad_menu_sharing to { showSharing() },
+            // Clipboard keeps Sharing company at the end of
+            // App and account: whether anything is waiting to
+            // paste, how many pieces, and whether text, an
+            // image or a link is among them, instead of Paste
+            // doing nothing and no way to tell an empty
+            // clipboard from one holding only an image.
+            // Existing rows keep their places.
+            R.string.keypad_menu_clipboard to { showClipboard() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -3079,6 +3088,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_links_open_in,
                 R.string.keypad_menu_voice_services,
                 R.string.keypad_menu_sharing,
+                R.string.keypad_menu_clipboard,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -6996,6 +7006,96 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_sharing_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+/**
+     * Menu Clipboard: whether anything is waiting to paste,
+     * how many pieces it holds, and whether text, an image
+     * or a link is among them, in one D-pad-scrollable
+     * dialog with Copy on the positive button. Paste doing
+     * nothing is otherwise a guess about an empty clipboard
+     * versus one holding only an image. Nothing here pastes
+     * or changes the clipboard by opening; the contents and
+     * their label are never named, only the kinds waiting.
+     * Copy is the one change, and the hint says first that
+     * it puts this status in place of what was waiting.
+     * Every lookup fails soft to unknown instead of closing
+     * the app over a status, and the text copied is the
+     * text shown.
+     */
+    private fun showClipboard() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val clipboard = runCatching {
+            activity.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? ClipboardManager
+        }.getOrNull()
+        val hasClip = clipboard?.let {
+            runCatching { it.hasPrimaryClip() }.getOrNull()
+        }
+        val description = if (hasClip == true) {
+            runCatching { clipboard?.primaryClipDescription }.getOrNull()
+        } else {
+            null
+        }
+        val pieces = when (hasClip) {
+            false -> "0"
+            true -> runCatching {
+                clipboard?.primaryClip?.itemCount?.toString()
+            }.getOrNull() ?: unknown
+            else -> unknown
+        }
+        fun yesNo(value: Boolean?): String =
+            activity.getString(
+                when (value) {
+                    true -> R.string.keypad_clipboard_yes
+                    false -> R.string.keypad_clipboard_no
+                    null -> R.string.keypad_app_details_unknown
+                }
+            )
+        fun kind(vararg mimeTypes: String): Boolean? = when {
+            hasClip == false -> false
+            description == null -> null
+            else -> runCatching {
+                mimeTypes.any { description.hasMimeType(it) }
+            }.getOrNull()
+        }
+        val details = activity.getString(
+            R.string.keypad_clipboard_body,
+            yesNo(hasClip),
+            pieces,
+            yesNo(kind("text/plain", "text/html")),
+            yesNo(kind("image/*")),
+            yesNo(kind("text/uri-list")),
+            activity.getString(R.string.keypad_clipboard_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_clipboard_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_clipboard)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_clipboard_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_clipboard_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_clipboard_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
