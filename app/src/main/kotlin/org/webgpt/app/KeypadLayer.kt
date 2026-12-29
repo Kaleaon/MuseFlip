@@ -37,6 +37,7 @@ import android.text.format.Formatter
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -2819,6 +2820,14 @@ internal class KeypadLayer(
             // clipboard from one holding only an image.
             // Existing rows keep their places.
             R.string.keypad_menu_clipboard to { showClipboard() },
+            // Autofill keeps Clipboard company at the end of
+            // App and account: whether this phone has autofill,
+            // whether it is turned on and whether a filling
+            // service is chosen, instead of sign-in boxes that
+            // never offer to fill and no way to tell a missing
+            // service from one never chosen. Existing rows
+            // keep their places.
+            R.string.keypad_menu_autofill to { showAutofill() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -3089,6 +3098,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_voice_services,
                 R.string.keypad_menu_sharing,
                 R.string.keypad_menu_clipboard,
+                R.string.keypad_menu_autofill,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -7096,6 +7106,120 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_clipboard_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Autofill: whether this phone has autofill,
+     * whether it is turned on, whether a filling service
+     * is chosen and how many filling services there are,
+     * in one D-pad-scrollable dialog with Copy on the
+     * positive button. Sign-in boxes that never offer to
+     * fill are otherwise a guess between a phone without
+     * autofill, one never turned on and a service never
+     * chosen. Nothing here fills a box, shows a password,
+     * asks for a permission or changes a setting; the
+     * service is counted, never named. Every lookup fails
+     * soft to unknown instead of closing the app over a
+     * status, and the text copied is the text shown.
+     */
+    private fun showAutofill() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun yesNo(value: Boolean?): String = activity.getString(
+            when (value) {
+                true -> R.string.keypad_autofill_yes
+                false -> R.string.keypad_autofill_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val oldAndroid =
+            activity.getString(R.string.keypad_autofill_old_android)
+        // Autofill arrived with Android 8; older phones get
+        // that named instead of a plain no.
+        val manager: AutofillManager? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    activity.getSystemService(Context.AUTOFILL_SERVICE)
+                        as? AutofillManager
+                }.getOrNull()
+            } else {
+                null
+            }
+        val fitted =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                yesNo(manager != null)
+            } else {
+                oldAndroid
+            }
+        val turnedOn =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                yesNo(
+                    manager?.let {
+                        runCatching { it.isEnabled }.getOrNull()
+                    }
+                )
+            } else {
+                oldAndroid
+            }
+        val chosen =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                yesNo(
+                    manager?.let {
+                        runCatching {
+                            it.hasEnabledAutofillServices()
+                        }.getOrNull()
+                    }
+                )
+            } else {
+                oldAndroid
+            }
+        val services =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    activity.packageManager.queryIntentServices(
+                        Intent("android.service.autofill.AutofillService"),
+                        PackageManager.MATCH_ALL,
+                    ).map { it.serviceInfo.packageName }
+                        .distinct().size.toString()
+                }.getOrNull() ?: unknown
+            } else {
+                oldAndroid
+            }
+        val details = activity.getString(
+            R.string.keypad_autofill_body,
+            fitted,
+            turnedOn,
+            chosen,
+            services,
+            activity.getString(R.string.keypad_autofill_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_autofill_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_autofill)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_autofill_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_autofill_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_autofill_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
