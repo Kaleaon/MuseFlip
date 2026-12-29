@@ -51,6 +51,15 @@
         <package android:name="com.huawei.webview"/>
         <package android:name="us.spotco.mulch_wv"/>
         <package android:name="com.thorium.webview"/>
+        <!-- Voice services status counts speech-recognition and
+             text-to-speech services without naming them; Android 11+
+             package visibility would hide them without these. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
     </queries>
 
     <application

@@ -30,6 +30,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.print.PrintManager
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.text.format.Formatter
 import android.util.Log
@@ -2794,6 +2795,14 @@ internal class KeypadLayer(
             // to see which default did it. Existing rows keep
             // their places.
             R.string.keypad_menu_links_open_in to { showLinksOpenIn() },
+            // Voice services keeps Links open in company at the
+            // end of App and account: whether this phone offers
+            // speech recognition and text-to-speech at all, and
+            // whether MuseFlip may use the microphone, instead
+            // of a dead Call key and no way to tell a missing
+            // service from a refused permission. Existing rows
+            // keep their places.
+            R.string.keypad_menu_voice_services to { showVoiceServices() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2899,7 +2908,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and seventeen rows, plus up to three that only appear while
+        // One hundred and eighteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3061,6 +3070,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_app_details,
                 R.string.keypad_menu_notifications,
                 R.string.keypad_menu_links_open_in,
+                R.string.keypad_menu_voice_services,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -6811,6 +6821,94 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_links_open_in_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Voice services: whether this phone offers speech
+     * recognition at all, how many recognition services and
+     * text-to-speech engines it has, whether recognition can
+     * run on the phone itself, and whether MuseFlip may use
+     * the microphone, in one D-pad-scrollable dialog with
+     * Copy on the positive button. A dead Call key is
+     * otherwise a guess between a missing service, a refused
+     * permission and the page itself. Nothing here listens,
+     * records, speaks, asks for a permission or changes a
+     * setting; services are counted, never named. Every
+     * lookup fails soft to unknown instead of closing the
+     * app over a status, and the text copied is the text
+     * shown.
+     */
+    private fun showVoiceServices() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun yesNo(value: Boolean?): String = activity.getString(
+            when (value) {
+                true -> R.string.keypad_voice_services_yes
+                false -> R.string.keypad_voice_services_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        fun serviceCount(action: String): String = runCatching {
+            activity.packageManager.queryIntentServices(
+                Intent(action),
+                PackageManager.MATCH_ALL,
+            ).size.toString()
+        }.getOrNull() ?: unknown
+        val recognition = runCatching {
+            SpeechRecognizer.isRecognitionAvailable(activity)
+        }.getOrNull()
+        val onDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+            }.getOrNull()?.let { yesNo(it) } ?: unknown
+        } else {
+            activity.getString(R.string.keypad_voice_services_old_android)
+        }
+        val microphone = runCatching {
+            activity.hasPermission(Manifest.permission.RECORD_AUDIO)
+        }.getOrNull()
+        val details = activity.getString(
+            R.string.keypad_voice_services_body,
+            yesNo(recognition),
+            serviceCount("android.speech.RecognitionService"),
+            onDevice,
+            serviceCount("android.intent.action.TTS_SERVICE"),
+            activity.getString(
+                when (microphone) {
+                    true -> R.string.keypad_permissions_allowed
+                    false -> R.string.keypad_permissions_not_allowed
+                    null -> R.string.keypad_app_details_unknown
+                }
+            ),
+            activity.getString(R.string.keypad_voice_services_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_voice_services_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_voice_services)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_voice_services_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_voice_services_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_voice_services_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
