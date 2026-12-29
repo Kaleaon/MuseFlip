@@ -1650,6 +1650,47 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next code block: a reply built around code
+     * puts its blocks far apart, and scrolling line by line to
+     * the next one is the slowest way through it. The helper
+     * only jumps to real pre blocks, never to inline code in a
+     * sentence; the answer names the first line landed on, and
+     * a page with none, or none earlier/later, says so instead
+     * of claiming a jump that never happened.
+     */
+    private fun jumpCodeBlock(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpCodeBlock(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result.startsWith("jumped:") -> {
+                    val firstLine = result.removePrefix("jumped:").trim()
+                    if (firstLine.isEmpty()) {
+                        toast(activity.getString(R.string.keypad_jump_code_none))
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_code_landed,
+                                firstLine,
+                            )
+                        )
+                    }
+                }
+                result == "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_code_edge
+                        else R.string.keypad_prev_code_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_code_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -1751,6 +1792,11 @@ internal class KeypadLayer(
             // stops worth jumping between.
             R.string.keypad_menu_prev_heading to { jumpHeading(next = false) },
             R.string.keypad_menu_next_heading to { jumpHeading(next = true) },
+            // Previous/Next code block keep the heading jumps
+            // company: in a reply built around code, its blocks
+            // are the stops worth jumping between.
+            R.string.keypad_menu_prev_code to { jumpCodeBlock(next = false) },
+            R.string.keypad_menu_next_code to { jumpCodeBlock(next = true) },
             // Center plays or pauses a highlighted player, but a
             // player playing off-highlight had no keypad stop short
             // of hunting it down; Play/pause leads the Player group,
@@ -1963,7 +2009,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventy rows, plus up to three that only appear while
+        // Seventy-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2013,6 +2059,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_message,
                 R.string.keypad_menu_prev_heading,
                 R.string.keypad_menu_next_heading,
+                R.string.keypad_menu_prev_code,
+                R.string.keypad_menu_next_code,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3763,7 +3811,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpHeading) return;
+              if (window.__flipgpt && window.__flipgpt.jumpCodeBlock) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4219,6 +4267,77 @@ internal class KeypadLayer(
                     title = title.slice(0, 79).trim() + '…';
                   }
                   return 'jumped:' + title;
+                },
+                // Menu Previous/Next code block: the same jump
+                // between the code blocks in a reply. Only real
+                // pre blocks count; inline code in a sentence is
+                // never a stop. A block holding the message box
+                // is page chrome, not code, and nested blocks
+                // keep the outermost one. The answer names the
+                // first line landed on (capped, so the toast
+                // stays a name and not a listing); 'edge' means
+                // blocks exist but none is loaded in that
+                // direction, 'none' that there are none.
+                jumpCodeBlock: function (dir) {
+                  var all = document.querySelectorAll('pre');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var blocks = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) blocks.push(found[j]);
+                  }
+                  if (!blocks.length) return 'none';
+                  blocks.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = null;
+                  if (dir > 0) {
+                    for (var m = 0; m < blocks.length; m++) {
+                      if (blocks[m].getBoundingClientRect().top > 24) {
+                        target = blocks[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = blocks.length - 1; n >= 0; n--) {
+                      if (blocks[n].getBoundingClientRect().top < -24) {
+                        target = blocks[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  try {
+                    target.scrollIntoView({block: 'start', inline: 'nearest'});
+                  } catch (e) {}
+                  var lines = (target.textContent || '').split(/\r?\n/);
+                  var first = '';
+                  for (var p = 0; p < lines.length; p++) {
+                    first = lines[p].replace(/\s+/g, ' ').trim();
+                    if (first) break;
+                  }
+                  if (first.length > 80) {
+                    first = first.slice(0, 79).trim() + '…';
+                  }
+                  return 'jumped:' + first;
                 },
                 stepFocus: function (dir) {
                   var list = focusables();
