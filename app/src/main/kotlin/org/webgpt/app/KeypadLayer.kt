@@ -5,10 +5,13 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.StatFs
 import android.print.PrintManager
 import android.provider.Settings
@@ -2718,8 +2721,15 @@ internal class KeypadLayer(
             // doing, instead of a page that just will not load.
             // Existing rows keep their places.
             R.string.keypad_menu_connection to { showConnection() },
+            // Battery keeps Connection company at the end of App
+            // and account: how much charge is left, whether it is
+            // charging and from what, battery health and
+            // temperature, and what Battery Saver is doing,
+            // instead of a phone dying mid-reply with no warning
+            // read. Existing rows keep their places.
+            R.string.keypad_menu_battery to { showBattery() },
         )
-        // Ninety-eight rows, plus up to three that only appear while
+        // Ninety-nine rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2872,6 +2882,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_storage,
                 R.string.keypad_menu_permissions,
                 R.string.keypad_menu_connection,
+                R.string.keypad_menu_battery,
             ),
         )
         // A row added later without a group must not become
@@ -4891,6 +4902,171 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_connection_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Battery: how much charge is left, whether the phone
+     * is charging, full, running on battery or plugged in but
+     * not charging, what it is plugged into, battery health and
+     * temperature, whether Battery Saver is on, and whether
+     * MuseFlip is exempt from battery limits, in one
+     * D-pad-scrollable dialog with Copy on the positive button.
+     * A flip phone dying mid-reply otherwise gives no readable
+     * warning here, and Battery Saver quietly throttling the app
+     * looks exactly like a slow page. Read from the sticky
+     * battery intent, so nothing is registered and nothing
+     * keeps listening. Nothing here changes a power setting.
+     * Every lookup fails soft to unknown instead of closing the
+     * app over a status, and the text copied is the text shown.
+     */
+    private fun showBattery() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        val battery = runCatching {
+            activity.registerReceiver(
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            )
+        }.getOrNull()
+        fun extra(name: String): Int? = battery?.let { intent ->
+            runCatching {
+                intent.getIntExtra(name, Int.MIN_VALUE)
+                    .takeIf { it != Int.MIN_VALUE }
+            }.getOrNull()
+        }
+        val level = extra(BatteryManager.EXTRA_LEVEL)
+        val scale = extra(BatteryManager.EXTRA_SCALE)
+        val charge = if (level != null && scale != null &&
+            level >= 0 && scale > 0
+        ) {
+            activity.getString(
+                R.string.keypad_battery_percent,
+                (level * 100 / scale).coerceIn(0, 100),
+            )
+        } else {
+            unknown
+        }
+        val state = when (extra(BatteryManager.EXTRA_STATUS)) {
+            BatteryManager.BATTERY_STATUS_CHARGING ->
+                text(R.string.keypad_battery_charging)
+            BatteryManager.BATTERY_STATUS_FULL ->
+                text(R.string.keypad_battery_full)
+            BatteryManager.BATTERY_STATUS_DISCHARGING ->
+                text(R.string.keypad_battery_on_battery)
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING ->
+                text(R.string.keypad_battery_not_charging)
+            else -> unknown
+        }
+        val source = when (extra(BatteryManager.EXTRA_PLUGGED)) {
+            BatteryManager.BATTERY_PLUGGED_AC ->
+                text(R.string.keypad_battery_source_ac)
+            BatteryManager.BATTERY_PLUGGED_USB ->
+                text(R.string.keypad_battery_source_usb)
+            BatteryManager.BATTERY_PLUGGED_WIRELESS ->
+                text(R.string.keypad_battery_source_wireless)
+            0 -> text(R.string.keypad_battery_source_none)
+            else -> unknown
+        }
+        val health = when (extra(BatteryManager.EXTRA_HEALTH)) {
+            BatteryManager.BATTERY_HEALTH_GOOD ->
+                text(R.string.keypad_battery_health_good)
+            BatteryManager.BATTERY_HEALTH_OVERHEAT ->
+                text(R.string.keypad_battery_health_overheat)
+            BatteryManager.BATTERY_HEALTH_DEAD ->
+                text(R.string.keypad_battery_health_dead)
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE ->
+                text(R.string.keypad_battery_health_over_voltage)
+            BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE ->
+                text(R.string.keypad_battery_health_failure)
+            BatteryManager.BATTERY_HEALTH_COLD ->
+                text(R.string.keypad_battery_health_cold)
+            else -> unknown
+        }
+        // Temperature arrives in tenths of a degree Celsius.
+        val temperature = extra(BatteryManager.EXTRA_TEMPERATURE)
+            ?.let { tenths ->
+                val sign = if (tenths < 0) "-" else ""
+                val whole = kotlin.math.abs(tenths) / 10
+                val fraction = kotlin.math.abs(tenths) % 10
+                activity.getString(
+                    R.string.keypad_battery_temperature_value,
+                    "$sign$whole.$fraction",
+                )
+            } ?: unknown
+        val power = runCatching {
+            activity.getSystemService(Context.POWER_SERVICE)
+                as? PowerManager
+        }.getOrNull()
+        val saver = power?.let { manager ->
+            runCatching { manager.isPowerSaveMode }.getOrNull()
+        }?.let { isOn ->
+            text(
+                if (isOn) {
+                    R.string.keypad_app_details_on
+                } else {
+                    R.string.keypad_app_details_off
+                }
+            )
+        } ?: unknown
+        val exempt = if (Build.VERSION.SDK_INT <
+            Build.VERSION_CODES.M
+        ) {
+            text(R.string.keypad_connection_not_on_this_android)
+        } else {
+            power?.let { manager ->
+                runCatching {
+                    manager.isIgnoringBatteryOptimizations(
+                        activity.packageName
+                    )
+                }.getOrNull()
+            }?.let { isExempt ->
+                text(
+                    if (isExempt) {
+                        R.string.keypad_battery_exempt_yes
+                    } else {
+                        R.string.keypad_battery_exempt_no
+                    }
+                )
+            } ?: unknown
+        }
+        val details = activity.getString(
+            R.string.keypad_battery_body,
+            charge,
+            state,
+            source,
+            health,
+            temperature,
+            saver,
+            exempt,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_battery_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_battery)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_battery_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_battery_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_battery_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
