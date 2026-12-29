@@ -6,8 +6,10 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import android.print.PrintManager
 import android.text.InputType
+import android.text.format.Formatter
 import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -22,6 +24,7 @@ import androidx.webkit.WebViewCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.File
 
 /**
  * D-pad / softkey layer for keypad phones (Schok SC3218: no touchscreen,
@@ -2690,8 +2693,14 @@ internal class KeypadLayer(
             // instead of dug out of Settings screens. Existing rows
             // keep their places.
             R.string.keypad_menu_app_details to { showAppDetails() },
+            // Storage used keeps App details company at the end of
+            // App and account: how much room the app files and cache
+            // take on a phone that is always nearly full, beside the
+            // Clear page cache row that frees part of it. Existing
+            // rows keep their places.
+            R.string.keypad_menu_storage to { showStorageUsed() },
         )
-        // Ninety-five rows, plus up to three that only appear while
+        // Ninety-six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2841,6 +2850,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
+                R.string.keypad_menu_storage,
             ),
         )
         // A row added later without a group must not become
@@ -4456,6 +4466,126 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_app_details_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Storage used: how much room MuseFlip itself takes on
+     * this phone — app files, cache, and the shared-storage pair —
+     * plus how much room is free, in one D-pad-scrollable dialog
+     * with Copy on the positive button. On a small phone that is
+     * always nearly full, Clear page cache asked for trust blind:
+     * nothing said whether the cache was the problem or a rounding
+     * error beside everything else. Only sizes are named, never a
+     * file name or path, so a copied bundle carries nothing
+     * private. Downloads saved to the phone Download folder are
+     * not counted: they belong to the phone, not the app, and the
+     * hint says so. Every lookup fails soft — a folder that cannot
+     * be read says so instead of closing the app over a size — and
+     * the text copied is the text shown.
+     */
+    private fun showStorageUsed() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val unavailable =
+            activity.getString(R.string.keypad_storage_unavailable)
+        // One folder tree, counted without following a folder into
+        // itself twice. The count stops after a generous number of
+        // entries so a pathological folder cannot hold the menu
+        // hostage; a stopped count is reported as at least that
+        // much, never as exact. Null means the folder could not be
+        // read at all.
+        fun folderSize(root: File?): Pair<Long, Boolean>? {
+            if (root == null) return null
+            return runCatching {
+                var total = 0L
+                var seen = 0
+                var capped = false
+                val visited = mutableSetOf<String>()
+                val stack = ArrayDeque<File>()
+                stack.addLast(root)
+                while (stack.isNotEmpty()) {
+                    val entry = stack.removeLast()
+                    seen++
+                    if (seen > 50_000) {
+                        capped = true
+                        break
+                    }
+                    if (entry.isDirectory) {
+                        val key = runCatching { entry.canonicalPath }
+                            .getOrNull() ?: entry.absolutePath
+                        if (!visited.add(key)) continue
+                        entry.listFiles()?.forEach { stack.addLast(it) }
+                    } else if (entry.isFile) {
+                        total += entry.length()
+                    }
+                }
+                total to capped
+            }.getOrNull()
+        }
+        fun sizeText(root: File?, present: Boolean): Pair<String, Long> {
+            if (!present) return unavailable to 0L
+            val counted = folderSize(root) ?: return unknown to 0L
+            val formatted = Formatter.formatFileSize(activity, counted.first)
+            val text = if (counted.second) {
+                activity.getString(R.string.keypad_storage_at_least, formatted)
+            } else {
+                formatted
+            }
+            return text to counted.first
+        }
+        val files = sizeText(activity.filesDir, present = true)
+        val cache = sizeText(activity.cacheDir, present = true)
+        val externalFilesDir = runCatching {
+            activity.getExternalFilesDir(null)
+        }.getOrNull()
+        val externalCacheDir = runCatching { activity.externalCacheDir }
+            .getOrNull()
+        val externalFiles =
+            sizeText(externalFilesDir, present = externalFilesDir != null)
+        val externalCache =
+            sizeText(externalCacheDir, present = externalCacheDir != null)
+        val total = files.second + cache.second +
+            externalFiles.second + externalCache.second
+        val free = runCatching {
+            StatFs(activity.filesDir.absolutePath).availableBytes
+        }.getOrNull()?.let { Formatter.formatFileSize(activity, it) }
+            ?: unknown
+        val details = activity.getString(
+            R.string.keypad_storage_body,
+            files.first,
+            cache.first,
+            externalFiles.first,
+            externalCache.first,
+            Formatter.formatFileSize(activity, total),
+            free,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_storage_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_storage)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_storage_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_storage_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_storage_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
