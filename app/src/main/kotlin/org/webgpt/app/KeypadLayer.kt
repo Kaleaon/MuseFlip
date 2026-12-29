@@ -1691,6 +1691,49 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next table: a comparison reply puts its
+     * tables far apart, and on this screen a table is wider
+     * than the glass, so finding the next one by scrolling
+     * is slow and easy to overshoot. The helper only jumps
+     * to real tables (a table element or a table role),
+     * never to layout guessed at; the answer names the
+     * table landed on, and a page with none, or none
+     * earlier/later, says so instead of claiming a jump
+     * that never happened.
+     */
+    private fun jumpTable(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpTable(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result.startsWith("jumped:") -> {
+                    val name = result.removePrefix("jumped:").trim()
+                    if (name.isEmpty()) {
+                        toast(activity.getString(R.string.keypad_jump_table_none))
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_table_landed,
+                                name,
+                            )
+                        )
+                    }
+                }
+                result == "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_table_edge
+                        else R.string.keypad_prev_table_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_table_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -1797,6 +1840,11 @@ internal class KeypadLayer(
             // are the stops worth jumping between.
             R.string.keypad_menu_prev_code to { jumpCodeBlock(next = false) },
             R.string.keypad_menu_next_code to { jumpCodeBlock(next = true) },
+            // Previous/Next table keep the code-block jumps
+            // company: in a comparison reply, its tables are
+            // the stops worth jumping between.
+            R.string.keypad_menu_prev_table to { jumpTable(next = false) },
+            R.string.keypad_menu_next_table to { jumpTable(next = true) },
             // Center plays or pauses a highlighted player, but a
             // player playing off-highlight had no keypad stop short
             // of hunting it down; Play/pause leads the Player group,
@@ -2009,7 +2057,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventy-two rows, plus up to three that only appear while
+        // Seventy-four rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2061,6 +2109,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_heading,
                 R.string.keypad_menu_prev_code,
                 R.string.keypad_menu_next_code,
+                R.string.keypad_menu_prev_table,
+                R.string.keypad_menu_next_table,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3811,7 +3861,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpCodeBlock) return;
+              if (window.__flipgpt && window.__flipgpt.jumpTable) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4338,6 +4388,82 @@ internal class KeypadLayer(
                     first = first.slice(0, 79).trim() + '…';
                   }
                   return 'jumped:' + first;
+                },
+                // Menu Previous/Next table: the same jump
+                // between the tables in a reply. Only real
+                // tables count (a table element or a table
+                // role); layout is never guessed at. A table
+                // holding the message box is page chrome, not
+                // content, and nested tables keep the
+                // outermost one. The answer names the table
+                // landed on (its label, else its first words,
+                // capped); 'edge' means tables exist but none
+                // is loaded in that direction, 'none' that
+                // there are none.
+                jumpTable: function (dir) {
+                  var all = document.querySelectorAll(
+                    'table,[role="table"]');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var tables = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) tables.push(found[j]);
+                  }
+                  if (!tables.length) return 'none';
+                  tables.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = null;
+                  if (dir > 0) {
+                    for (var m = 0; m < tables.length; m++) {
+                      if (tables[m].getBoundingClientRect().top > 24) {
+                        target = tables[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = tables.length - 1; n >= 0; n--) {
+                      if (tables[n].getBoundingClientRect().top < -24) {
+                        target = tables[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  try {
+                    target.scrollIntoView({block: 'start', inline: 'nearest'});
+                  } catch (e) {}
+                  var name = '';
+                  if (target.getAttribute) {
+                    name = (target.getAttribute('aria-label') || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  if (!name) {
+                    name = (target.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  if (name.length > 80) {
+                    name = name.slice(0, 79).trim() + '…';
+                  }
+                  return 'jumped:' + name;
                 },
                 stepFocus: function (dir) {
                   var list = focusables();
