@@ -1734,6 +1734,48 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next list: a reply built from lists puts
+     * each list far from the next, and scrolling item by item
+     * to find where one starts is slow. The helper only jumps
+     * to real lists (a ul or ol element or a list role) with
+     * at least two items, never to the page's own navigation
+     * or sidebar lists; the answer names the list landed on,
+     * and a page with none, or none earlier/later, says so
+     * instead of claiming a jump that never happened.
+     */
+    private fun jumpList(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpList(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result.startsWith("jumped:") -> {
+                    val name = result.removePrefix("jumped:").trim()
+                    if (name.isEmpty()) {
+                        toast(activity.getString(R.string.keypad_jump_list_none))
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_list_landed,
+                                name,
+                            )
+                        )
+                    }
+                }
+                result == "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_list_edge
+                        else R.string.keypad_prev_list_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_list_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -1845,6 +1887,12 @@ internal class KeypadLayer(
             // the stops worth jumping between.
             R.string.keypad_menu_prev_table to { jumpTable(next = false) },
             R.string.keypad_menu_next_table to { jumpTable(next = true) },
+            // Previous/Next list keep the table jumps company:
+            // in a reply built from lists, each list is a stop
+            // worth jumping between instead of scrolling item
+            // by item to find where the next one starts.
+            R.string.keypad_menu_prev_list to { jumpList(next = false) },
+            R.string.keypad_menu_next_list to { jumpList(next = true) },
             // Center plays or pauses a highlighted player, but a
             // player playing off-highlight had no keypad stop short
             // of hunting it down; Play/pause leads the Player group,
@@ -3861,7 +3909,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpTable) return;
+              if (window.__flipgpt && window.__flipgpt.jumpList) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4455,6 +4503,98 @@ internal class KeypadLayer(
                   if (target.getAttribute) {
                     name = (target.getAttribute('aria-label') || '')
                       .replace(/\s+/g, ' ').trim();
+                  }
+                  if (!name) {
+                    name = (target.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  if (name.length > 80) {
+                    name = name.slice(0, 79).trim() + '…';
+                  }
+                  return 'jumped:' + name;
+                },
+                // Menu Previous/Next list: the same jump
+                // between the lists in a reply. Only real
+                // lists count (a ul or ol element or a list
+                // role) and only with at least two items, so
+                // a lone bullet is never a stop. A list in
+                // the page navigation, header, footer, sidebar
+                // or a form is page chrome, not content, and
+                // a list holding the message box is chrome
+                // too; nested lists keep the outermost one.
+                // The answer names the list landed on (its
+                // label, else its first item, capped);
+                // 'edge' means lists exist but none is loaded
+                // in that direction, 'none' that there are
+                // none.
+                jumpList: function (dir) {
+                  var all = document.querySelectorAll(
+                    'ul,ol,[role="list"]');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    if (el.closest && el.closest(
+                        'nav,header,footer,aside,form')) continue;
+                    var items = el.querySelectorAll ?
+                      el.querySelectorAll('li,[role="listitem"]') : [];
+                    if (items.length < 2) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var lists = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) lists.push(found[j]);
+                  }
+                  if (!lists.length) return 'none';
+                  lists.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = null;
+                  if (dir > 0) {
+                    for (var m = 0; m < lists.length; m++) {
+                      if (lists[m].getBoundingClientRect().top > 24) {
+                        target = lists[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = lists.length - 1; n >= 0; n--) {
+                      if (lists[n].getBoundingClientRect().top < -24) {
+                        target = lists[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  try {
+                    target.scrollIntoView({block: 'start', inline: 'nearest'});
+                  } catch (e) {}
+                  var name = '';
+                  if (target.getAttribute) {
+                    name = (target.getAttribute('aria-label') || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  if (!name && target.querySelectorAll) {
+                    var firstItems = target.querySelectorAll(
+                      'li,[role="listitem"]');
+                    if (firstItems.length) {
+                      name = (firstItems[0].textContent || '')
+                        .replace(/\s+/g, ' ').trim();
+                    }
                   }
                   if (!name) {
                     name = (target.textContent || '')
