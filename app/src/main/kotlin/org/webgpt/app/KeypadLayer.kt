@@ -1824,6 +1824,44 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Caret to start/end of text box: in a long draft the
+     * caret otherwise walks character by character on a keypad,
+     * with no Home/End key to jump it. The helper puts the caret
+     * at the very start or end of the box being typed in or
+     * highlighted, else the composer (or a sign-in field), and
+     * typing takes the indicator, so the orange highlight never
+     * sits beside the caret. Nothing is selected or changed, and
+     * the answer never names anything typed in the box; a page
+     * with no box, or a box that will not take a caret position
+     * (a number field), says so instead.
+     */
+    private fun moveCaret(toEnd: Boolean) {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.moveCaret(" + toEnd + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "moved" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            if (toEnd) R.string.keypad_caret_end_done
+                            else R.string.keypad_caret_start_done
+                        )
+                    )
+                }
+                "unsupported" -> toast(
+                    activity.getString(R.string.keypad_caret_unsupported)
+                )
+                else -> toast(
+                    activity.getString(R.string.keypad_no_text_box)
+                )
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -2016,6 +2054,11 @@ internal class KeypadLayer(
             // link and button between them a stop on the way.
             R.string.keypad_menu_prev_field to { jumpField(next = false) },
             R.string.keypad_menu_next_field to { jumpField(next = true) },
+            // Caret to start/end keep the text-box jumps company in
+            // Editing: no Home/End key on this keypad, so the caret
+            // in a long draft otherwise walks character by character.
+            R.string.keypad_menu_caret_start to { moveCaret(toEnd = false) },
+            R.string.keypad_menu_caret_end to { moveCaret(toEnd = true) },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2159,7 +2202,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Seventy-nine rows, plus up to three that only appear while
+        // Eighty-one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2228,6 +2271,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_redo,
                 R.string.keypad_menu_prev_field,
                 R.string.keypad_menu_next_field,
+                R.string.keypad_menu_caret_start,
+                R.string.keypad_menu_caret_end,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -3967,7 +4012,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.jumpField) return;
+              if (window.__flipgpt && window.__flipgpt.moveCaret) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4775,6 +4820,53 @@ internal class KeypadLayer(
                     name = name.slice(0, 79).trim() + '…';
                   }
                   return 'jumped:' + name;
+                },
+                // Menu Caret to start/end of text box: no Home/End
+                // key on this keypad, so the caret in a long draft
+                // otherwise walks character by character. Acts on
+                // the box being typed in or highlighted, else the
+                // composer or first sign-in field (like Paste and
+                // Select all; moving a caret changes nothing).
+                // Typing takes the indicator (realFocus), so the
+                // orange highlight never sits beside the caret.
+                // Returns 'moved', 'unsupported' (a field that
+                // refuses a caret position, such as a number
+                // field), or 'none' (no box on this page). The
+                // text in the box is never read into the answer.
+                moveCaret: function (toEnd) {
+                  var target = editableTarget();
+                  if (!target || target.disabled) return 'none';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    var pos = toEnd ? value.length : 0;
+                    try {
+                      target.setSelectionRange(pos, pos);
+                    } catch (e) {
+                      return 'unsupported';
+                    }
+                    if (typeof target.selectionStart === 'number' &&
+                        target.selectionStart !== pos) {
+                      return 'unsupported';
+                    }
+                    return 'moved';
+                  }
+                  var done = false;
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (sel && document.createRange) {
+                      var range = document.createRange();
+                      range.selectNodeContents(target);
+                      range.collapse(!toEnd);
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                      done = true;
+                    }
+                  } catch (e) {}
+                  return done ? 'moved' : 'unsupported';
                 },
                 stepFocus: function (dir) {
                   var list = focusables();
