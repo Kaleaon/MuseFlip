@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -2728,8 +2729,15 @@ internal class KeypadLayer(
             // instead of a phone dying mid-reply with no warning
             // read. Existing rows keep their places.
             R.string.keypad_menu_battery to { showBattery() },
+            // Screen keeps Battery company at the end of App and
+            // account: the size and density pages are laid out
+            // for, brightness and how soon the screen sleeps,
+            // instead of guessing why text wraps or the display
+            // goes dark mid-reply. Existing rows keep their
+            // places.
+            R.string.keypad_menu_screen to { showScreen() },
         )
-        // Ninety-nine rows, plus up to three that only appear while
+        // One hundred rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2883,6 +2891,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_permissions,
                 R.string.keypad_menu_connection,
                 R.string.keypad_menu_battery,
+                R.string.keypad_menu_screen,
             ),
         )
         // A row added later without a group must not become
@@ -5067,6 +5076,174 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_battery_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Screen: the pixel size and density pages are laid
+     * out for, which way up the screen is, its refresh rate,
+     * brightness and whether it adjusts itself, how soon the
+     * screen sleeps, whether rotation is locked, the system
+     * text size and night mode, and whether MuseFlip is
+     * keeping the screen on, in one D-pad-scrollable dialog
+     * with Copy on the positive button. Why text wraps the
+     * way it does and why the display goes dark mid-reply are
+     * otherwise guesses on a phone this small. Nothing here
+     * changes a display setting. Every lookup fails soft to
+     * unknown instead of closing the app over a status, and
+     * the text copied is the text shown.
+     */
+    private fun showScreen() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        fun onOff(value: Boolean?): String = value?.let { isOn ->
+            text(
+                if (isOn) {
+                    R.string.keypad_app_details_on
+                } else {
+                    R.string.keypad_app_details_off
+                }
+            )
+        } ?: unknown
+        val metrics = runCatching {
+            activity.resources.displayMetrics
+        }.getOrNull()
+        val size = metrics?.let { display ->
+            if (display.widthPixels > 0 && display.heightPixels > 0) {
+                activity.getString(
+                    R.string.keypad_screen_size_value,
+                    display.widthPixels,
+                    display.heightPixels,
+                )
+            } else {
+                null
+            }
+        } ?: unknown
+        val density = metrics?.densityDpi?.takeIf { it > 0 }?.let { dpi ->
+            activity.getString(R.string.keypad_screen_density_value, dpi)
+        } ?: unknown
+        val configuration = runCatching {
+            activity.resources.configuration
+        }.getOrNull()
+        val wayUp = when (configuration?.orientation) {
+            Configuration.ORIENTATION_PORTRAIT ->
+                text(R.string.keypad_screen_portrait)
+            Configuration.ORIENTATION_LANDSCAPE ->
+                text(R.string.keypad_screen_landscape)
+            else -> unknown
+        }
+        val refresh = runCatching {
+            val display = if (Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.R
+            ) {
+                activity.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay
+            }
+            display?.refreshRate
+        }.getOrNull()?.takeIf { it > 0f }?.let { rate ->
+            activity.getString(
+                R.string.keypad_screen_refresh_value,
+                rate.toInt().coerceAtLeast(1),
+            )
+        } ?: unknown
+        fun systemInt(name: String): Int? = runCatching {
+            Settings.System.getInt(activity.contentResolver, name)
+        }.getOrNull()
+        val brightnessLevel = systemInt(Settings.System.SCREEN_BRIGHTNESS)
+            ?.takeIf { it in 0..255 }
+        val brightnessMode = systemInt(
+            Settings.System.SCREEN_BRIGHTNESS_MODE
+        )
+        val brightness = when {
+            brightnessLevel == null -> unknown
+            brightnessMode ==
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC ->
+                activity.getString(
+                    R.string.keypad_screen_brightness_auto,
+                    brightnessLevel * 100 / 255,
+                )
+            else -> activity.getString(
+                R.string.keypad_screen_brightness_manual,
+                brightnessLevel * 100 / 255,
+            )
+        }
+        val timeoutMs = systemInt(Settings.System.SCREEN_OFF_TIMEOUT)
+        val sleeps = when {
+            timeoutMs == null || timeoutMs < 0 -> unknown
+            timeoutMs == Int.MAX_VALUE ->
+                text(R.string.keypad_screen_sleep_never)
+            timeoutMs < 60_000 -> activity.getString(
+                R.string.keypad_screen_sleep_seconds,
+                (timeoutMs / 1_000).coerceAtLeast(1),
+            )
+            else -> activity.getString(
+                R.string.keypad_screen_sleep_minutes,
+                timeoutMs / 60_000,
+            )
+        }
+        val rotation = onOff(
+            systemInt(Settings.System.ACCELEROMETER_ROTATION)
+                ?.let { it != 0 }
+        )
+        val textSize = configuration?.fontScale
+            ?.takeIf { it > 0f }?.let { scale ->
+                activity.getString(
+                    R.string.keypad_screen_text_size_value,
+                    (scale * 100).toInt(),
+                )
+            } ?: unknown
+        val night = configuration?.let { config ->
+            when (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) {
+                Configuration.UI_MODE_NIGHT_YES -> true
+                Configuration.UI_MODE_NIGHT_NO -> false
+                else -> null
+            }
+        }
+        val keepsOn = runCatching {
+            KeepScreenOn.isEnabled(activity)
+        }.getOrNull()
+        val details = activity.getString(
+            R.string.keypad_screen_body,
+            size,
+            density,
+            wayUp,
+            refresh,
+            brightness,
+            sleeps,
+            rotation,
+            textSize,
+            onOff(night),
+            onOff(keepsOn),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_screen_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_screen)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_screen_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_screen_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_screen_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
