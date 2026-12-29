@@ -2803,6 +2803,13 @@ internal class KeypadLayer(
             // service from a refused permission. Existing rows
             // keep their places.
             R.string.keypad_menu_voice_services to { showVoiceServices() },
+            // Sharing keeps Voice services company at the end of
+            // App and account: how many apps could take shared
+            // text or an image, and whether MuseFlip itself can
+            // receive them, instead of a share sheet that comes
+            // up empty or missing MuseFlip with no way to see
+            // why. Existing rows keep their places.
+            R.string.keypad_menu_sharing to { showSharing() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2908,7 +2915,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and eighteen rows, plus up to three that only appear while
+        // One hundred and nineteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3071,6 +3078,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_notifications,
                 R.string.keypad_menu_links_open_in,
                 R.string.keypad_menu_voice_services,
+                R.string.keypad_menu_sharing,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -6909,6 +6917,85 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_voice_services_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Sharing: how many apps could take shared text, a
+     * shared image, or several images at once, and whether
+     * MuseFlip itself can receive shared text and an image,
+     * in one D-pad-scrollable dialog with Copy on the
+     * positive button. A share sheet that comes up empty, or
+     * one missing MuseFlip, is otherwise a guess about what
+     * Android thinks can receive a share. Nothing here
+     * shares, opens another app, or changes a default;
+     * other apps are counted by package, never named, so an
+     * app offering two share rows still counts once. Every
+     * lookup fails soft to unknown instead of closing the
+     * app over a status, and the text copied is the text
+     * shown.
+     */
+    private fun showSharing() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun receivers(action: String, type: String): List<String>? =
+            runCatching {
+                activity.packageManager.queryIntentActivities(
+                    Intent(action).setType(type),
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                ).mapNotNull { it.activityInfo?.packageName }.distinct()
+            }.getOrNull()
+        fun count(packages: List<String>?): String =
+            packages?.size?.toString() ?: unknown
+        fun receives(packages: List<String>?): String =
+            activity.getString(
+                when {
+                    packages == null ->
+                        R.string.keypad_app_details_unknown
+                    activity.packageName in packages ->
+                        R.string.keypad_sharing_yes
+                    else -> R.string.keypad_sharing_no
+                }
+            )
+        val text = receivers(Intent.ACTION_SEND, "text/plain")
+        val image = receivers(Intent.ACTION_SEND, "image/*")
+        val severalImages =
+            receivers(Intent.ACTION_SEND_MULTIPLE, "image/*")
+        val details = activity.getString(
+            R.string.keypad_sharing_body,
+            count(text),
+            count(image),
+            count(severalImages),
+            receives(text),
+            receives(image),
+            activity.getString(R.string.keypad_sharing_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_sharing_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_sharing)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_sharing_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_sharing_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_sharing_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
