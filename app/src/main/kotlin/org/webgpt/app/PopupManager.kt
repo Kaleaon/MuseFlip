@@ -98,6 +98,9 @@ internal class PopupManager(private val activity: MainActivity) {
             // Same remembered Images choice as the main page, so a
             // sign-in popup does not fetch images the user turned off.
             loadsImagesAutomatically = PageImages.isEnabled(activity)
+            // Same remembered Dark pages choice as the main page, so
+            // a sign-in popup is not the one bright page at night.
+            DarkPages.applyTo(activity, this)
             allowFileAccess = false
             allowContentAccess = false
             // Same security posture as the main page (see
@@ -200,6 +203,17 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyPageImages(enabled: Boolean) {
         for (popup in views.toList()) {
             popup.settings.loadsImagesAutomatically = enabled
+        }
+    }
+
+    /**
+     * Applies a Dark pages toggle to every popup already created,
+     * so a sign-in popup darkens (or brightens) with the main page
+     * instead of keeping the colours it opened with.
+     */
+    fun applyDarkPages() {
+        for (popup in views.toList()) {
+            DarkPages.applyTo(activity, popup.settings)
         }
     }
 

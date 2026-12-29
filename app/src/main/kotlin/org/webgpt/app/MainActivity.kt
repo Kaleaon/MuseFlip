@@ -678,6 +678,10 @@ class MainActivity : Activity() {
             // Remembered Images on/off from the keypad menu (see
             // PageImages); reapplied here so a renderer rebuild keeps it.
             loadsImagesAutomatically = PageImages.isEnabled(this@MainActivity)
+            // Remembered Dark pages choice from the keypad menu (see
+            // DarkPages); a provider that cannot darken pages leaves
+            // them as they are.
+            DarkPages.applyTo(this@MainActivity, this)
 
             // Explicit security posture instead of platform defaults, which shift
             // with targetSdk: no local file or content access from the page, Safe

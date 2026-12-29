@@ -2401,6 +2401,15 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_images_on
             }) to { togglePageImages() },
+            // Dark pages on/off, naming the state a press switches
+            // to like Images above: the WebView darkens page colours
+            // itself, for a bright page at night. Remembered (see
+            // DarkPages); a provider that cannot do it says so.
+            (if (DarkPages.isEnabled(activity)) {
+                R.string.keypad_menu_dark_off
+            } else {
+                R.string.keypad_menu_dark_on
+            }) to { toggleDarkPages() },
             // Clear page cache: the fix for a page stuck on an old
             // version, and a way to hand storage back on a small phone.
             // It asks first (see clearPageCache) because the next pages
@@ -2437,7 +2446,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-eight rows, plus up to three that only appear while
+        // Eighty-nine rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2550,6 +2559,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_mobile_site,
                 R.string.keypad_menu_images_off,
                 R.string.keypad_menu_images_on,
+                R.string.keypad_menu_dark_on,
+                R.string.keypad_menu_dark_off,
                 R.string.keypad_menu_screen_on,
                 R.string.keypad_menu_screen_off,
                 R.string.keypad_menu_bars_hide,
@@ -2641,6 +2652,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_images_on)
             R.string.keypad_menu_images_on ->
                 listOf(R.string.keypad_menu_images_off)
+            R.string.keypad_menu_dark_on ->
+                listOf(R.string.keypad_menu_dark_off)
+            R.string.keypad_menu_dark_off ->
+                listOf(R.string.keypad_menu_dark_on)
             R.string.keypad_menu_screen_on ->
                 listOf(R.string.keypad_menu_screen_off)
             R.string.keypad_menu_screen_off ->
@@ -3182,6 +3197,32 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_images_on
                 else R.string.keypad_images_off
+            )
+        )
+    }
+
+    /**
+     * Menu Dark pages on / Dark pages off: flips the saved choice
+     * and applies it to the main page and every popup at once, with
+     * no reload, so a draft or half-finished sign-in survives. A
+     * WebView provider that cannot darken pages says so and the
+     * choice is not flipped, instead of a row that claims a change
+     * nothing on screen made.
+     */
+    private fun toggleDarkPages() {
+        if (!DarkPages.isSupported()) {
+            toast(activity.getString(R.string.keypad_dark_unsupported))
+            return
+        }
+        val enabled = DarkPages.toggle(activity)
+        activity.webViewOrNull?.settings?.let { settings ->
+            DarkPages.applyTo(activity, settings)
+        }
+        activity.popups.applyDarkPages()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_dark_on
+                else R.string.keypad_dark_off
             )
         )
     }

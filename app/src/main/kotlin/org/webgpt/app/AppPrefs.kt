@@ -3,6 +3,9 @@ package org.webgpt.app
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import android.webkit.WebSettings
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -369,6 +372,60 @@ internal object PageImages {
         val enabled = !isEnabled(context)
         context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
         return enabled
+    }
+}
+
+/**
+ * Persisted dark-pages choice from the keypad menu. Off is the
+ * default, so pages keep the colours they chose; on asks the
+ * WebView to darken page colours itself (force dark), for reading
+ * a bright page at night on a phone whose own dark mode the page
+ * may not follow. Remembered across restarts and applied to the
+ * main page and every popup. Not every WebView provider can do
+ * it: applyTo says whether this one can, so the menu can say so
+ * instead of flipping a choice that changes nothing.
+ */
+internal object DarkPages {
+    private const val PREF_KEY = "keypad_dark_pages"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, false)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Whether this phone's WebView provider can darken pages. */
+    fun isSupported(): Boolean = try {
+        WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)
+    } catch (t: Throwable) {
+        false
+    }
+
+    /**
+     * Applies the saved choice to one view's settings.
+     * @return false when the provider cannot darken pages, so
+     * nothing was changed.
+     */
+    fun applyTo(context: Context, settings: WebSettings): Boolean {
+        if (!isSupported()) return false
+        return try {
+            WebSettingsCompat.setForceDark(
+                settings,
+                if (isEnabled(context)) {
+                    WebSettingsCompat.FORCE_DARK_ON
+                } else {
+                    WebSettingsCompat.FORCE_DARK_OFF
+                },
+            )
+            true
+        } catch (t: Throwable) {
+            Log.e(SiteConfig.LOG_TAG, "Dark pages could not be applied", t)
+            false
+        }
     }
 }
 
