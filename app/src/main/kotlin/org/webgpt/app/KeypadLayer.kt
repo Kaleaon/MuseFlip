@@ -7,6 +7,8 @@ import android.app.DownloadManager
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -2864,8 +2866,15 @@ internal class KeypadLayer(
             // instead of handing the phone over on a guess.
             // Existing rows keep their places.
             R.string.keypad_menu_security to { showSecurity() },
+            // Bluetooth keeps Security company at the end of
+            // Phone and system: whether Bluetooth and its Low
+            // Energy kind are fitted and whether Bluetooth is
+            // on, instead of a headset or keyboard that will
+            // not connect and no way to see which switch did
+            // it. Existing rows keep their places.
+            R.string.keypad_menu_bluetooth to { showBluetooth() },
         )
-        // One hundred and thirteen rows, plus up to three that only appear while
+        // One hundred and fourteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3045,6 +3054,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_sensors,
                 R.string.keypad_menu_location,
                 R.string.keypad_menu_security,
+                R.string.keypad_menu_bluetooth,
             ),
         )
         // A row added later without a group must not become
@@ -6406,6 +6416,94 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_security_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Bluetooth: whether Bluetooth and its Low Energy
+     * kind are fitted on this phone and whether Bluetooth is
+     * on, off or still turning one way or the other, in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. A headset or keyboard that will not connect is
+     * otherwise a guess at a switch. Nothing here turns
+     * Bluetooth on or off, looks for nearby devices, pairs
+     * or connects to anything, or changes a setting; only
+     * the fitted kinds and the switch are named, never a
+     * device name or address. Every lookup fails soft to
+     * unknown instead of closing the app over a status, and
+     * the text copied is the text shown.
+     */
+    private fun showBluetooth() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun fitted(value: Boolean?): String = value?.let { isFitted ->
+            activity.getString(
+                if (isFitted) {
+                    R.string.keypad_sensors_present
+                } else {
+                    R.string.keypad_sensors_absent
+                }
+            )
+        } ?: unknown
+        fun feature(name: String): Boolean? = runCatching {
+            activity.packageManager.hasSystemFeature(name)
+        }.getOrNull()
+        val adapter = runCatching {
+            (activity.getSystemService(Context.BLUETOOTH_SERVICE)
+                as? BluetoothManager)?.adapter
+        }.getOrNull()
+        val state = if (adapter == null) {
+            activity.getString(R.string.keypad_bluetooth_absent)
+        } else {
+            runCatching { adapter.state }.getOrNull()?.let { value ->
+                activity.getString(
+                    when (value) {
+                        BluetoothAdapter.STATE_ON ->
+                            R.string.keypad_bluetooth_on
+                        BluetoothAdapter.STATE_OFF ->
+                            R.string.keypad_bluetooth_off
+                        BluetoothAdapter.STATE_TURNING_ON ->
+                            R.string.keypad_bluetooth_turning_on
+                        BluetoothAdapter.STATE_TURNING_OFF ->
+                            R.string.keypad_bluetooth_turning_off
+                        else -> R.string.keypad_app_details_unknown
+                    }
+                )
+            } ?: unknown
+        }
+        val details = activity.getString(
+            R.string.keypad_bluetooth_body,
+            fitted(feature(PackageManager.FEATURE_BLUETOOTH)),
+            state,
+            fitted(feature(PackageManager.FEATURE_BLUETOOTH_LE)),
+            activity.getString(R.string.keypad_bluetooth_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_bluetooth_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_bluetooth)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_bluetooth_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_bluetooth_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_bluetooth_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
