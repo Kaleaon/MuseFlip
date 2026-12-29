@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.print.PrintManager
 import android.text.InputType
 import android.util.Log
@@ -17,6 +18,7 @@ import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import android.widget.EditText
 import android.widget.Toast
+import androidx.webkit.WebViewCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -2682,8 +2684,14 @@ internal class KeypadLayer(
             R.string.keypad_menu_sign_out to { signOut() },
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
+            // App details keeps Help company at the end of App and
+            // account: the version, Android and WebView facts a bug
+            // report needs, readable here and copyable in one press
+            // instead of dug out of Settings screens. Existing rows
+            // keep their places.
+            R.string.keypad_menu_app_details to { showAppDetails() },
         )
-        // Ninety-four rows, plus up to three that only appear while
+        // Ninety-five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2832,6 +2840,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_sign_out,
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
+                R.string.keypad_menu_app_details,
             ),
         )
         // A row added later without a group must not become
@@ -4350,6 +4359,110 @@ internal class KeypadLayer(
             // right softkey still cancels, in the same listener.
             ?.buttonsByNumber(DialogInterface.BUTTON_POSITIVE)
             ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu App details: the facts a bug report needs — app version
+     * and build, package, Android release and SDK, device, the
+     * WebView provider actually in use and its version, the page
+     * host, and the view choices in force — in one D-pad-scrollable
+     * dialog, with Copy details on the positive button so the whole
+     * bundle pastes into a report in one go. Settings shows version
+     * and package alone, and the WebView provider (the part most
+     * likely to explain a page misbehaving on this phone) was
+     * nowhere readable at all. Only the page host is named, never
+     * the full address, account details or page text, so a copied
+     * bundle carries nothing private. Every lookup fails soft to
+     * "unknown" instead of closing the app over a missing fact, and
+     * the text copied is the text shown, even if the page navigates
+     * itself under the open dialog.
+     */
+    private fun showAppDetails() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val info = runCatching {
+            activity.packageManager.getPackageInfo(activity.packageName, 0)
+        }.getOrNull()
+        val versionName =
+            info?.versionName?.takeIf { it.isNotBlank() } ?: unknown
+        @Suppress("DEPRECATION")
+        val versionCode = info?.versionCode?.toString() ?: unknown
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        val device = when {
+            model.isEmpty() -> manufacturer
+            manufacturer.isEmpty() ||
+                model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "$manufacturer $model"
+        }.ifEmpty { unknown }
+        val webView = runCatching {
+            WebViewCompat.getCurrentWebViewPackage(activity)
+        }.getOrNull()?.let { provider ->
+            val name = provider.packageName?.takeIf { it.isNotBlank() }
+                ?: return@let null
+            val providerVersion =
+                provider.versionName?.takeIf { it.isNotBlank() }
+            if (providerVersion == null) name else "$name $providerVersion"
+        } ?: unknown
+        val host = activeView()?.url?.let { url ->
+            runCatching { Uri.parse(url).host }.getOrNull()
+        }?.takeIf { it.isNotBlank() }
+            ?: activity.getString(R.string.keypad_app_details_no_page)
+        fun onOff(enabled: Boolean): String = activity.getString(
+            if (enabled) {
+                R.string.keypad_app_details_on
+            } else {
+                R.string.keypad_app_details_off
+            }
+        )
+        val details = activity.getString(
+            R.string.keypad_app_details_body,
+            versionName,
+            versionCode,
+            activity.packageName,
+            Build.VERSION.RELEASE?.takeIf { it.isNotBlank() } ?: unknown,
+            Build.VERSION.SDK_INT,
+            device,
+            webView,
+            host,
+            TextSize.current(activity),
+            activity.getString(
+                if (SiteMode.isDesktop(activity)) {
+                    R.string.keypad_app_details_desktop
+                } else {
+                    R.string.keypad_app_details_mobile
+                }
+            ),
+            onOff(PageImages.isEnabled(activity)),
+            onOff(DarkPages.isEnabled(activity)),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_app_details_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_app_details)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_app_details_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_app_details_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_app_details_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
         body.post { body.requestFocus() }
     }
 
