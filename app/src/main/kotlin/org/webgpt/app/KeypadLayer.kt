@@ -2778,6 +2778,14 @@ internal class KeypadLayer(
             // instead of dug out of Settings screens. Existing rows
             // keep their places.
             R.string.keypad_menu_app_details to { showAppDetails() },
+            // Notifications keeps App details company at the end
+            // of App and account: whether MuseFlip may post
+            // notifications at all, how loudly, and how many of
+            // its notification channels are silenced, instead
+            // of a reply alert that never comes and no way to
+            // see which switch did it. Existing rows keep
+            // their places.
+            R.string.keypad_menu_notifications to { showNotifications() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2883,7 +2891,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and fifteen rows, plus up to three that only appear while
+        // One hundred and sixteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3043,6 +3051,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
+                R.string.keypad_menu_notifications,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -6586,6 +6595,124 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_camera_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Notifications: whether MuseFlip may post
+     * notifications, how loudly Android lets them through,
+     * and how many of its notification channels exist and
+     * are silenced, in one D-pad-scrollable dialog with
+     * Copy on the positive button. A reply alert that
+     * never comes is otherwise a guess between the app,
+     * the notification switch and a silenced channel.
+     * Nothing here posts, cancels or changes a
+     * notification or a setting; only the switches and
+     * the channel counts are named, never a notification
+     * or its words. Every lookup fails soft to unknown
+     * (or not on this Android where the switch itself is
+     * newer than the phone) instead of closing the app
+     * over a status, and the text copied is the text
+     * shown.
+     */
+    private fun showNotifications() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val oldAndroid = activity.getString(
+            R.string.keypad_notifications_old_android
+        )
+        val manager = runCatching {
+            activity.getSystemService(Context.NOTIFICATION_SERVICE)
+                as? NotificationManager
+        }.getOrNull()
+        val allowed = if (Build.VERSION.SDK_INT < 24) {
+            oldAndroid
+        } else {
+            runCatching { manager?.areNotificationsEnabled() }
+                .getOrNull()?.let { isAllowed ->
+                    activity.getString(
+                        if (isAllowed) {
+                            R.string.keypad_notifications_allowed
+                        } else {
+                            R.string.keypad_notifications_not_allowed
+                        }
+                    )
+                } ?: unknown
+        }
+        val loudness = if (Build.VERSION.SDK_INT < 24) {
+            oldAndroid
+        } else {
+            runCatching { manager?.importance }.getOrNull()?.let { level ->
+                activity.getString(
+                    when (level) {
+                        NotificationManager.IMPORTANCE_NONE ->
+                            R.string.keypad_notifications_level_none
+                        NotificationManager.IMPORTANCE_MIN ->
+                            R.string.keypad_notifications_level_min
+                        NotificationManager.IMPORTANCE_LOW ->
+                            R.string.keypad_notifications_level_low
+                        NotificationManager.IMPORTANCE_DEFAULT ->
+                            R.string.keypad_notifications_level_default
+                        NotificationManager.IMPORTANCE_HIGH ->
+                            R.string.keypad_notifications_level_high
+                        NotificationManager.IMPORTANCE_MAX ->
+                            R.string.keypad_notifications_level_max
+                        else -> R.string.keypad_app_details_unknown
+                    }
+                )
+            } ?: unknown
+        }
+        val channels = if (Build.VERSION.SDK_INT < 26) {
+            null
+        } else {
+            runCatching { manager?.notificationChannels }.getOrNull()
+        }
+        val channelCount = if (Build.VERSION.SDK_INT < 26) {
+            oldAndroid
+        } else {
+            channels?.size?.toString() ?: unknown
+        }
+        val silencedCount = if (Build.VERSION.SDK_INT < 26) {
+            oldAndroid
+        } else {
+            channels?.count { channel ->
+                channel.importance == NotificationManager.IMPORTANCE_NONE
+            }?.toString() ?: unknown
+        }
+        val details = activity.getString(
+            R.string.keypad_notifications_body,
+            allowed,
+            loudness,
+            channelCount,
+            silencedCount,
+            activity.getString(R.string.keypad_notifications_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_notifications_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_notifications)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_notifications_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_notifications_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_notifications_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
