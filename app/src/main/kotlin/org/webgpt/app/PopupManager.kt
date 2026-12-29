@@ -81,6 +81,10 @@ internal class PopupManager(private val activity: MainActivity) {
         // (see ScrollBars), so a sign-in popup does not keep
         // a bar the reader turned off, or lose one they kept.
         ScrollBars.applyTo(activity, popup)
+        // Same remembered Edge glow choice as the main page
+        // (see EdgeGlow), so a sign-in popup does not keep a
+        // glow the reader turned off, or lose one they kept.
+        EdgeGlow.applyTo(activity, popup)
 
         popup.settings.apply {
             javaScriptEnabled = true
@@ -269,6 +273,18 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyScrollBars() {
         for (popup in views.toList()) {
             ScrollBars.applyTo(activity, popup)
+        }
+    }
+
+    /**
+     * Applies an Edge glow toggle to every popup already
+     * created, so a sign-in popup opened afterwards and one
+     * still around light (or still) the edge the same way
+     * as the main page. It takes hold at once, no reload.
+     */
+    fun applyEdgeGlow() {
+        for (popup in views.toList()) {
+            EdgeGlow.applyTo(activity, popup)
         }
     }
 

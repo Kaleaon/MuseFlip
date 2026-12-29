@@ -2744,6 +2744,16 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_scroll_bars_on
             }) to { toggleScrollBars() },
+            // Edge glow on/off at the end of Page view, naming
+            // the state a press switches to like the rows above:
+            // on lights the edge when a page ends, off stills
+            // that glow. Remembered (see EdgeGlow); it takes
+            // hold at once, with no reload.
+            (if (EdgeGlow.isEnabled(activity)) {
+                R.string.keypad_menu_edge_glow_off
+            } else {
+                R.string.keypad_menu_edge_glow_on
+            }) to { toggleEdgeGlow() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -2829,7 +2839,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_accessibility to { showAccessibility() },
         )
-        // One hundred and eight rows, plus up to three that only appear while
+        // One hundred and ten rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2961,6 +2971,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_popup_windows_off,
                 R.string.keypad_menu_scroll_bars_on,
                 R.string.keypad_menu_scroll_bars_off,
+                R.string.keypad_menu_edge_glow_on,
+                R.string.keypad_menu_edge_glow_off,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -3087,6 +3099,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_scroll_bars_off)
             R.string.keypad_menu_scroll_bars_off ->
                 listOf(R.string.keypad_menu_scroll_bars_on)
+            R.string.keypad_menu_edge_glow_on ->
+                listOf(R.string.keypad_menu_edge_glow_off)
+            R.string.keypad_menu_edge_glow_off ->
+                listOf(R.string.keypad_menu_edge_glow_on)
             else -> emptyList()
         }
 
@@ -3734,6 +3750,28 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_scroll_bars_on
                 else R.string.keypad_scroll_bars_off
+            )
+        )
+    }
+
+    /**
+     * Menu Edge glow on / Edge glow off: flips the saved
+     * choice and applies it to the main page and every popup
+     * at once, with no reload, so a draft or half-finished
+     * sign-in survives. The page stops at the same place
+     * either way; only the edge lighting changes, and the
+     * toast says so instead of leaving that to guess.
+     */
+    private fun toggleEdgeGlow() {
+        val enabled = EdgeGlow.toggle(activity)
+        activity.webViewOrNull?.let { view ->
+            EdgeGlow.applyTo(activity, view)
+        }
+        activity.popups.applyEdgeGlow()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_edge_glow_on
+                else R.string.keypad_edge_glow_off
             )
         )
     }
@@ -4699,6 +4737,7 @@ internal class KeypadLayer(
             onOff(AutoplayMedia.isEnabled(activity)),
             onOff(PopupWindows.isEnabled(activity)),
             onOff(ScrollBars.isEnabled(activity)),
+            onOff(EdgeGlow.isEnabled(activity)),
         )
         val body = scrollableDialogMessage(
             activity,

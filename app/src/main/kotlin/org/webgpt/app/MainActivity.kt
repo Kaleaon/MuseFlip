@@ -739,6 +739,10 @@ class MainActivity : Activity() {
         // the reader is, off gives the page the full width
         // of this small screen.
         ScrollBars.applyTo(this, webView)
+        // Remembered Edge glow choice from the keypad menu
+        // (see EdgeGlow); on lights the edge when a page
+        // ends, off stills that glow.
+        EdgeGlow.applyTo(this, webView)
         applyWebViewBackground(webView)
 
         // Stay signed in (Joe, Dec 24, 2026): accept cookies explicitly

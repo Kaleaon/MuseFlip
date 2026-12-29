@@ -3,6 +3,7 @@ package org.webgpt.app
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
@@ -556,6 +557,41 @@ internal object ScrollBars {
         val enabled = isEnabled(context)
         view.isVerticalScrollBarEnabled = enabled
         view.isHorizontalScrollBarEnabled = enabled
+    }
+}
+
+/**
+ * Persisted edge-glow choice from the keypad menu. On is the
+ * default and what MuseFlip has always done: pushing past the
+ * top or bottom of a page lights the edge, so the reader knows
+ * the page ended rather than the keypress going missing. Off
+ * stills that glow for a reader who finds it a distraction on
+ * a small screen; the page itself stops at the same place
+ * either way. Remembered across restarts and applied to the
+ * main page and every popup; it takes hold at once with no
+ * reload, so toggling never throws away a draft or a
+ * half-finished sign-in.
+ */
+internal object EdgeGlow {
+    private const val PREF_KEY = "keypad_edge_glow"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Applies the saved choice to one view itself. */
+    fun applyTo(context: Context, view: WebView) {
+        view.overScrollMode = if (isEnabled(context)) {
+            View.OVER_SCROLL_ALWAYS
+        } else {
+            View.OVER_SCROLL_NEVER
+        }
     }
 }
 
