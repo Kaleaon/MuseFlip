@@ -1965,6 +1965,56 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Select previous/next word: the
+     * Ctrl+Shift+Left/Right step a keypad has no chord for,
+     * beside the delete word rows, so Copy highlighted or
+     * Cut text can take just the words picked. The helper
+     * picks one word on that side of the caret in the box
+     * being typed in or highlighted, else the composer (or
+     * a sign-in field); pressing again picks one word more.
+     * Selecting changes nothing, and typing takes the
+     * indicator, so the orange highlight never sits beside
+     * the selection. The answer never names anything typed
+     * in the box; no box, a box that will not take a
+     * selection, and nothing on that side of the caret
+     * each say so instead.
+     */
+    private fun selectWord(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.selectWord(" + dir + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "selected" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            if (next) R.string.keypad_select_next_word_done
+                            else R.string.keypad_select_prev_word_done
+                        )
+                    )
+                }
+                "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_select_next_word_edge
+                        else R.string.keypad_select_prev_word_edge
+                    )
+                )
+                "unsupported" -> toast(
+                    activity.getString(
+                        R.string.keypad_select_word_unsupported
+                    )
+                )
+                else -> toast(
+                    activity.getString(R.string.keypad_no_text_box)
+                )
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -2183,6 +2233,16 @@ internal class KeypadLayer(
             R.string.keypad_menu_delete_next_word to {
                 deleteWord(next = true)
             },
+            // Select previous/next word keep the delete rows
+            // company in Editing: the Ctrl+Shift+Left/Right
+            // step, for picking the words Copy or Cut then
+            // takes, one word more on each press.
+            R.string.keypad_menu_select_prev_word to {
+                selectWord(next = false)
+            },
+            R.string.keypad_menu_select_next_word to {
+                selectWord(next = true)
+            },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2326,7 +2386,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-five rows, plus up to three that only appear while
+        // Eighty-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2401,6 +2461,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_caret_next_word,
                 R.string.keypad_menu_delete_prev_word,
                 R.string.keypad_menu_delete_next_word,
+                R.string.keypad_menu_select_prev_word,
+                R.string.keypad_menu_select_next_word,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -4140,7 +4202,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.deleteWord) return;
+              if (window.__flipgpt && window.__flipgpt.selectWord) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -5196,6 +5258,103 @@ internal class KeypadLayer(
                     }
                     return hadSelection ?
                       'deleted-selection' : 'deleted';
+                  } catch (e) {}
+                  return 'unsupported';
+                },
+                // Menu Select previous/next word: the
+                // Ctrl+Shift+Left/Right step a keypad has
+                // no chord for, beside the delete word
+                // rows. Same box choice and indicator rule
+                // as moveCaretWord; selecting changes
+                // nothing, so the composer fallback is
+                // safe. From a bare caret the word on
+                // that side is picked (spaces between
+                // caret and word are not); with text
+                // already picked, the pick grows by one
+                // word more on that side. A word is a run
+                // of non-space characters. Returns
+                // 'selected', 'edge' (nothing on that side
+                // of the caret or pick), 'unsupported' (a
+                // field that refuses a selection, or a
+                // rich-text box whose selection will not
+                // step by word), or 'none' (no box). The
+                // text in the box is never read into the
+                // answer.
+                selectWord: function (dir) {
+                  var target = editableTarget();
+                  if (!target || target.disabled) return 'none';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    var start = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : null;
+                    var end = typeof target.selectionEnd === 'number' ?
+                      target.selectionEnd : null;
+                    if (start === null || end === null) {
+                      return 'unsupported';
+                    }
+                    var from = start;
+                    var to = end;
+                    if (dir > 0) {
+                      var scan = to;
+                      while (scan < value.length &&
+                          /\s/.test(value.charAt(scan))) scan++;
+                      var wordEnd = scan;
+                      while (wordEnd < value.length &&
+                          !/\s/.test(value.charAt(wordEnd))) wordEnd++;
+                      if (wordEnd === scan) return 'edge';
+                      if (from === to) from = scan;
+                      to = wordEnd;
+                    } else {
+                      var back = from;
+                      while (back > 0 &&
+                          /\s/.test(value.charAt(back - 1))) back--;
+                      var wordStart = back;
+                      while (wordStart > 0 &&
+                          !/\s/.test(value.charAt(wordStart - 1))) {
+                        wordStart--;
+                      }
+                      if (wordStart === back) return 'edge';
+                      if (from === to) to = back;
+                      from = wordStart;
+                    }
+                    try {
+                      target.setSelectionRange(from, to);
+                    } catch (e) {
+                      return 'unsupported';
+                    }
+                    if (typeof target.selectionStart === 'number' &&
+                        (target.selectionStart !== from ||
+                         target.selectionEnd !== to)) {
+                      return 'unsupported';
+                    }
+                    return 'selected';
+                  }
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (!sel || !sel.modify) return 'unsupported';
+                    if (!sel.rangeCount || !sel.anchorNode ||
+                        !target.contains ||
+                        !target.contains(sel.anchorNode)) {
+                      if (!document.createRange) {
+                        return 'unsupported';
+                      }
+                      var range = document.createRange();
+                      range.selectNodeContents(target);
+                      range.collapse(dir < 0 ? false : true);
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                    }
+                    var focusNode = sel.focusNode;
+                    var focusOffset = sel.focusOffset;
+                    sel.modify('extend',
+                      dir > 0 ? 'forward' : 'backward', 'word');
+                    return (sel.focusNode === focusNode &&
+                      sel.focusOffset === focusOffset) ?
+                      'edge' : 'selected';
                   } catch (e) {}
                   return 'unsupported';
                 },
