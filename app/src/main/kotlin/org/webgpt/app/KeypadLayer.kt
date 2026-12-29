@@ -29,6 +29,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
+import android.print.PrintJobInfo
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -2837,6 +2838,14 @@ internal class KeypadLayer(
             // a page that never asked. Existing rows keep
             // their places.
             R.string.keypad_menu_file_picker to { showFilePicker() },
+            // Printing keeps File picker company at the end of
+            // App and account: whether this phone has printing,
+            // how many print services it has and whether a
+            // MuseFlip print job is still going, instead of a
+            // print that never comes out and no way to tell a
+            // missing service from a job still waiting.
+            // Existing rows keep their places.
+            R.string.keypad_menu_printing to { showPrinting() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2942,7 +2951,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and twenty-two rows, plus up to three that only appear while
+        // One hundred and twenty-three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3109,6 +3118,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_clipboard,
                 R.string.keypad_menu_autofill,
                 R.string.keypad_menu_file_picker,
+                R.string.keypad_menu_printing,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -7299,6 +7309,86 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_file_picker_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Printing: whether this phone has printing, how
+     * many print services it has, and whether a MuseFlip
+     * print job is still going, in one D-pad-scrollable
+     * dialog with Copy on the positive button. A print
+     * that never comes out is otherwise a guess between a
+     * phone with no print service fitted and a job still
+     * waiting on one. Nothing here prints, cancels a job
+     * or changes a setting; services are counted by
+     * package, never named, and print jobs are counted
+     * only while they are still going, never named.
+     * Every lookup fails soft to unknown instead of
+     * closing the app over a status, and the text copied
+     * is the text shown.
+     */
+    private fun showPrinting() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun yesNo(value: Boolean): String = activity.getString(
+            if (value) {
+                R.string.keypad_printing_yes
+            } else {
+                R.string.keypad_printing_no
+            }
+        )
+        val manager = runCatching {
+            activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        }.getOrNull()
+        val services = runCatching {
+            activity.packageManager.queryIntentServices(
+                Intent("android.printservice.PrintService"),
+                PackageManager.MATCH_ALL,
+            ).map { it.serviceInfo.packageName }
+                .distinct().size.toString()
+        }.getOrNull() ?: unknown
+        val going = manager?.let {
+            runCatching {
+                it.printJobs.count { job ->
+                    job.state != PrintJobInfo.STATE_COMPLETED &&
+                        job.state != PrintJobInfo.STATE_FAILED &&
+                        job.state != PrintJobInfo.STATE_CANCELLED
+                }.toString()
+            }.getOrNull()
+        } ?: unknown
+        val details = activity.getString(
+            R.string.keypad_printing_body,
+            yesNo(manager != null),
+            services,
+            going,
+            activity.getString(R.string.keypad_printing_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_printing_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_printing)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_printing_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_printing_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_printing_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
