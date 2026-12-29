@@ -966,6 +966,38 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Player captions: the CC button is a touch target like
+     * the rest of a player's chrome, and on a small screen with
+     * the sound down captions are how a clip stays followable.
+     * Each press steps off, then through the caption/subtitle
+     * tracks the player actually carries, then off again; the
+     * helper answers with the track it landed on (or that the
+     * player carries none), so the toast never claims captions
+     * the player refused or does not have.
+     */
+    private fun mediaCaptions() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaCaptions();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val label = result.removePrefix("media:captions-on:")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:no-captions" ->
+                    toast(activity.getString(R.string.keypad_media_no_captions))
+                result == "media:captions-off" ->
+                    toast(activity.getString(R.string.keypad_media_captions_off))
+                result.startsWith("media:captions-on:") && label.isNotEmpty() ->
+                    toast(activity.getString(R.string.keypad_media_captions_on, label))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1425,6 +1457,10 @@ internal class KeypadLayer(
             // seconds at a time to the start is no way to restart.
             R.string.keypad_menu_media_restart to { mediaRestart() },
             R.string.keypad_menu_media_loop to { mediaLoop() },
+            // Captions keep loop company: the CC button is the last
+            // touch-only player control, and with the sound down it
+            // is how a clip stays followable on this screen.
+            R.string.keypad_menu_media_captions to { mediaCaptions() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1587,7 +1623,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-one rows, plus up to three that only appear while
+        // Sixty-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1643,6 +1679,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_speed,
                 R.string.keypad_menu_media_restart,
                 R.string.keypad_menu_media_loop,
+                R.string.keypad_menu_media_captions,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3370,7 +3407,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaLoop) return;
+              if (window.__flipgpt && window.__flipgpt.mediaCaptions) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3629,7 +3666,7 @@ internal class KeypadLayer(
               // first player with a real size (the same bar the
               // stepping walk uses, so a background sound is never
               // the target). Shared by seek, mute, volume, speed,
-              // restart and loop.
+              // restart, loop and captions.
               function playerTarget() {
                 function isPlayer(el) {
                   var t = (el && el.tagName || '').toLowerCase();
@@ -3651,7 +3688,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaLoop: true,
+                mediaCaptions: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -4097,6 +4134,59 @@ internal class KeypadLayer(
                   }
                   if (!isEditable(document.activeElement)) mark(target);
                   return want ? 'media:loop-on' : 'media:loop-off';
+                },
+                // Menu Player captions: steps off, then through
+                // the caption/subtitle tracks the player carries,
+                // then off again, like Center on a dropdown. Only
+                // caption and subtitle kinds count (a descriptions
+                // or chapters track is not captions), and a track
+                // with no kind named is a subtitle by default.
+                // The answer names the track actually showing, so
+                // a player with none, or one that refuses, is
+                // reported instead of claimed.
+                mediaCaptions: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var all = target.textTracks;
+                  var tracks = [];
+                  if (all) {
+                    for (var i = 0; i < all.length; i++) {
+                      var kind = (all[i].kind || '').toLowerCase();
+                      if (kind === 'captions' || kind === 'subtitles' ||
+                          kind === '') {
+                        tracks.push(all[i]);
+                      }
+                    }
+                  }
+                  if (!tracks.length) return 'media:no-captions';
+                  var showing = -1;
+                  for (var j = 0; j < tracks.length; j++) {
+                    if (tracks[j].mode === 'showing') { showing = j; break; }
+                  }
+                  var next = showing + 1;
+                  try {
+                    for (var k = 0; k < tracks.length; k++) {
+                      tracks[k].mode = (k === next) ? 'showing' : 'disabled';
+                    }
+                  } catch (e) {
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  if (next >= tracks.length) {
+                    for (var m = 0; m < tracks.length; m++) {
+                      if (tracks[m].mode === 'showing') {
+                        return 'media:control-failed';
+                      }
+                    }
+                    return 'media:captions-off';
+                  }
+                  if (tracks[next].mode !== 'showing') {
+                    return 'media:control-failed';
+                  }
+                  var label = String(tracks[next].label ||
+                    tracks[next].language || 'captions')
+                    .replace(/[:\r\n]+/g, ' ').trim().slice(0, 40);
+                  return 'media:captions-on:' + (label || 'captions');
                 },
                 focusComposer: function () {
                   var el = composer();
