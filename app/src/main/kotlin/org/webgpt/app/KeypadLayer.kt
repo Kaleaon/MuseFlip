@@ -1026,6 +1026,53 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Player full screen: a video's own full-screen button is a
+     * touch target, and on this screen a clip at page size wastes
+     * most of the glass. Same target choice as the other player
+     * rows, but only a video has a picture to fill the screen, so
+     * a sound player says so. Full screen is the page's to grant:
+     * the helper answers asked, not done, the native full-screen
+     * view confirms itself when it actually shows, and a refusal
+     * the page reports a beat later is toasted instead of leaving
+     * the press hanging. The right softkey leaves full screen
+     * (see handle).
+     */
+    private fun mediaFullscreen() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaFullscreen();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "media:fullscreen-asked" -> {
+                    toast(activity.getString(R.string.keypad_media_fullscreen_asked))
+                    webView.postDelayed({
+                        webView.evaluateJavascript(
+                            "window.__flipgpt ? " +
+                                "window.__flipgpt.mediaFullscreenState() : '';"
+                        ) { state ->
+                            if (parseJsString(state) == "refused") {
+                                toast(
+                                    activity.getString(
+                                        R.string.keypad_media_fullscreen_refused
+                                    )
+                                )
+                            }
+                        }
+                    }, 900L)
+                }
+                "media:fullscreen-off" ->
+                    toast(activity.getString(R.string.keypad_media_fullscreen_off))
+                "media:no-picture" ->
+                    toast(activity.getString(R.string.keypad_media_no_picture))
+                "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1491,6 +1538,10 @@ internal class KeypadLayer(
             // touch-only player control, and with the sound down it
             // is how a clip stays followable on this screen.
             R.string.keypad_menu_media_captions to { mediaCaptions() },
+            // Full screen keeps captions company: the last touch-only
+            // player control, and the one that gives a clip the
+            // whole glass instead of its page-sized box.
+            R.string.keypad_menu_media_fullscreen to { mediaFullscreen() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1653,7 +1704,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-three rows, plus up to three that only appear while
+        // Sixty-four rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1730,6 +1781,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_restart,
                 R.string.keypad_menu_media_loop,
                 R.string.keypad_menu_media_captions,
+                R.string.keypad_menu_media_fullscreen,
             ),
             group(
                 R.string.keypad_menu_group_view,
@@ -3446,7 +3498,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaPlayPause) return;
+              if (window.__flipgpt && window.__flipgpt.mediaFullscreen) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3705,7 +3757,7 @@ internal class KeypadLayer(
               // first player with a real size (the same bar the
               // stepping walk uses, so a background sound is never
               // the target). Shared by seek, mute, volume, speed,
-              // restart, loop and captions.
+              // restart, loop, captions and full screen.
               function playerTarget() {
                 function isPlayer(el) {
                   var t = (el && el.tagName || '').toLowerCase();
@@ -3727,7 +3779,7 @@ internal class KeypadLayer(
               }
               window.__flipgpt = {
                 revealHighlight: true,
-                mediaCaptions: true,
+                mediaFullscreen: true,
                 isEditing: function () { return isEditable(document.activeElement); },
                 blurEditing: function () {
                   var el = document.activeElement;
@@ -4256,6 +4308,65 @@ internal class KeypadLayer(
                     tracks[next].language || 'captions')
                     .replace(/[:\r\n]+/g, ' ').trim().slice(0, 40);
                   return 'media:captions-on:' + (label || 'captions');
+                },
+                // Menu Player full screen: asks the page to fill
+                // the screen with the player. Only a video has a
+                // picture to fill it with, so a sound player is
+                // named instead of asked. The answer is asked, not
+                // done: full screen is the page's to grant, the
+                // native view confirms itself when it shows, and
+                // a refusal that arrives after this answer is
+                // remembered for mediaFullscreenState to report.
+                // Already full screen, the same row leaves it.
+                mediaFullscreen: function () {
+                  var showing = document.fullscreenElement ||
+                    document.webkitFullscreenElement;
+                  if (showing) {
+                    var leave = document.exitFullscreen ||
+                      document.webkitExitFullscreen;
+                    if (!leave) return 'media:control-failed';
+                    try {
+                      var left = leave.call(document);
+                      if (left && left.catch) {
+                        left.catch(function () {});
+                      }
+                    } catch (e) {
+                      return 'media:control-failed';
+                    }
+                    return 'media:fullscreen-off';
+                  }
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  if ((target.tagName || '').toLowerCase() !== 'video') {
+                    return 'media:no-picture';
+                  }
+                  var ask = target.requestFullscreen ||
+                    target.webkitRequestFullscreen ||
+                    target.webkitEnterFullscreen;
+                  if (!ask) return 'media:control-failed';
+                  window.__flipgptFullscreen = 'asked';
+                  try {
+                    var granted = ask.call(target);
+                    if (granted && granted.then) {
+                      granted.then(function () {
+                        window.__flipgptFullscreen = 'on';
+                      }, function () {
+                        window.__flipgptFullscreen = 'refused';
+                      });
+                    }
+                  } catch (e) {
+                    window.__flipgptFullscreen = 'refused';
+                    return 'media:control-failed';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  return 'media:fullscreen-asked';
+                },
+                mediaFullscreenState: function () {
+                  if (document.fullscreenElement ||
+                      document.webkitFullscreenElement) {
+                    return 'on';
+                  }
+                  return window.__flipgptFullscreen || '';
                 },
                 focusComposer: function () {
                   var el = composer();
