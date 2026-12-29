@@ -1073,6 +1073,65 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Player position: a player's own time readout is a touch
+     * chrome detail, and on this screen it is often too small to
+     * read even when shown. Same target choice as the other player
+     * rows; the helper only looks, never moves the player, and
+     * answers with the state, position and total it found (a live
+     * stream has no total, so no time left is claimed for it).
+     */
+    private fun mediaPosition() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.mediaPosition();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            val parts = result.split(":")
+            when {
+                result == "media:none" ->
+                    toast(activity.getString(R.string.keypad_media_none))
+                result == "media:unready" ->
+                    toast(activity.getString(R.string.keypad_media_unready))
+                parts.size == 5 && parts[0] == "media" &&
+                    parts[1] == "position" -> {
+                    val at = parts[2].toLongOrNull()
+                    val total = parts[3].toLongOrNull()
+                    val state = activity.getString(
+                        when (parts[4]) {
+                            "playing" -> R.string.keypad_media_state_playing
+                            "ended" -> R.string.keypad_media_state_ended
+                            else -> R.string.keypad_media_state_paused
+                        }
+                    )
+                    if (at == null) {
+                        toast(activity.getString(R.string.keypad_media_unready))
+                    } else if (total == null) {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_position_detail_live,
+                                state,
+                                formatMediaTime(at),
+                            )
+                        )
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_media_position_detail,
+                                state,
+                                formatMediaTime(at),
+                                formatMediaTime(total),
+                                formatMediaTime((total - at).coerceAtLeast(0L)),
+                            )
+                        )
+                    }
+                }
+                else ->
+                    toast(activity.getString(R.string.keypad_media_control_failed))
+            }
+        }
+    }
+
     /** Seconds as m:ss, or h:mm:ss past an hour, for player toasts. */
     private fun formatMediaTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)
@@ -1542,6 +1601,11 @@ internal class KeypadLayer(
             // player control, and the one that gives a clip the
             // whole glass instead of its page-sized box.
             R.string.keypad_menu_media_fullscreen to { mediaFullscreen() },
+            // Position keeps full screen company at the end of Player:
+            // where a clip has got to, and how much is left, without
+            // squinting at its own time readout or nudging it to find
+            // out. Existing Player rows keep their places.
+            R.string.keypad_menu_media_position to { mediaPosition() },
             R.string.keypad_menu_find to { findInPage() },
         )
         if (findView != null && findView === activeView()) {
@@ -1704,7 +1768,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-four rows, plus up to three that only appear while
+        // Sixty-five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1782,6 +1846,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_media_loop,
                 R.string.keypad_menu_media_captions,
                 R.string.keypad_menu_media_fullscreen,
+                R.string.keypad_menu_media_position,
             ),
             group(
                 R.string.keypad_menu_group_view,
@@ -3498,7 +3563,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaFullscreen) return;
+              if (window.__flipgpt && window.__flipgpt.mediaPosition) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -3757,7 +3822,7 @@ internal class KeypadLayer(
               // first player with a real size (the same bar the
               // stepping walk uses, so a background sound is never
               // the target). Shared by seek, mute, volume, speed,
-              // restart, loop, captions and full screen.
+              // restart, loop, captions, full screen and position.
               function playerTarget() {
                 function isPlayer(el) {
                   var t = (el && el.tagName || '').toLowerCase();
@@ -4367,6 +4432,25 @@ internal class KeypadLayer(
                     return 'on';
                   }
                   return window.__flipgptFullscreen || '';
+                },
+                // Menu Player position: looks only, never moves the
+                // player. The answer carries the state and whole
+                // seconds found; a live stream reports no total.
+                mediaPosition: function () {
+                  var target = playerTarget();
+                  if (!target) return 'media:none';
+                  var now = target.currentTime;
+                  var total = target.duration;
+                  if (typeof now !== 'number' || isNaN(now) ||
+                      typeof total !== 'number' || isNaN(total)) {
+                    return 'media:unready';
+                  }
+                  if (!isEditable(document.activeElement)) mark(target);
+                  var state = target.ended ? 'ended' :
+                    (target.paused ? 'paused' : 'playing');
+                  return 'media:position:' + Math.floor(now) + ':' +
+                    (isFinite(total) ? Math.floor(total) : 'live') +
+                    ':' + state;
                 },
                 focusComposer: function () {
                   var el = composer();
