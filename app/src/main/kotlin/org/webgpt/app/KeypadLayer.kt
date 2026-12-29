@@ -7146,8 +7146,7 @@ internal class KeypadLayer(
         val manager: AutofillManager? =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
-                    activity.getSystemService(Context.AUTOFILL_MANAGER_SERVICE)
-                        as? AutofillManager
+                    activity.getSystemService(AutofillManager::class.java)
                 }.getOrNull()
             } else {
                 null
