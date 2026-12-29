@@ -2015,6 +2015,52 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Select line: beside Select previous/next word,
+     * for taking one whole line of a long draft with Copy
+     * highlighted or Cut text instead of picking it word
+     * by word or taking the whole box with Select all.
+     * The helper picks the line the caret sits in, in the
+     * box being typed in or highlighted, else the composer
+     * (or a sign-in field). Selecting changes nothing, and
+     * typing takes the indicator, so the orange highlight
+     * never sits beside the selection. The answer never
+     * names anything typed in the box; no box, a box that
+     * will not take a selection, and an empty line each
+     * say so instead.
+     */
+    private fun selectLine() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.selectLine();"
+        ) { value ->
+            when (parseJsString(value)) {
+                "selected" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            R.string.keypad_select_line_done
+                        )
+                    )
+                }
+                "empty" -> toast(
+                    activity.getString(
+                        R.string.keypad_select_line_empty
+                    )
+                )
+                "unsupported" -> toast(
+                    activity.getString(
+                        R.string.keypad_select_line_unsupported
+                    )
+                )
+                else -> toast(
+                    activity.getString(R.string.keypad_no_text_box)
+                )
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -2243,6 +2289,11 @@ internal class KeypadLayer(
             R.string.keypad_menu_select_next_word to {
                 selectWord(next = true)
             },
+            // Select line keeps the select word rows company
+            // in Editing: one whole line for Copy or Cut,
+            // instead of picking it word by word or taking
+            // the whole box with Select all.
+            R.string.keypad_menu_select_line to { selectLine() },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2386,7 +2437,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-seven rows, plus up to three that only appear while
+        // Eighty-eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2463,6 +2514,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_delete_next_word,
                 R.string.keypad_menu_select_prev_word,
                 R.string.keypad_menu_select_next_word,
+                R.string.keypad_menu_select_line,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -4202,7 +4254,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.selectWord) return;
+              if (window.__flipgpt && window.__flipgpt.selectLine) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -5355,6 +5407,78 @@ internal class KeypadLayer(
                     return (sel.focusNode === focusNode &&
                       sel.focusOffset === focusOffset) ?
                       'edge' : 'selected';
+                  } catch (e) {}
+                  return 'unsupported';
+                },
+                // Menu Select line: beside Select
+                // previous/next word, for taking one
+                // whole line with Copy or Cut instead
+                // of picking it word by word or taking
+                // the whole box. Same box choice and
+                // indicator rule as selectWord;
+                // selecting changes nothing, so the
+                // composer fallback is safe. A line is
+                // the text between line breaks around
+                // the caret (the start of a pick, when
+                // text is already picked); the line
+                // break itself is not picked. Returns
+                // 'selected', 'empty' (the caret sits
+                // on an empty line), 'unsupported' (a
+                // field that refuses a selection, or a
+                // rich-text box whose selection will
+                // not step to line ends), or 'none'
+                // (no box). The text in the box is
+                // never read into the answer.
+                selectLine: function () {
+                  var target = editableTarget();
+                  if (!target || target.disabled) return 'none';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    var caret = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : null;
+                    if (caret === null) return 'unsupported';
+                    var from = value.lastIndexOf('\n', caret - 1) + 1;
+                    var to = value.indexOf('\n', caret);
+                    if (to < 0) to = value.length;
+                    if (to <= from) return 'empty';
+                    try {
+                      target.setSelectionRange(from, to);
+                    } catch (e) {
+                      return 'unsupported';
+                    }
+                    if (typeof target.selectionStart === 'number' &&
+                        (target.selectionStart !== from ||
+                         target.selectionEnd !== to)) {
+                      return 'unsupported';
+                    }
+                    return 'selected';
+                  }
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (!sel || !sel.modify) return 'unsupported';
+                    if (!sel.rangeCount || !sel.anchorNode ||
+                        !target.contains ||
+                        !target.contains(sel.anchorNode)) {
+                      if (!document.createRange) {
+                        return 'unsupported';
+                      }
+                      var range = document.createRange();
+                      range.selectNodeContents(target);
+                      range.collapse(true);
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                    }
+                    sel.modify('move', 'backward', 'lineboundary');
+                    var focusNode = sel.focusNode;
+                    var focusOffset = sel.focusOffset;
+                    sel.modify('extend', 'forward', 'lineboundary');
+                    return (sel.focusNode === focusNode &&
+                      sel.focusOffset === focusOffset) ?
+                      'empty' : 'selected';
                   } catch (e) {}
                   return 'unsupported';
                 },
