@@ -30,6 +30,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.print.PrintManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.SpeechRecognizer
 import android.text.InputType
@@ -2828,6 +2829,14 @@ internal class KeypadLayer(
             // service from one never chosen. Existing rows
             // keep their places.
             R.string.keypad_menu_autofill to { showAutofill() },
+            // File picker keeps Autofill company at the end of
+            // App and account: how many apps could pick an
+            // image or any file, save a file, or take a photo
+            // for an attachment, instead of Attach coming up
+            // empty and no way to tell a missing picker from
+            // a page that never asked. Existing rows keep
+            // their places.
+            R.string.keypad_menu_file_picker to { showFilePicker() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2933,7 +2942,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and nineteen rows, plus up to three that only appear while
+        // One hundred and twenty-two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3099,6 +3108,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_sharing,
                 R.string.keypad_menu_clipboard,
                 R.string.keypad_menu_autofill,
+                R.string.keypad_menu_file_picker,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -7219,6 +7229,76 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_autofill_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu File picker: how many apps could pick an image,
+     * pick any file, save a file a page offers, or take a
+     * photo for an attachment, in one D-pad-scrollable
+     * dialog with Copy on the positive button. Attach
+     * coming up empty is otherwise a guess between a phone
+     * with no picker app and a page that never asked.
+     * Nothing here picks, saves, photographs, opens another
+     * app or changes a default; other apps are counted by
+     * package, never named, so an app offering two picker
+     * rows still counts once. The lookups mirror the
+     * intents FileChooser actually launches. Every lookup
+     * fails soft to unknown instead of closing the app over
+     * a status, and the text copied is the text shown.
+     */
+    private fun showFilePicker() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun count(intent: Intent): String = runCatching {
+            activity.packageManager.queryIntentActivities(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }
+                .distinct().size.toString()
+        }.getOrNull() ?: unknown
+        fun pick(type: String): Intent =
+            Intent(Intent.ACTION_GET_CONTENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(type)
+        val details = activity.getString(
+            R.string.keypad_file_picker_body,
+            count(pick("image/*")),
+            count(pick("*/*")),
+            count(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+            ),
+            count(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
+            activity.getString(R.string.keypad_file_picker_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_file_picker_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_file_picker)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_file_picker_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_file_picker_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_file_picker_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
