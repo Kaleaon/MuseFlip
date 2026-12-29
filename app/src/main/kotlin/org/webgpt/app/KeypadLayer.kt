@@ -39,6 +39,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -2755,8 +2756,15 @@ internal class KeypadLayer(
             // a sign-in or a message time that makes no sense and
             // no way to see why. Existing rows keep their places.
             R.string.keypad_menu_datetime to { showDateTime() },
+            // Language and keyboard keeps Date and time company at
+            // the end of App and account: the phone language, the
+            // keyboard in use and the built-in keypad kind, instead
+            // of typing that comes out wrong with no way to see
+            // which keyboard or language is in force. Existing rows
+            // keep their places.
+            R.string.keypad_menu_language to { showLanguageKeyboard() },
         )
-        // One hundred and two rows, plus up to three that only appear while
+        // One hundred and three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2913,6 +2921,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_screen,
                 R.string.keypad_menu_sound,
                 R.string.keypad_menu_datetime,
+                R.string.keypad_menu_language,
             ),
         )
         // A row added later without a group must not become
@@ -5502,6 +5511,136 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_datetime_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Language and keyboard: the phone language and region,
+     * which way text runs, the keyboard in use and its language,
+     * how many keyboards are turned on, the built-in keyboard
+     * kind and whether a touchscreen is fitted, in one
+     * D-pad-scrollable dialog with Copy on the positive button.
+     * Typing that comes out in the wrong language or not at all
+     * is otherwise a guess at which keyboard Android picked.
+     * Nothing here changes a language or keyboard setting, and
+     * nothing typed is named. Every lookup fails soft to
+     * unknown instead of closing the app over a status, and the
+     * text copied is the text shown.
+     */
+    private fun showLanguageKeyboard() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        val config = runCatching { activity.resources.configuration }.getOrNull()
+        val locale = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                config?.locales?.takeIf { !it.isEmpty }?.get(0)
+            } else {
+                @Suppress("DEPRECATION")
+                config?.locale
+            }
+        }.getOrNull() ?: runCatching { Locale.getDefault() }.getOrNull()
+        val language = runCatching { locale?.getDisplayName(locale) }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: unknown
+        val region = runCatching { locale?.getDisplayCountry(locale) }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+            ?: text(R.string.keypad_language_no_region)
+        val direction = when (
+            runCatching { config?.layoutDirection }.getOrNull()
+        ) {
+            1 -> text(R.string.keypad_language_rtl)
+            0 -> text(R.string.keypad_language_ltr)
+            else -> unknown
+        }
+        val imm = runCatching {
+            activity.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+        }.getOrNull()
+        val enabled = runCatching { imm?.enabledInputMethodList }
+            .getOrNull().orEmpty()
+        val currentId = runCatching {
+            Settings.Secure.getString(
+                activity.contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD,
+            )
+        }.getOrNull()
+        val keyboard = runCatching {
+            enabled.firstOrNull { it.id == currentId }
+                ?.loadLabel(activity.packageManager)?.toString()
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: unknown
+        val keyboardLanguage = runCatching {
+            imm?.currentInputMethodSubtype?.locale
+                ?.takeIf { it.isNotBlank() }
+                ?.let { Locale.forLanguageTag(it).getDisplayName(locale) }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: text(R.string.keypad_language_keyboard_not_named)
+        val keyboardsOn = if (imm == null) {
+            unknown
+        } else {
+            activity.getString(
+                R.string.keypad_language_keyboards_value,
+                enabled.size,
+            )
+        }
+        val builtIn = when (
+            runCatching { config?.keyboard }.getOrNull()
+        ) {
+            Configuration.KEYBOARD_QWERTY ->
+                text(R.string.keypad_language_builtin_qwerty)
+            Configuration.KEYBOARD_12KEY ->
+                text(R.string.keypad_language_builtin_12key)
+            Configuration.KEYBOARD_NOKEYS ->
+                text(R.string.keypad_language_builtin_none)
+            else -> unknown
+        }
+        val touchscreen = when (
+            runCatching { config?.touchscreen }.getOrNull()
+        ) {
+            Configuration.TOUCHSCREEN_FINGER ->
+                text(R.string.keypad_language_touch_finger)
+            Configuration.TOUCHSCREEN_STYLUS ->
+                text(R.string.keypad_language_touch_stylus)
+            Configuration.TOUCHSCREEN_NOTOUCH ->
+                text(R.string.keypad_language_touch_none)
+            else -> unknown
+        }
+        val details = activity.getString(
+            R.string.keypad_language_body,
+            language,
+            region,
+            direction,
+            keyboard,
+            keyboardLanguage,
+            keyboardsOn,
+            builtIn,
+            touchscreen,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_language_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_language)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_language_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_language_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_language_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
