@@ -1,6 +1,7 @@
 package org.webgpt.app
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
 import android.app.DownloadManager
 import android.app.NotificationManager
@@ -24,6 +25,7 @@ import android.text.InputType
 import android.text.format.Formatter
 import android.util.Log
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -2771,8 +2773,16 @@ internal class KeypadLayer(
             // reloads or closes with no way to see memory was why.
             // Existing rows keep their places.
             R.string.keypad_menu_memory to { showMemory() },
+            // Accessibility keeps Memory company at the end of App
+            // and account: whether accessibility is on, how many
+            // services are turned on and what display and touch
+            // helpers are in force, instead of speech, a moving
+            // highlight or inverted colours with no way to see
+            // which switch did it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_accessibility to { showAccessibility() },
         )
-        // One hundred and four rows, plus up to three that only appear while
+        // One hundred and five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2931,6 +2941,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_datetime,
                 R.string.keypad_menu_language,
                 R.string.keypad_menu_memory,
+                R.string.keypad_menu_accessibility,
             ),
         )
         // A row added later without a group must not become
@@ -5742,6 +5753,114 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_memory_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Accessibility: whether accessibility is on, how many
+     * accessibility services are turned on and how many of those
+     * give spoken feedback, whether touch exploration,
+     * high-contrast text, colour inversion, colour correction,
+     * animations and touch vibration are on, in one
+     * D-pad-scrollable dialog with Copy on the positive button.
+     * Speech starting by itself, the highlight moving on its own
+     * or colours turning inside out is otherwise a guess at which
+     * switch did it. Nothing here changes an accessibility
+     * setting, and services are only counted, never named: which
+     * ones a person runs is theirs to say. Every lookup fails
+     * soft to unknown instead of closing the app over a status,
+     * and the text copied is the text shown.
+     */
+    private fun showAccessibility() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun onOff(value: Boolean?): String = value?.let { isOn ->
+            activity.getString(
+                if (isOn) {
+                    R.string.keypad_accessibility_on
+                } else {
+                    R.string.keypad_accessibility_off
+                }
+            )
+        } ?: unknown
+        fun count(value: Int?): String = value?.let { services ->
+            activity.getString(
+                R.string.keypad_accessibility_count_value,
+                services,
+            )
+        } ?: unknown
+        val manager = runCatching {
+            activity.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as? AccessibilityManager
+        }.getOrNull()
+        fun services(feedback: Int): Int? = runCatching {
+            manager?.getEnabledAccessibilityServiceList(feedback)?.size
+        }.getOrNull()
+        // The display helpers are read by their setting keys: an
+        // absent key is the helper being off, and a failed read
+        // still fails soft to unknown below.
+        fun secure(key: String): Boolean? = runCatching {
+            Settings.Secure.getInt(
+                activity.contentResolver,
+                key,
+                0,
+            ) != 0
+        }.getOrNull()
+        val animations = runCatching {
+            Settings.Global.getFloat(
+                activity.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) != 0f
+        }.getOrNull()
+        val touchVibration = runCatching {
+            Settings.System.getInt(
+                activity.contentResolver,
+                Settings.System.HAPTIC_FEEDBACK_ENABLED,
+                1,
+            ) != 0
+        }.getOrNull()
+        val details = activity.getString(
+            R.string.keypad_accessibility_body,
+            onOff(runCatching { manager?.isEnabled }.getOrNull()),
+            count(services(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)),
+            count(services(AccessibilityServiceInfo.FEEDBACK_SPOKEN)),
+            onOff(
+                runCatching { manager?.isTouchExplorationEnabled }
+                    .getOrNull()
+            ),
+            onOff(secure("high_text_contrast_enabled")),
+            onOff(secure("accessibility_display_inversion_enabled")),
+            onOff(secure("accessibility_display_daltonizer_enabled")),
+            onOff(animations),
+            onOff(touchVibration),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_accessibility_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_accessibility)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_accessibility_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_accessibility_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_accessibility_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
