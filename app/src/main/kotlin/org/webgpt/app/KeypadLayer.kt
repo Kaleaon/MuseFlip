@@ -2733,6 +2733,17 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_popup_windows_on
             }) to { togglePopupWindows() },
+            // Scroll bars on/off at the end of Page view,
+            // naming the state a press switches to like the rows
+            // above: on shows how far through a page the reader
+            // is, off gives the page the full width of this
+            // small screen. Remembered (see ScrollBars); it
+            // takes hold at once, with no reload.
+            (if (ScrollBars.isEnabled(activity)) {
+                R.string.keypad_menu_scroll_bars_off
+            } else {
+                R.string.keypad_menu_scroll_bars_on
+            }) to { toggleScrollBars() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -2948,6 +2959,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_autoplay_off,
                 R.string.keypad_menu_popup_windows_on,
                 R.string.keypad_menu_popup_windows_off,
+                R.string.keypad_menu_scroll_bars_on,
+                R.string.keypad_menu_scroll_bars_off,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -3070,6 +3083,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_popup_windows_off)
             R.string.keypad_menu_popup_windows_off ->
                 listOf(R.string.keypad_menu_popup_windows_on)
+            R.string.keypad_menu_scroll_bars_on ->
+                listOf(R.string.keypad_menu_scroll_bars_off)
+            R.string.keypad_menu_scroll_bars_off ->
+                listOf(R.string.keypad_menu_scroll_bars_on)
             else -> emptyList()
         }
 
@@ -3695,6 +3712,28 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_popup_windows_on
                 else R.string.keypad_popup_windows_off
+            )
+        )
+    }
+
+    /**
+     * Menu Scroll bars on / Scroll bars off: flips the saved
+     * choice and applies it to the main page and every popup
+     * at once, with no reload, so a draft or half-finished
+     * sign-in survives. Reading position still names how far
+     * through the page the reader is with the bar hidden;
+     * the toast says so instead of leaving that to guess.
+     */
+    private fun toggleScrollBars() {
+        val enabled = ScrollBars.toggle(activity)
+        activity.webViewOrNull?.let { view ->
+            ScrollBars.applyTo(activity, view)
+        }
+        activity.popups.applyScrollBars()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_scroll_bars_on
+                else R.string.keypad_scroll_bars_off
             )
         )
     }
@@ -4659,6 +4698,7 @@ internal class KeypadLayer(
             onOff(FitWidth.isEnabled(activity)),
             onOff(AutoplayMedia.isEnabled(activity)),
             onOff(PopupWindows.isEnabled(activity)),
+            onOff(ScrollBars.isEnabled(activity)),
         )
         val body = scrollableDialogMessage(
             activity,

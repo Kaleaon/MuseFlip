@@ -734,6 +734,11 @@ class MainActivity : Activity() {
             webView.setDefaultFocusHighlightEnabled(false)
         }
         webView.requestFocus()
+        // Remembered Scroll bars choice from the keypad menu
+        // (see ScrollBars); on shows how far through a page
+        // the reader is, off gives the page the full width
+        // of this small screen.
+        ScrollBars.applyTo(this, webView)
         applyWebViewBackground(webView)
 
         // Stay signed in (Joe, Dec 24, 2026): accept cookies explicitly

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
@@ -521,6 +522,40 @@ internal object PopupWindows {
     fun applyTo(context: Context, settings: WebSettings) {
         settings.javaScriptCanOpenWindowsAutomatically =
             isEnabled(context)
+    }
+}
+
+/**
+ * Persisted scroll-bars choice from the keypad menu. On is
+ * the default and what MuseFlip has always done: the bar at
+ * the edge of the page shows how far through a long reply
+ * the reader is. Off hides that bar so the page gets the
+ * full width of this small screen instead; Reading position
+ * in the menu still says how far through the page the
+ * reader is, so hiding the bar loses no information, only
+ * the constant reminder. Remembered across restarts and
+ * applied to the main page and every popup; it takes hold
+ * at once with no reload, so toggling never throws away a
+ * draft or a half-finished sign-in.
+ */
+internal object ScrollBars {
+    private const val PREF_KEY = "keypad_scroll_bars"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Applies the saved choice to one view itself. */
+    fun applyTo(context: Context, view: WebView) {
+        val enabled = isEnabled(context)
+        view.isVerticalScrollBarEnabled = enabled
+        view.isHorizontalScrollBarEnabled = enabled
     }
 }
 

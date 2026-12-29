@@ -77,6 +77,10 @@ internal class PopupManager(private val activity: MainActivity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             popup.setDefaultFocusHighlightEnabled(false)
         }
+        // Same remembered Scroll bars choice as the main page
+        // (see ScrollBars), so a sign-in popup does not keep
+        // a bar the reader turned off, or lose one they kept.
+        ScrollBars.applyTo(activity, popup)
 
         popup.settings.apply {
             javaScriptEnabled = true
@@ -253,6 +257,18 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyPopupWindows() {
         for (popup in views.toList()) {
             PopupWindows.applyTo(activity, popup.settings)
+        }
+    }
+
+    /**
+     * Applies a Scroll bars toggle to every popup already
+     * created, so a sign-in popup opened afterwards and one
+     * still around show (or hide) the bar the same way as
+     * the main page. It takes hold at once, with no reload.
+     */
+    fun applyScrollBars() {
+        for (popup in views.toList()) {
+            ScrollBars.applyTo(activity, popup)
         }
     }
 
