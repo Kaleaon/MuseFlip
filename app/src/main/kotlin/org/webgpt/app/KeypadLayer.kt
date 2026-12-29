@@ -1609,6 +1609,47 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Previous/Next heading: a long reply is usually built
+     * from headed sections, and reading it section by section
+     * beats scrolling every line to find the next one. The helper
+     * only jumps to real headings (h1 to h6 or a heading role),
+     * never to bold text guessed at; the answer names the heading
+     * landed on, and a page with none, or none earlier/later,
+     * says so instead of claiming a jump that never happened.
+     */
+    private fun jumpHeading(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.jumpHeading(" + dir + ");"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result.startsWith("jumped:") -> {
+                    val title = result.removePrefix("jumped:").trim()
+                    if (title.isEmpty()) {
+                        toast(activity.getString(R.string.keypad_jump_heading_none))
+                    } else {
+                        toast(
+                            activity.getString(
+                                R.string.keypad_jump_heading_landed,
+                                title,
+                            )
+                        )
+                    }
+                }
+                result == "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_next_heading_edge
+                        else R.string.keypad_prev_heading_edge
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_jump_heading_none))
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -1705,6 +1746,11 @@ internal class KeypadLayer(
             // line, and D-pad scrolling alone is dozens of presses.
             R.string.keypad_menu_prev_message to { jumpMessage(next = false) },
             R.string.keypad_menu_next_message to { jumpMessage(next = true) },
+            // Previous/Next heading keep the message jumps company:
+            // inside one long reply, its headed sections are the
+            // stops worth jumping between.
+            R.string.keypad_menu_prev_heading to { jumpHeading(next = false) },
+            R.string.keypad_menu_next_heading to { jumpHeading(next = true) },
             // Center plays or pauses a highlighted player, but a
             // player playing off-highlight had no keypad stop short
             // of hunting it down; Play/pause leads the Player group,
@@ -1917,7 +1963,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Sixty-eight rows, plus up to three that only appear while
+        // Seventy rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -1965,6 +2011,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_group_reading,
                 R.string.keypad_menu_prev_message,
                 R.string.keypad_menu_next_message,
+                R.string.keypad_menu_prev_heading,
+                R.string.keypad_menu_next_heading,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -3715,7 +3763,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.mediaGoToEnd) return;
+              if (window.__flipgpt && window.__flipgpt.jumpHeading) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4103,6 +4151,74 @@ internal class KeypadLayer(
                     target.scrollIntoView({block: 'start', inline: 'nearest'});
                   } catch (e) {}
                   return 'jumped';
+                },
+                // Menu Previous/Next heading: the same jump inside
+                // one long reply, section by section. Only real
+                // headings count (h1 to h6, or a heading role);
+                // bold text is never guessed at. A heading holding
+                // the message box is page chrome, not a section,
+                // and nested heading marks keep the outermost one.
+                // The answer names the heading landed on (capped,
+                // so the toast stays a name and not a paragraph);
+                // 'edge' means headings exist but none is loaded
+                // in that direction, 'none' that there are none.
+                jumpHeading: function (dir) {
+                  var sel = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+                  var all = document.querySelectorAll(sel);
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var heads = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) heads.push(found[j]);
+                  }
+                  if (!heads.length) return 'none';
+                  heads.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = null;
+                  if (dir > 0) {
+                    for (var m = 0; m < heads.length; m++) {
+                      if (heads[m].getBoundingClientRect().top > 24) {
+                        target = heads[m]; break;
+                      }
+                    }
+                  } else {
+                    for (var n = heads.length - 1; n >= 0; n--) {
+                      if (heads[n].getBoundingClientRect().top < -24) {
+                        target = heads[n]; break;
+                      }
+                    }
+                  }
+                  if (!target) return 'edge';
+                  mark(target);
+                  try {
+                    target.scrollIntoView({block: 'start', inline: 'nearest'});
+                  } catch (e) {}
+                  var title = (target.textContent || '')
+                    .replace(/\s+/g, ' ').trim();
+                  if (title.length > 80) {
+                    title = title.slice(0, 79).trim() + '…';
+                  }
+                  return 'jumped:' + title;
                 },
                 stepFocus: function (dir) {
                   var list = focusables();
