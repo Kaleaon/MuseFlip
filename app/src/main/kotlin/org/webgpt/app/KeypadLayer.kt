@@ -29,7 +29,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
-import android.print.PrintJobInfo
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -7356,9 +7355,8 @@ internal class KeypadLayer(
         val going = manager?.let {
             runCatching {
                 it.printJobs.count { job ->
-                    job.state != PrintJobInfo.STATE_COMPLETED &&
-                        job.state != PrintJobInfo.STATE_FAILED &&
-                        job.state != PrintJobInfo.STATE_CANCELLED
+                    !job.isCompleted && !job.isFailed &&
+                        !job.isCancelled
                 }.toString()
             }.getOrNull()
         } ?: unknown
