@@ -1862,6 +1862,51 @@ internal class KeypadLayer(
         }
     }
 
+    /**
+     * Menu Caret previous/next word: the Ctrl+Left/Right jump
+     * a keypad has no chord for, beside Caret to start/end.
+     * The helper steps the caret one word at a time in the
+     * box being typed in or highlighted, else the composer
+     * (or a sign-in field), selecting and changing nothing;
+     * typing takes the indicator, so the orange highlight
+     * never sits beside the caret. The answer never names
+     * anything typed in the box; no box, a box that will
+     * not take a caret position, and already being at that
+     * end of the text each say so instead.
+     */
+    private fun moveCaretWord(next: Boolean) {
+        val webView = activeView() ?: return
+        val dir = if (next) 1 else -1
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.moveCaretWord(" + dir + ");"
+        ) { value ->
+            when (parseJsString(value)) {
+                "moved" -> {
+                    clearFind()
+                    showKeyboard()
+                    toast(
+                        activity.getString(
+                            if (next) R.string.keypad_caret_next_word_done
+                            else R.string.keypad_caret_prev_word_done
+                        )
+                    )
+                }
+                "edge" -> toast(
+                    activity.getString(
+                        if (next) R.string.keypad_caret_next_word_edge
+                        else R.string.keypad_caret_prev_word_edge
+                    )
+                )
+                "unsupported" -> toast(
+                    activity.getString(R.string.keypad_caret_unsupported)
+                )
+                else -> toast(
+                    activity.getString(R.string.keypad_no_text_box)
+                )
+            }
+        }
+    }
+
     private fun showKeyboard() {
         val webView = activeView() ?: return
         webView.requestFocus()
@@ -2059,6 +2104,16 @@ internal class KeypadLayer(
             // in a long draft otherwise walks character by character.
             R.string.keypad_menu_caret_start to { moveCaret(toEnd = false) },
             R.string.keypad_menu_caret_end to { moveCaret(toEnd = true) },
+            // Caret previous/next word keep the start/end jumps
+            // company in Editing: the Ctrl+Left/Right step a
+            // keypad has no chord for, for fixing one word in
+            // the middle of a long draft.
+            R.string.keypad_menu_caret_prev_word to {
+                moveCaretWord(next = false)
+            },
+            R.string.keypad_menu_caret_next_word to {
+                moveCaretWord(next = true)
+            },
             // A long chat is dozens of D-pad scrolls end to end; jump
             // straight to the newest messages, or back to the start.
             R.string.keypad_menu_bottom to { scrollToEdge(bottom = true) },
@@ -2202,7 +2257,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-one rows, plus up to three that only appear while
+        // Eighty-three rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2273,6 +2328,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_field,
                 R.string.keypad_menu_caret_start,
                 R.string.keypad_menu_caret_end,
+                R.string.keypad_menu_caret_prev_word,
+                R.string.keypad_menu_caret_next_word,
             ),
             // The player rows outgrew Reading and finding (fifteen
             // rows with the conditional Clear find, at the cap), so
@@ -4012,7 +4069,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.moveCaret) return;
+              if (window.__flipgpt && window.__flipgpt.moveCaretWord) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4867,6 +4924,71 @@ internal class KeypadLayer(
                     }
                   } catch (e) {}
                   return done ? 'moved' : 'unsupported';
+                },
+                // Menu Caret previous/next word: the
+                // Ctrl+Left/Right step a keypad has no chord
+                // for. Same box choice and indicator rule as
+                // moveCaret; nothing is selected or changed.
+                // A word is a run of non-space characters:
+                // next skips spaces then lands at the end of
+                // the next word, previous skips spaces back
+                // then lands at the start of the word before
+                // (or under) the caret. Returns 'moved',
+                // 'edge' (already at that end of the text),
+                // 'unsupported' (a field that refuses a caret
+                // position, or a rich-text box whose selection
+                // will not step by word), or 'none' (no box).
+                // The text in the box is never read into the
+                // answer.
+                moveCaretWord: function (dir) {
+                  var target = editableTarget();
+                  if (!target || target.disabled) return 'none';
+                  if (!realFocus(target)) return 'none';
+                  var tag = (target.tagName || '').toLowerCase();
+                  if (tag === 'input' || tag === 'textarea') {
+                    var value = typeof target.value === 'string' ?
+                      target.value : '';
+                    var pos = typeof target.selectionStart === 'number' ?
+                      target.selectionStart : null;
+                    if (pos === null) return 'unsupported';
+                    var next = pos;
+                    if (dir > 0) {
+                      while (next < value.length &&
+                          /\s/.test(value.charAt(next))) next++;
+                      while (next < value.length &&
+                          !/\s/.test(value.charAt(next))) next++;
+                    } else {
+                      while (next > 0 &&
+                          /\s/.test(value.charAt(next - 1))) next--;
+                      while (next > 0 &&
+                          !/\s/.test(value.charAt(next - 1))) next--;
+                    }
+                    if (next === pos) return 'edge';
+                    try {
+                      target.setSelectionRange(next, next);
+                    } catch (e) {
+                      return 'unsupported';
+                    }
+                    if (typeof target.selectionStart === 'number' &&
+                        target.selectionStart !== next) {
+                      return 'unsupported';
+                    }
+                    return 'moved';
+                  }
+                  try {
+                    var sel = window.getSelection ?
+                      window.getSelection() : null;
+                    if (sel && sel.modify && sel.rangeCount) {
+                      var node = sel.anchorNode;
+                      var offset = sel.anchorOffset;
+                      sel.modify('move',
+                        dir > 0 ? 'forward' : 'backward', 'word');
+                      return (sel.anchorNode === node &&
+                        sel.anchorOffset === offset) ?
+                        'edge' : 'moved';
+                    }
+                  } catch (e) {}
+                  return 'unsupported';
                 },
                 stepFocus: function (dir) {
                   var list = focusables();
