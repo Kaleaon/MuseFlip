@@ -2878,6 +2878,15 @@ internal class KeypadLayer(
             // default did it. Existing rows keep their
             // places.
             R.string.keypad_menu_email_app to { showEmailApp() },
+            // Phone app keeps Email app company at the end
+            // of App services: how many apps could dial a
+            // phone number, whether MuseFlip is among them
+            // and where a phone number tapped in a reply
+            // would open, instead of a tap landing nowhere
+            // or in the wrong app with no way to see which
+            // default did it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_phone_app to { showPhoneApp() },
             // Storage used leads Phone and system, the group the
             // phone-status rows moved to when App and account
             // filled: how much room the app files and cache
@@ -2983,7 +2992,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and twenty-seven rows, plus up to three that only appear while
+        // One hundred and twenty-eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3185,6 +3194,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_text_selection,
                 R.string.keypad_menu_home_screen,
                 R.string.keypad_menu_email_app,
+                R.string.keypad_menu_phone_app,
             ),
         )
         // A row added later without a group must not become
@@ -7775,6 +7785,101 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_email_app_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+
+    /**
+     * Menu Phone app: how many apps could dial a phone
+     * number, whether MuseFlip is among them, and where
+     * a phone number tapped in a reply would open --
+     * MuseFlip, asks each time, another app, or no app
+     * at all -- in one D-pad-scrollable dialog with Copy
+     * on the positive button. A tap on a number landing
+     * nowhere, or in an app never chosen, is otherwise a
+     * guess about which default Android holds. Nothing
+     * here dials or calls a number, opens another app,
+     * asks Android to choose, or changes a default;
+     * other apps are counted once by package, never
+     * named. Every lookup fails soft to unknown instead
+     * of closing the app over a status, and the text
+     * copied is the text shown.
+     */
+    private fun showPhoneApp() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val phoneIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                phoneIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_phone_app_yes
+                false -> R.string.keypad_phone_app_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    phoneIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_phone_app_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_phone_app_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_phone_app_asks
+                    else -> R.string.keypad_phone_app_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_phone_app_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_phone_app_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_phone_app_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_phone_app)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_phone_app_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_phone_app_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_phone_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
