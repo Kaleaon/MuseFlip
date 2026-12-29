@@ -1661,6 +1661,44 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Copy last list: take the newest list in the chat
+     * onto the clipboard, one item per line with its bullet
+     * or number kept and nested items indented, so carrying
+     * a set of steps or options elsewhere does not mean Copy
+     * last reply and its prose. The helper only reads a real
+     * list (a ul or ol element or a list role) outside the
+     * page chrome, the lowest one loaded; the list itself is
+     * never named in the toast, only its item count.
+     */
+    private fun copyLastList() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.copyLastList();"
+        ) { value ->
+            val result = parseJsString(value)
+            val payload = result?.takeIf { it.startsWith("list:") }
+                ?.removePrefix("list:")
+            val items = payload?.substringBefore('\n')?.toIntOrNull()
+            val text = payload?.substringAfter('\n', "")
+            when {
+                items == null || text.isNullOrEmpty() ->
+                    toast(activity.getString(R.string.keypad_copy_list_none))
+                activity.copyText(text) -> toast(
+                    activity.getString(
+                        if (items == 1) {
+                            R.string.keypad_copy_list_done_one
+                        } else {
+                            R.string.keypad_copy_list_done
+                        },
+                        items,
+                    )
+                )
+                else -> toast(activity.getString(R.string.keypad_copy_failed))
+            }
+        }
+    }
+
+    /**
      * Menu Previous/Next message: jump between messages in a long
      * chat instead of D-pad scrolling through every line. The helper
      * only jumps to blocks the page itself marks as messages
@@ -2295,6 +2333,12 @@ internal class KeypadLayer(
             // table in the chat, columns and all, without the
             // prose around it. Existing rows keep their places.
             R.string.keypad_menu_copy_table to { copyLastTable() },
+            // Copy last list keeps Copy last table company at
+            // the end of Reply actions: the newest list in
+            // the chat, bullets and numbers kept, without
+            // the prose around it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_copy_list to { copyLastList() },
             // Previous/Next message keep Continue company: reading back
             // through a long chat is message by message, not line by
             // line, and D-pad scrolling alone is dozens of presses.
@@ -2640,6 +2684,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_continue_reply,
                 R.string.keypad_menu_copy_code,
                 R.string.keypad_menu_copy_table,
+                R.string.keypad_menu_copy_list,
             ),
             group(
                 R.string.keypad_menu_group_reading,
@@ -4447,7 +4492,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.copyLastTable) return;
+              if (window.__flipgpt && window.__flipgpt.copyLastList) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -7318,6 +7363,145 @@ internal class KeypadLayer(
                   }
                   if (!rowCount) return 'none';
                   return 'table:' + rowCount + '\n' +
+                    lines.join('\n');
+                },
+                // Menu Copy last list: hand back the items of
+                // the lowest real list loaded, one item per
+                // line with its bullet or number kept and
+                // nested items indented under their parent,
+                // so the newest list in the chat copies
+                // without the prose around it. Only a ul or
+                // ol element or a list role counts; a list in
+                // the page navigation, header, footer,
+                // sidebar or a form is page chrome, a list
+                // holding the message box is chrome too, and
+                // nested lists keep the outermost one while
+                // their items still join in, indented. A
+                // button living in an item is chrome and
+                // comes out of a clone first, and an item
+                // reads without the nested list inside it,
+                // since those items get lines of their own.
+                // The answer carries the item count ahead of
+                // the text. Nothing moves and the highlight
+                // is untouched.
+                copyLastList: function () {
+                  var all = document.querySelectorAll(
+                    'ul,ol,[role="list"]');
+                  var box = composer();
+                  var found = [];
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    if (el.closest && el.closest(
+                        'nav,header,footer,aside,form')) continue;
+                    var own = el.querySelectorAll ?
+                      el.querySelectorAll('li,[role="listitem"]') : [];
+                    if (!own.length) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (!text) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    found.push(el);
+                  }
+                  var lists = [];
+                  for (var j = 0; j < found.length; j++) {
+                    var nested = false;
+                    for (var k = 0; k < found.length; k++) {
+                      if (k !== j && found[k].contains &&
+                          found[k].contains(found[j])) {
+                        nested = true; break;
+                      }
+                    }
+                    if (!nested) lists.push(found[j]);
+                  }
+                  if (!lists.length) return 'none';
+                  lists.sort(function (a, b) {
+                    return a.getBoundingClientRect().top -
+                      b.getBoundingClientRect().top;
+                  });
+                  var target = lists[lists.length - 1];
+                  var source = target;
+                  if (target.cloneNode) {
+                    source = target.cloneNode(true);
+                    var chrome = source.querySelectorAll(
+                      'button,[role="button"]');
+                    for (var m = chrome.length - 1; m >= 0; m--) {
+                      if (chrome[m].parentNode) {
+                        chrome[m].parentNode.removeChild(chrome[m]);
+                      }
+                    }
+                  }
+                  function isList(node) {
+                    return !!node && (node.tagName === 'UL' ||
+                      node.tagName === 'OL' ||
+                      (node.getAttribute &&
+                        node.getAttribute('role') === 'list'));
+                  }
+                  function itemText(item) {
+                    var node = item;
+                    if (item.cloneNode) {
+                      node = item.cloneNode(true);
+                      var inner = node.querySelectorAll(
+                        'ul,ol,[role="list"]');
+                      for (var q = inner.length - 1; q >= 0; q--) {
+                        if (inner[q].parentNode) {
+                          inner[q].parentNode.removeChild(inner[q]);
+                        }
+                      }
+                    }
+                    return (node.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                  }
+                  var items = source.querySelectorAll ?
+                    source.querySelectorAll('li,[role="listitem"]') : [];
+                  var lines = [];
+                  var counters = [];
+                  for (var r = 0; r < items.length; r++) {
+                    var item = items[r];
+                    if (item.getAttribute &&
+                        item.getAttribute('aria-hidden') === 'true') {
+                      continue;
+                    }
+                    var owner = item.closest ?
+                      item.closest('ul,ol,[role="list"]') : null;
+                    var depth = 0;
+                    var walk = item.parentElement || item.parent;
+                    while (walk && walk !== source &&
+                        walk !== target) {
+                      if (isList(walk)) depth++;
+                      walk = walk.parentElement || walk.parent;
+                    }
+                    var value = itemText(item);
+                    if (!value) continue;
+                    var indent = '';
+                    for (var d = 0; d < depth; d++) indent += '  ';
+                    var marker = '- ';
+                    if (owner && owner.tagName === 'OL') {
+                      var slot = null;
+                      for (var c = 0; c < counters.length; c++) {
+                        if (counters[c].list === owner) {
+                          slot = counters[c]; break;
+                        }
+                      }
+                      if (!slot) {
+                        var startAt = 1;
+                        if (owner.getAttribute) {
+                          var parsed = parseInt(
+                            owner.getAttribute('start'), 10);
+                          if (!isNaN(parsed)) startAt = parsed;
+                        }
+                        slot = {list: owner, next: startAt};
+                        counters.push(slot);
+                      }
+                      marker = slot.next + '. ';
+                      slot.next++;
+                    }
+                    lines.push(indent + marker + value);
+                  }
+                  if (!lines.length) return 'none';
+                  return 'list:' + lines.length + '\n' +
                     lines.join('\n');
                 },
                 newChat: function () {
