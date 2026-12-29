@@ -4,7 +4,9 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
 import android.app.DownloadManager
+import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -2855,8 +2857,15 @@ internal class KeypadLayer(
             // page asking for a place and no way to see why
             // nothing comes. Existing rows keep their places.
             R.string.keypad_menu_location to { showLocation() },
+            // Security keeps Location company at the end of
+            // Phone and system: whether a screen lock is set,
+            // whether fingerprint, face or iris unlock hardware
+            // is fitted, and whether phone storage is encrypted,
+            // instead of handing the phone over on a guess.
+            // Existing rows keep their places.
+            R.string.keypad_menu_security to { showSecurity() },
         )
-        // One hundred and twelve rows, plus up to three that only appear while
+        // One hundred and thirteen rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3035,6 +3044,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_accessibility,
                 R.string.keypad_menu_sensors,
                 R.string.keypad_menu_location,
+                R.string.keypad_menu_security,
             ),
         )
         // A row added later without a group must not become
@@ -6181,7 +6191,7 @@ internal class KeypadLayer(
         body.post { body.requestFocus() }
     }
 
-/**
+    /**
      * Menu Location: whether location is turned on on this
      * phone, whether GPS and network location providers are
      * fitted and turned on, and that MuseFlip does not share
@@ -6273,6 +6283,129 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_location_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Security: whether a screen lock is set on this
+     * phone and whether the phone is locked right now,
+     * whether fingerprint, face and iris unlock hardware are
+     * fitted, and whether phone storage is encrypted, in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. Handing the phone over, or leaving it somewhere,
+     * is otherwise a guess at whether a lock stands in the
+     * way. Nothing here asks for a PIN, pattern or password,
+     * tries a fingerprint, face or iris, unlocks anything or
+     * changes a setting; only the lock and fitted hardware
+     * are named, never a credential or a biometric record.
+     * Every lookup fails soft to unknown instead of closing
+     * the app over a status, and the text copied is the text
+     * shown.
+     */
+    private fun showSecurity() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun fitted(value: Boolean?): String = value?.let { isFitted ->
+            activity.getString(
+                if (isFitted) {
+                    R.string.keypad_sensors_present
+                } else {
+                    R.string.keypad_sensors_absent
+                }
+            )
+        } ?: unknown
+        val keyguard = runCatching {
+            activity.getSystemService(Context.KEYGUARD_SERVICE)
+                as? KeyguardManager
+        }.getOrNull()
+        val lockSet = runCatching {
+            when {
+                keyguard == null -> null
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                    keyguard.isDeviceSecure
+                else -> keyguard.isKeyguardSecure
+            }
+        }.getOrNull()
+        val lockedNow = runCatching {
+            keyguard?.isKeyguardLocked
+        }.getOrNull()
+        fun feature(name: String): Boolean? = runCatching {
+            activity.packageManager.hasSystemFeature(name)
+        }.getOrNull()
+        val policy = runCatching {
+            activity.getSystemService(Context.DEVICE_POLICY_SERVICE)
+                as? DevicePolicyManager
+        }.getOrNull()
+        val encryption = runCatching {
+            policy?.storageEncryptionStatus
+        }.getOrNull()?.let { status ->
+            activity.getString(
+                when (status) {
+                    DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE,
+                    DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_DEFAULT_KEY,
+                    DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_PER_USER ->
+                        R.string.keypad_security_encryption_on
+                    DevicePolicyManager.ENCRYPTION_STATUS_ACTIVATING ->
+                        R.string.keypad_security_encryption_activating
+                    DevicePolicyManager.ENCRYPTION_STATUS_INACTIVE ->
+                        R.string.keypad_security_encryption_off
+                    DevicePolicyManager.ENCRYPTION_STATUS_UNSUPPORTED ->
+                        R.string.keypad_security_encryption_unsupported
+                    else -> R.string.keypad_app_details_unknown
+                }
+            )
+        } ?: unknown
+        val details = activity.getString(
+            R.string.keypad_security_body,
+            lockSet?.let { isSet ->
+                activity.getString(
+                    if (isSet) {
+                        R.string.keypad_security_lock_set
+                    } else {
+                        R.string.keypad_security_lock_not_set
+                    }
+                )
+            } ?: unknown,
+            lockedNow?.let { isLocked ->
+                activity.getString(
+                    if (isLocked) {
+                        R.string.keypad_security_locked
+                    } else {
+                        R.string.keypad_security_not_locked
+                    }
+                )
+            } ?: unknown,
+            fitted(feature(PackageManager.FEATURE_FINGERPRINT)),
+            fitted(feature(PackageManager.FEATURE_FACE)),
+            fitted(feature(PackageManager.FEATURE_IRIS)),
+            encryption,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_security_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_security)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_security_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_security_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_security_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
