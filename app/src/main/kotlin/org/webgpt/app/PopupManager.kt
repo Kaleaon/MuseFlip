@@ -83,7 +83,6 @@ internal class PopupManager(private val activity: MainActivity) {
             domStorageEnabled = true
             databaseEnabled = true
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = true
             userAgentString = mainView.settings.userAgentString
             cacheMode = WebSettings.LOAD_DEFAULT
             // Same keypad zoom as the main view: menu Zoom in/out drives
@@ -122,6 +121,10 @@ internal class PopupManager(private val activity: MainActivity) {
             // page (see AutoplayMedia), so media in a popup
             // follows the same rule as media behind it.
             AutoplayMedia.applyTo(activity, this)
+            // Same remembered Pop-up windows choice as the main
+            // page (see PopupWindows), so a window opened from
+            // a popup follows the same rule as one behind it.
+            PopupWindows.applyTo(activity, this)
         }
 
         // Third-party cookies stay enabled here: the Muse sign-in redirect
@@ -238,6 +241,18 @@ internal class PopupManager(private val activity: MainActivity) {
     fun applyAutoplayMedia() {
         for (popup in views.toList()) {
             AutoplayMedia.applyTo(activity, popup.settings)
+        }
+    }
+
+    /**
+     * Applies a Pop-up windows toggle to every popup already
+     * created, so a sign-in popup opened afterwards and one
+     * still around follow the same window rule as the main
+     * page. A popup already open stays open until closed.
+     */
+    fun applyPopupWindows() {
+        for (popup in views.toList()) {
+            PopupWindows.applyTo(activity, popup.settings)
         }
     }
 

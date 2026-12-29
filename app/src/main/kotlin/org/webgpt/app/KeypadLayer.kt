@@ -2721,6 +2721,18 @@ internal class KeypadLayer(
             } else {
                 R.string.keypad_menu_autoplay_on
             }) to { toggleAutoplayMedia() },
+            // Pop-up windows on/off at the end of Page view,
+            // naming the state a press switches to like the rows
+            // above: on lets a page open a sign-in or share
+            // window by itself, off makes it wait for a press,
+            // for a page that keeps throwing windows up.
+            // Remembered (see PopupWindows); a window already
+            // open stays open until it is closed.
+            (if (PopupWindows.isEnabled(activity)) {
+                R.string.keypad_menu_popup_windows_off
+            } else {
+                R.string.keypad_menu_popup_windows_on
+            }) to { togglePopupWindows() },
             // Sign out: login is meant to persist across restarts, so
             // until now the only way out was clearing the app's
             // storage in Android Settings, which also throws away
@@ -2806,7 +2818,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_accessibility to { showAccessibility() },
         )
-        // One hundred and seven rows, plus up to three that only appear while
+        // One hundred and eight rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2934,6 +2946,8 @@ internal class KeypadLayer(
                 R.string.keypad_menu_fit_width_off,
                 R.string.keypad_menu_autoplay_on,
                 R.string.keypad_menu_autoplay_off,
+                R.string.keypad_menu_popup_windows_on,
+                R.string.keypad_menu_popup_windows_off,
             ),
             group(
                 R.string.keypad_menu_group_page,
@@ -3052,6 +3066,10 @@ internal class KeypadLayer(
                 listOf(R.string.keypad_menu_autoplay_off)
             R.string.keypad_menu_autoplay_off ->
                 listOf(R.string.keypad_menu_autoplay_on)
+            R.string.keypad_menu_popup_windows_on ->
+                listOf(R.string.keypad_menu_popup_windows_off)
+            R.string.keypad_menu_popup_windows_off ->
+                listOf(R.string.keypad_menu_popup_windows_on)
             else -> emptyList()
         }
 
@@ -3655,6 +3673,28 @@ internal class KeypadLayer(
             activity.getString(
                 if (enabled) R.string.keypad_autoplay_on
                 else R.string.keypad_autoplay_off
+            )
+        )
+    }
+
+    /**
+     * Menu Pop-up windows on / Pop-up windows off: flips the
+     * saved choice and applies it to the main page and every
+     * popup at once, with no reload, so a draft or half-finished
+     * sign-in survives. A window already open stays open until
+     * it is closed; the toast says so instead of claiming the
+     * screen cleared.
+     */
+    private fun togglePopupWindows() {
+        val enabled = PopupWindows.toggle(activity)
+        activity.webViewOrNull?.settings?.let { settings ->
+            PopupWindows.applyTo(activity, settings)
+        }
+        activity.popups.applyPopupWindows()
+        toast(
+            activity.getString(
+                if (enabled) R.string.keypad_popup_windows_on
+                else R.string.keypad_popup_windows_off
             )
         )
     }
@@ -4618,6 +4658,7 @@ internal class KeypadLayer(
             onOff(DarkPages.isEnabled(activity)),
             onOff(FitWidth.isEnabled(activity)),
             onOff(AutoplayMedia.isEnabled(activity)),
+            onOff(PopupWindows.isEnabled(activity)),
         )
         val body = scrollableDialogMessage(
             activity,

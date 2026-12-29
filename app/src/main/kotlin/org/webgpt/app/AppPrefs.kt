@@ -494,6 +494,37 @@ internal object AutoplayMedia {
 }
 
 /**
+ * Persisted pop-up-windows choice from the keypad menu. On is
+ * the default and what MuseFlip has always done: a page may
+ * open a window by itself, which sign-in and share flows rely
+ * on when the window follows a wait rather than a press. Off
+ * asks the WebView to let a page open a window only off a
+ * press, for a page that keeps throwing windows up unasked.
+ * Remembered across restarts and applied to the main page and
+ * every popup; a window already open stays open until it is
+ * closed, so toggling never drops a half-finished sign-in.
+ */
+internal object PopupWindows {
+    private const val PREF_KEY = "keypad_popup_windows"
+
+    fun isEnabled(context: Context): Boolean =
+        context.appPrefs.prefBoolean(PREF_KEY, true)
+
+    /** Flips and saves the choice; returns the new state. */
+    fun toggle(context: Context): Boolean {
+        val enabled = !isEnabled(context)
+        context.appPrefs.prefPutBoolean(PREF_KEY, enabled)
+        return enabled
+    }
+
+    /** Applies the saved choice to one view's settings. */
+    fun applyTo(context: Context, settings: WebSettings) {
+        settings.javaScriptCanOpenWindowsAutomatically =
+            isEnabled(context)
+    }
+}
+
+/**
  * Persisted keep-screen-on choice from the keypad menu. Off is the
  * default, so the phone's own screen timeout rules; on holds the
  * window awake (FLAG_KEEP_SCREEN_ON, no permission needed) while

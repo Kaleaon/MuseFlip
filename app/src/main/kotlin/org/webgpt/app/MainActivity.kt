@@ -701,7 +701,11 @@ class MainActivity : Activity() {
 
             // Needed so window.open() from sign-in and share menus reaches onCreateWindow.
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = true
+            // Remembered Pop-up windows choice from the keypad
+            // menu (see PopupWindows); on lets a page open a
+            // sign-in or share window by itself, off makes it
+            // wait for a press.
+            PopupWindows.applyTo(this@MainActivity, this)
 
             // Mobile by default; the menu's Desktop site toggle is
             // remembered, so a rebuilt WebView keeps the chosen form.
