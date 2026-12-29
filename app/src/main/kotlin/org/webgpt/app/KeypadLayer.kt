@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.print.PrintManager
 import android.provider.Settings
 import android.text.InputType
@@ -35,6 +36,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
 
 /**
  * D-pad / softkey layer for keypad phones (Schok SC3218: no touchscreen,
@@ -2744,8 +2749,14 @@ internal class KeypadLayer(
             // silent phone and a guess at which switch did it.
             // Existing rows keep their places.
             R.string.keypad_menu_sound to { showSound() },
+            // Date and time keeps Sound company at the end of App
+            // and account: what the phone thinks the time and time
+            // zone are, and whether they set themselves, instead of
+            // a sign-in or a message time that makes no sense and
+            // no way to see why. Existing rows keep their places.
+            R.string.keypad_menu_datetime to { showDateTime() },
         )
-        // One hundred and one rows, plus up to three that only appear while
+        // One hundred and two rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2901,6 +2912,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_battery,
                 R.string.keypad_menu_screen,
                 R.string.keypad_menu_sound,
+                R.string.keypad_menu_datetime,
             ),
         )
         // A row added later without a group must not become
@@ -5380,6 +5392,116 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_sound_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Date and time: what the phone thinks the date, time
+     * and time zone are, whether daylight saving is in force,
+     * whether the date, time and time zone set themselves,
+     * whether the clock runs 24-hour, which day the week starts
+     * on and how long the phone has been on, in one
+     * D-pad-scrollable dialog with Copy on the positive button.
+     * A sign-in that keeps failing or a message stamped hours
+     * out is otherwise a guess at which clock setting drifted.
+     * Nothing here changes a date or time setting. Every lookup
+     * fails soft to unknown instead of closing the app over a
+     * status, and the text copied is the text shown.
+     */
+    private fun showDateTime() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun text(id: Int): String = activity.getString(id)
+        fun onOff(value: Boolean?): String = value?.let { isOn ->
+            text(
+                if (isOn) {
+                    R.string.keypad_app_details_on
+                } else {
+                    R.string.keypad_app_details_off
+                }
+            )
+        } ?: unknown
+        val now = Date()
+        val zone = runCatching { TimeZone.getDefault() }.getOrNull()
+        val nowText = runCatching {
+            DateFormat.getDateTimeInstance(
+                DateFormat.MEDIUM,
+                DateFormat.MEDIUM,
+            ).format(now)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: unknown
+        val zoneText = runCatching { zone?.id }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: unknown
+        val daylight = runCatching { zone?.inDaylightTime(now) }.getOrNull()
+        fun automatic(name: String): Boolean? = runCatching {
+            when (
+                Settings.Global.getInt(
+                    activity.contentResolver,
+                    name,
+                    -1,
+                )
+            ) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
+        }.getOrNull()
+        val clock24 = runCatching {
+            android.text.format.DateFormat.is24HourFormat(activity)
+        }.getOrNull()
+        val firstDay = runCatching {
+            val day = Calendar.getInstance().firstDayOfWeek
+            java.text.DateFormatSymbols().weekdays.getOrNull(day)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: unknown
+        val uptime = runCatching {
+            val minutes = SystemClock.elapsedRealtime() / 60000L
+            if (minutes < 0L) {
+                null
+            } else {
+                activity.getString(
+                    R.string.keypad_datetime_uptime_value,
+                    minutes / 1440L,
+                    minutes % 1440L / 60L,
+                    minutes % 60L,
+                )
+            }
+        }.getOrNull() ?: unknown
+        val details = activity.getString(
+            R.string.keypad_datetime_body,
+            nowText,
+            zoneText,
+            onOff(daylight),
+            onOff(automatic(Settings.Global.AUTO_TIME)),
+            onOff(automatic(Settings.Global.AUTO_TIME_ZONE)),
+            onOff(clock24),
+            firstDay,
+            uptime,
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_datetime_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_datetime)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_datetime_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_datetime_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_datetime_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
