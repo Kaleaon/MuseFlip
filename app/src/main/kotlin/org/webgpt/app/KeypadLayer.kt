@@ -1777,6 +1777,60 @@ internal class KeypadLayer(
     }
 
     /**
+     * Menu Reading position: halfway through a long reply there
+     * is no scrollbar thumb worth squinting at on this screen,
+     * and no way to tell a page nearly done from one barely
+     * started. The helper only looks — it moves nothing and
+     * leaves the highlight where it is — and answers with how
+     * far through the page the scroll sits, plus the nearest
+     * heading at or above the top of the screen when there is
+     * one. A page that fits on one screen says so instead of
+     * inventing a percentage.
+     */
+    private fun readingPosition() {
+        val webView = activeView() ?: return
+        webView.evaluateJavascript(
+            HELPER_JS + "\nwindow.__flipgpt.readingPosition();"
+        ) { value ->
+            val result = parseJsString(value) ?: ""
+            when {
+                result == "fits" -> toast(
+                    activity.getString(R.string.keypad_reading_position_fits)
+                )
+                result.startsWith("pos:") -> {
+                    val rest = result.removePrefix("pos:")
+                    val percent = rest.substringBefore("|")
+                        .toIntOrNull()?.coerceIn(0, 100)
+                    val heading = rest.substringAfter("|", "").trim()
+                    when {
+                        percent == null -> toast(
+                            activity.getString(
+                                R.string.keypad_reading_position_none
+                            )
+                        )
+                        heading.isEmpty() -> toast(
+                            activity.getString(
+                                R.string.keypad_reading_position,
+                                percent,
+                            )
+                        )
+                        else -> toast(
+                            activity.getString(
+                                R.string.keypad_reading_position_heading,
+                                percent,
+                                heading,
+                            )
+                        )
+                    }
+                }
+                else -> toast(
+                    activity.getString(R.string.keypad_reading_position_none)
+                )
+            }
+        }
+    }
+
+    /**
      * Menu Previous/Next text box: a sign-in form is a row of
      * boxes (email, password, code) and stepping the highlight
      * through every link and button between them is the slow
@@ -2178,6 +2232,12 @@ internal class KeypadLayer(
             // by item to find where the next one starts.
             R.string.keypad_menu_prev_list to { jumpList(next = false) },
             R.string.keypad_menu_next_list to { jumpList(next = true) },
+            // Reading position keeps the jumps company at the end
+            // of Reading and finding: how far through the page
+            // the scroll sits, and under which heading, without
+            // a scrollbar thumb to squint at. It only looks;
+            // nothing moves.
+            R.string.keypad_menu_reading_position to { readingPosition() },
             // Center plays or pauses a highlighted player, but a
             // player playing off-highlight had no keypad stop short
             // of hunting it down; Play/pause leads the Player group,
@@ -2446,7 +2506,7 @@ internal class KeypadLayer(
             R.string.keypad_menu_settings to { openSettings() },
             R.string.keypad_menu_help to { showHelp() },
         )
-        // Eighty-nine rows, plus up to three that only appear while
+        // Ninety rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -2502,6 +2562,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_next_table,
                 R.string.keypad_menu_prev_list,
                 R.string.keypad_menu_next_list,
+                R.string.keypad_menu_reading_position,
                 R.string.keypad_menu_find,
                 R.string.keypad_menu_find_clear,
                 R.string.keypad_menu_bottom,
@@ -4295,7 +4356,7 @@ internal class KeypadLayer(
             (function () {
               // Guard names the newest helper function, so a page still
               // running an older install gets the current one on next key.
-              if (window.__flipgpt && window.__flipgpt.selectLine) return;
+              if (window.__flipgpt && window.__flipgpt.readingPosition) return;
               var cursor = null;
               // A cut waiting on the clipboard: cutText stashes what it
               // would remove, confirmCut removes it, cancelCut drops it.
@@ -4990,6 +5051,65 @@ internal class KeypadLayer(
                     name = name.slice(0, 79).trim() + '…';
                   }
                   return 'jumped:' + name;
+                },
+                // Menu Reading position: how far through the
+                // page the scroll sits, for a long reply with
+                // no scrollbar thumb worth squinting at. It
+                // reads the same scroller the D-pad drives
+                // (the largest one that can actually scroll)
+                // and only looks: nothing moves and the
+                // highlight stays where it is. The answer is
+                // the percent through that scroller, plus the
+                // nearest real heading at or above the top of
+                // the screen when there is one (page chrome
+                // headings in a header or sidebar never count,
+                // and the name is capped so the toast stays a
+                // name). A page that fits on one screen says
+                // 'fits' instead of inventing a percentage.
+                readingPosition: function () {
+                  var cands = scrollCandidates();
+                  var scroller = null;
+                  var max = 0;
+                  for (var j = 0; j < cands.length; j++) {
+                    var range = cands[j].scrollHeight -
+                      cands[j].clientHeight;
+                    if (range > 2) {
+                      scroller = cands[j];
+                      max = range;
+                      break;
+                    }
+                  }
+                  if (!scroller) return 'fits';
+                  var top = Math.max(0, Math.min(max,
+                    scroller.scrollTop || 0));
+                  var pct = Math.round(top / max * 100);
+                  var all = document.querySelectorAll(
+                    'h1,h2,h3,h4,h5,h6,[role="heading"]');
+                  var box = composer();
+                  var name = '';
+                  var nameTop = null;
+                  for (var i = 0; i < all.length; i++) {
+                    var el = all[i];
+                    if (!visible(el)) continue;
+                    if (el.closest &&
+                        el.closest('[aria-hidden="true"]')) continue;
+                    if (el.closest && el.closest(
+                        'nav,header,footer,aside,form')) continue;
+                    var text = (el.textContent || '')
+                      .replace(/\s+/g, ' ').trim();
+                    if (text.length < 2) continue;
+                    if (box && el.contains && el.contains(box)) continue;
+                    var headTop = el.getBoundingClientRect().top;
+                    if (headTop > 24) continue;
+                    if (nameTop === null || headTop > nameTop) {
+                      nameTop = headTop;
+                      name = text;
+                    }
+                  }
+                  if (name.length > 60) {
+                    name = name.slice(0, 59).trim() + '…';
+                  }
+                  return 'pos:' + pct + (name ? '|' + name : '');
                 },
                 // Menu Previous/Next text box: the same jump
                 // between the boxes that can be typed in, for
