@@ -12,6 +12,8 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -2847,8 +2849,14 @@ internal class KeypadLayer(
             // on motion, light or steps that can never come.
             // Existing rows keep their places.
             R.string.keypad_menu_sensors to { showSensors() },
+            // Location keeps Sensors company at the end of
+            // Phone and system: whether location is on and
+            // which providers this phone has, instead of a
+            // page asking for a place and no way to see why
+            // nothing comes. Existing rows keep their places.
+            R.string.keypad_menu_location to { showLocation() },
         )
-        // One hundred and eleven rows, plus up to three that only appear while
+        // One hundred and twelve rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3026,6 +3034,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_memory,
                 R.string.keypad_menu_accessibility,
                 R.string.keypad_menu_sensors,
+                R.string.keypad_menu_location,
             ),
         )
         // A row added later without a group must not become
@@ -6162,6 +6171,108 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_sensors_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+/**
+     * Menu Location: whether location is turned on on this
+     * phone, whether GPS and network location providers are
+     * fitted and turned on, and that MuseFlip does not share
+     * location with pages, in one D-pad-scrollable dialog
+     * with Copy on the positive button. A page asking for a
+     * place and getting nothing is otherwise a guess at a
+     * switch. Nothing here reads a position, asks for a
+     * location permission or changes a setting; only the
+     * switches and fitted providers are named. Every lookup
+     * fails soft to unknown instead of closing the app over
+     * a status, and the text copied is the text shown.
+     */
+    private fun showLocation() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        fun onOff(value: Boolean?): String = value?.let { isOn ->
+            activity.getString(
+                if (isOn) {
+                    R.string.keypad_location_on
+                } else {
+                    R.string.keypad_location_off
+                }
+            )
+        } ?: unknown
+        fun fitted(value: Boolean?): String = value?.let { isFitted ->
+            activity.getString(
+                if (isFitted) {
+                    R.string.keypad_sensors_present
+                } else {
+                    R.string.keypad_sensors_absent
+                }
+            )
+        } ?: unknown
+        val manager = runCatching {
+            activity.getSystemService(Context.LOCATION_SERVICE)
+                as? LocationManager
+        }.getOrNull()
+        val locationOn = runCatching {
+            when {
+                manager == null -> null
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
+                    manager.isLocationEnabled
+                else -> Settings.Secure.getInt(
+                    activity.contentResolver,
+                    Settings.Secure.LOCATION_MODE,
+                    Settings.Secure.LOCATION_MODE_OFF,
+                ) != Settings.Secure.LOCATION_MODE_OFF
+            }
+        }.getOrNull()
+        fun provider(name: String): String {
+            val providers = runCatching {
+                manager?.allProviders
+            }.getOrNull() ?: return unknown
+            if (name !in providers) {
+                return activity.getString(R.string.keypad_location_absent)
+            }
+            return onOff(
+                runCatching { manager?.isProviderEnabled(name) }.getOrNull()
+            )
+        }
+        fun feature(name: String): Boolean? = runCatching {
+            activity.packageManager.hasSystemFeature(name)
+        }.getOrNull()
+        val details = activity.getString(
+            R.string.keypad_location_body,
+            onOff(locationOn),
+            provider(LocationManager.GPS_PROVIDER),
+            provider(LocationManager.NETWORK_PROVIDER),
+            fitted(feature(PackageManager.FEATURE_LOCATION_GPS)),
+            fitted(feature(PackageManager.FEATURE_LOCATION_NETWORK)),
+            activity.getString(R.string.keypad_location_not_shared),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_location_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_location)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_location_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_location_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_location_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
