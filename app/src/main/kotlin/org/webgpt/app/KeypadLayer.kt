@@ -3234,12 +3234,12 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and forty-seven rows, plus up to three that only appear while
+        // One hundred and fifty-five rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
-        // sits in ten groups, so the main menu is nineteen rows and no
+        // sits in eleven groups, so the main menu is twenty rows and no
         // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
@@ -3394,16 +3394,6 @@ internal class KeypadLayer(
                 R.string.keypad_menu_settings,
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
-                R.string.keypad_menu_calendar_app,
-                R.string.keypad_menu_alarm_app,
-                R.string.keypad_menu_timer_app,
-                R.string.keypad_menu_voice_recorder_app,
-                R.string.keypad_menu_camera_app,
-                R.string.keypad_menu_video_camera_app,
-                R.string.keypad_menu_gallery_app,
-                R.string.keypad_menu_file_picker_app,
-                R.string.keypad_menu_document_picker_app,
-                R.string.keypad_menu_folder_picker_app,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -3472,6 +3462,28 @@ internal class KeypadLayer(
                 R.string.keypad_menu_contact_file_app,
                 R.string.keypad_menu_html_file_app,
                 R.string.keypad_menu_apk_file_app,
+            ),
+            // The device-app rows (which app answers for the
+            // calendar, camera, pickers and the like) filled App
+            // and account to the fifteen-row cap, and the last of
+            // them sat past the twelfth row, where no number key
+            // reaches. They sit in their own group now, in the
+            // same order, so every one of them carries a key and
+            // App and account is back to its five core rows. The
+            // group goes last so every group already on the main
+            // menu keeps its place and its key.
+            group(
+                R.string.keypad_menu_group_device_apps,
+                R.string.keypad_menu_calendar_app,
+                R.string.keypad_menu_alarm_app,
+                R.string.keypad_menu_timer_app,
+                R.string.keypad_menu_voice_recorder_app,
+                R.string.keypad_menu_camera_app,
+                R.string.keypad_menu_video_camera_app,
+                R.string.keypad_menu_gallery_app,
+                R.string.keypad_menu_file_picker_app,
+                R.string.keypad_menu_document_picker_app,
+                R.string.keypad_menu_folder_picker_app,
             ),
         )
         // A row added later without a group must not become
