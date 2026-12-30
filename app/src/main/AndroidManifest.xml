@@ -323,6 +323,15 @@
             <action android:name="android.intent.action.PICK"/>
             <data android:mimeType="image/*"/>
         </intent>
+        <!-- File picker app status counts apps that can
+             pick a file to attach without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT"/>
+            <category android:name="android.intent.category.OPENABLE"/>
+            <data android:mimeType="*/*"/>
+        </intent>
     </queries>
 
     <application
