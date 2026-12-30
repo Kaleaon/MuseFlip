@@ -224,6 +224,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
         </intent>
+        <!-- Document app status counts apps that can open
+             a document without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+        </intent>
     </queries>
 
     <application
