@@ -178,6 +178,13 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="image/*"/>
         </intent>
+        <!-- Audio app status counts apps that can play an
+             audio file without naming them; Android 11+
+             package visibility would hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="audio/*"/>
+        </intent>
     </queries>
 
     <application
