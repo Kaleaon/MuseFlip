@@ -2790,8 +2790,9 @@ internal class KeypadLayer(
             // wrong app with no way to see which default did
             // it. Existing rows keep their places.
             R.string.keypad_menu_calendar_app to { showCalendarApp() },
-            // PDF app keeps Calendar app company at the end
-            // of App and account: how many apps could open
+            // PDF app leads File apps, the group the
+            // file-type app rows moved to when App and
+            // account filled again: how many apps could open
             // a PDF file, whether MuseFlip is among them
             // and where a PDF file would open, instead of
             // a downloaded PDF landing nowhere or in the
@@ -2799,7 +2800,7 @@ internal class KeypadLayer(
             // did it. Existing rows keep their places.
             R.string.keypad_menu_pdf_app to { showPdfApp() },
             // Image app keeps PDF app company at the end
-            // of App and account: how many apps could open
+            // of File apps: how many apps could open
             // an image file, whether MuseFlip is among them
             // and where an image file would open, instead of
             // a downloaded or shared image landing nowhere or
@@ -2807,7 +2808,7 @@ internal class KeypadLayer(
             // default did it. Existing rows keep their places.
             R.string.keypad_menu_image_app to { showImageApp() },
             // Audio app keeps Image app company at the end
-            // of App and account: how many apps could play
+            // of File apps: how many apps could play
             // an audio file, whether MuseFlip is among them
             // and where an audio file would open, instead of
             // a downloaded or shared recording landing
@@ -2816,7 +2817,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_audio_app to { showAudioApp() },
             // Video app keeps Audio app company at the end
-            // of App and account: how many apps could play
+            // of File apps: how many apps could play
             // a video file, whether MuseFlip is among them
             // and where a video file would open, instead of
             // a downloaded or shared video landing nowhere
@@ -2825,7 +2826,7 @@ internal class KeypadLayer(
             // places.
             R.string.keypad_menu_video_app to { showVideoApp() },
             // Text file app keeps Video app company at the
-            // end of App and account: how many apps could
+            // end of File apps: how many apps could
             // open a text file, whether MuseFlip is among
             // them and where a text file would open, instead
             // of a downloaded or shared text file landing
@@ -2834,7 +2835,7 @@ internal class KeypadLayer(
             // their places.
             R.string.keypad_menu_text_file_app to { showTextFileApp() },
             // Archive app keeps Text file app company at the
-            // end of App and account: how many apps could
+            // end of File apps: how many apps could
             // open a zip archive, whether MuseFlip is among
             // them and where a zip archive would open,
             // instead of a downloaded or shared zip archive
@@ -2843,7 +2844,7 @@ internal class KeypadLayer(
             // keep their places.
             R.string.keypad_menu_archive_app to { showArchiveApp() },
             // E-book app keeps Archive app company at the
-            // end of App and account: how many apps could
+            // end of File apps: how many apps could
             // open an e-book, whether MuseFlip is among
             // them and where an e-book would open, instead
             // of a downloaded or shared e-book landing
@@ -2852,7 +2853,7 @@ internal class KeypadLayer(
             // keep their places.
             R.string.keypad_menu_ebook_app to { showEbookApp() },
             // Spreadsheet app keeps E-book app company at
-            // the end of App and account: how many apps
+            // the end of File apps: how many apps
             // could open a spreadsheet, whether MuseFlip
             // is among them and where a spreadsheet would
             // open, instead of a downloaded or shared
@@ -2861,7 +2862,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_spreadsheet_app to { showSpreadsheetApp() },
             // Document app keeps Spreadsheet app company at
-            // the end of App and account: how many apps
+            // the end of File apps: how many apps
             // could open a document, whether MuseFlip is
             // among them and where a document would open,
             // instead of a downloaded or shared document
@@ -2869,6 +2870,15 @@ internal class KeypadLayer(
             // way to see which default did it. Existing
             // rows keep their places.
             R.string.keypad_menu_document_app to { showDocumentApp() },
+            // Presentation app keeps Document app company at
+            // the end of File apps: how many apps could open
+            // a presentation, whether MuseFlip is among
+            // them and where a presentation would open,
+            // instead of a downloaded or shared presentation
+            // landing nowhere or in the wrong app with no
+            // way to see which default did it. Existing rows
+            // keep their places.
+            R.string.keypad_menu_presentation_app to { showPresentationApp() },
             // Notifications leads App services, the group the
             // service-status rows moved to when App and account
             // filled again: whether MuseFlip may post
@@ -3097,12 +3107,12 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and forty rows, plus up to three that only appear while
+        // One hundred and forty-one rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
         // so number-key habits keep working; everything after them
-        // sits in nine groups, so the main menu is eighteen rows and no
+        // sits in ten groups, so the main menu is nineteen rows and no
         // group is longer than fifteen. Picking a leaf row remembers
         // it (see lastMenuRow): the menu reopens on its group and the
         // group reopens on the row, so a repeat action is Center
@@ -3258,15 +3268,6 @@ internal class KeypadLayer(
                 R.string.keypad_menu_help,
                 R.string.keypad_menu_app_details,
                 R.string.keypad_menu_calendar_app,
-                R.string.keypad_menu_pdf_app,
-                R.string.keypad_menu_image_app,
-                R.string.keypad_menu_audio_app,
-                R.string.keypad_menu_video_app,
-                R.string.keypad_menu_text_file_app,
-                R.string.keypad_menu_archive_app,
-                R.string.keypad_menu_ebook_app,
-                R.string.keypad_menu_spreadsheet_app,
-                R.string.keypad_menu_document_app,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -3312,6 +3313,24 @@ internal class KeypadLayer(
                 R.string.keypad_menu_phone_app,
                 R.string.keypad_menu_text_message_app,
                 R.string.keypad_menu_maps_app,
+            ),
+            // The file-type app rows outgrew App and account
+            // (fifteen rows, at the cap once more), so they
+            // sit in their own group. It goes last so every
+            // group already on the main menu keeps its place
+            // and its key.
+            group(
+                R.string.keypad_menu_group_file_apps,
+                R.string.keypad_menu_pdf_app,
+                R.string.keypad_menu_image_app,
+                R.string.keypad_menu_audio_app,
+                R.string.keypad_menu_video_app,
+                R.string.keypad_menu_text_file_app,
+                R.string.keypad_menu_archive_app,
+                R.string.keypad_menu_ebook_app,
+                R.string.keypad_menu_spreadsheet_app,
+                R.string.keypad_menu_document_app,
+                R.string.keypad_menu_presentation_app,
             ),
         )
         // A row added later without a group must not become
@@ -9117,7 +9136,7 @@ internal class KeypadLayer(
         val documentIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(
                 Uri.parse("content://org.museflip.app/document.docx"),
-                "application/vnd.openxmlformats-officedocument.documentml.sheet",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
             addCategory(Intent.CATEGORY_DEFAULT)
         }
@@ -9186,6 +9205,107 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_document_app_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+
+    /**
+     * Menu Presentation app: how many apps could open a
+     * presentation, whether MuseFlip is among them, and
+     * where a presentation would open -- MuseFlip, asks
+     * each time, another app, or no app at all -- in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. A downloaded or shared presentation landing
+     * nowhere, or in an app never chosen, is otherwise a
+     * guess about which default Android holds. Nothing
+     * here opens, downloads or edits a presentation,
+     * opens another app, asks Android to choose, or
+     * changes a default; other apps are counted once by
+     * package, never named. Every lookup fails soft to
+     * unknown instead of closing the app over a status,
+     * and the text copied is the text shown.
+     */
+    private fun showPresentationApp() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val presentationIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                Uri.parse("content://org.museflip.app/presentation.pptx"),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+            addCategory(Intent.CATEGORY_DEFAULT)
+        }
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                presentationIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_presentation_app_yes
+                false -> R.string.keypad_presentation_app_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    presentationIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_presentation_app_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_presentation_app_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_presentation_app_asks
+                    else -> R.string.keypad_presentation_app_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_presentation_app_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_presentation_app_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_presentation_app_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_presentation_app)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_presentation_app_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_presentation_app_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_presentation_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
