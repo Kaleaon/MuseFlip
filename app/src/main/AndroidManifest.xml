@@ -171,6 +171,13 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="application/pdf"/>
         </intent>
+        <!-- Image app status counts apps that can open an
+             image file without naming them; Android 11+
+             package visibility would hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="image/*"/>
+        </intent>
     </queries>
 
     <application
