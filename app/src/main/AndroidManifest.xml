@@ -248,6 +248,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="text/csv"/>
         </intent>
+        <!-- Calendar file app status counts apps that
+             can open a calendar file without naming
+             them; Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="text/calendar"/>
+        </intent>
     </queries>
 
     <application
