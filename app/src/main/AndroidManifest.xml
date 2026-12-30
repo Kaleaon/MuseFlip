@@ -201,6 +201,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Archive app status counts apps that can open a
+             zip archive without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/zip"/>
+        </intent>
     </queries>
 
     <application
