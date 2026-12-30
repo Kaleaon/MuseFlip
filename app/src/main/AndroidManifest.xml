@@ -348,6 +348,14 @@
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT_TREE"/>
         </intent>
+        <!-- Music app status counts apps that can play
+             music without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_MUSIC"/>
+        </intent>
     </queries>
 
     <application
