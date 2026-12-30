@@ -193,6 +193,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="video/*"/>
         </intent>
+        <!-- Text file app status counts apps that can open a
+             text file without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
     </queries>
 
     <application

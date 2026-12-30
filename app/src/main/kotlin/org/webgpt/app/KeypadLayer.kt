@@ -2824,6 +2824,15 @@ internal class KeypadLayer(
             // default did it. Existing rows keep their
             // places.
             R.string.keypad_menu_video_app to { showVideoApp() },
+            // Text file app keeps Video app company at the
+            // end of App and account: how many apps could
+            // open a text file, whether MuseFlip is among
+            // them and where a text file would open, instead
+            // of a downloaded or shared text file landing
+            // nowhere or in the wrong app with no way to
+            // see which default did it. Existing rows keep
+            // their places.
+            R.string.keypad_menu_text_file_app to { showTextFileApp() },
             // Notifications leads App services, the group the
             // service-status rows moved to when App and account
             // filled again: whether MuseFlip may post
@@ -3052,7 +3061,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and thirty-five rows, plus up to three that only appear while
+        // One hundred and thirty-six rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3217,6 +3226,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_image_app,
                 R.string.keypad_menu_audio_app,
                 R.string.keypad_menu_video_app,
+                R.string.keypad_menu_text_file_app,
             ),
             // The phone-status rows outgrew App and account
             // (fifteen rows, at the cap), so they sit in their
@@ -8635,6 +8645,107 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_video_app_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Menu Text file app: how many apps could open a
+     * text file, whether MuseFlip is among them, and
+     * where a text file would open -- MuseFlip, asks each
+     * time, another app, or no app at all -- in one
+     * D-pad-scrollable dialog with Copy on the positive
+     * button. A downloaded or shared text file landing nowhere,
+     * or in
+     * an app never chosen, is otherwise a guess about
+     * which default Android holds. Nothing here opens, downloads
+     * or edits a text file, opens another app, asks
+     * Android to choose, or changes a default; other
+     * apps are counted once by package, never named.
+     * Every lookup fails soft to unknown instead of
+     * closing the app over a status, and the text
+     * copied is the text shown.
+     */
+    private fun showTextFileApp() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val textFileIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                Uri.parse("content://org.museflip.app/notes.txt"),
+                "text/plain",
+            )
+            addCategory(Intent.CATEGORY_DEFAULT)
+        }
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                textFileIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_text_file_app_yes
+                false -> R.string.keypad_text_file_app_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    textFileIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_text_file_app_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_text_file_app_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_text_file_app_asks
+                    else -> R.string.keypad_text_file_app_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_text_file_app_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_text_file_app_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_text_file_app_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_text_file_app)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_text_file_app_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_text_file_app_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_text_file_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
