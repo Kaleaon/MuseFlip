@@ -287,6 +287,13 @@
         <intent>
             <action android:name="android.intent.action.SET_ALARM"/>
         </intent>
+        <!-- Timer app status counts apps that can set
+             a timer without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER"/>
+        </intent>
     </queries>
 
     <application
