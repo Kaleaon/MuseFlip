@@ -2872,13 +2872,22 @@ internal class KeypadLayer(
             // with no way to see which default did it.
             // Existing rows keep their places.
             R.string.keypad_menu_folder_picker_app to { showFolderPickerApp() },
-            // Music app ends Device apps: how many apps
-            // could play music, whether MuseFlip is among
-            // them and where music would open, instead of
-            // a music request landing nowhere or in the
-            // wrong app with no way to see which default
-            // did it. Existing rows keep their places.
+            // Music app keeps Folder picker app company
+            // in Device apps: how many apps could play
+            // music, whether MuseFlip is among them and
+            // where music would open, instead of a music
+            // request landing nowhere or in the wrong app
+            // with no way to see which default did it.
+            // Existing rows keep their places.
             R.string.keypad_menu_music_app to { showMusicApp() },
+            // Calculator app ends Device apps: how many
+            // apps could do sums, whether MuseFlip is
+            // among them and where a calculator would
+            // open, instead of a sums request landing
+            // nowhere or in the wrong app with no way to
+            // see which default did it. Existing rows
+            // keep their places.
+            R.string.keypad_menu_calculator_app to { showCalculatorApp() },
             // PDF app leads File apps, the group the
             // file-type app rows moved to when App and
             // account filled again: how many apps could open
@@ -3241,7 +3250,7 @@ internal class KeypadLayer(
             // Existing rows keep their places.
             R.string.keypad_menu_camera to { showCamera() },
         )
-        // One hundred and fifty-six rows, plus up to three that only appear while
+        // One hundred and fifty-seven rows, plus up to three that only appear while
         // they apply (Clear find, Reset text size, Stop loading), was
         // one long D-pad walk even with wrap and paging. The first
         // nine everyday rows stay exactly where they were, numbered,
@@ -3492,6 +3501,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_document_picker_app,
                 R.string.keypad_menu_folder_picker_app,
                 R.string.keypad_menu_music_app,
+                R.string.keypad_menu_calculator_app,
             ),
         )
         // A row added later without a group must not become
@@ -10920,6 +10930,101 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_music_app_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+    /**
+     * Calculator app status: how many apps could
+     * do sums, whether MuseFlip is among them,
+     * and where a calculator would open -- MuseFlip, asks each
+     * time, another app, or no app at all -- in one
+     * D-pad-scrollable dialog with Copy on the
+     * positive button. A sums request landing
+     * nowhere, or in an app never chosen, is
+     * otherwise a guess about which default Android
+     * holds. Nothing here does sums, opens another
+     * app, asks Android to choose, or changes a
+     * default; other apps are counted once by
+     * package, never named. Every lookup fails soft
+     * to unknown instead of closing the app over a
+     * status, and the text copied is the text shown.
+     */
+    private fun showCalculatorApp() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val calculatorIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_APP_CALCULATOR)
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                calculatorIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_calculator_app_yes
+                false -> R.string.keypad_calculator_app_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    calculatorIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_calculator_app_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_calculator_app_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_calculator_app_asks
+                    else -> R.string.keypad_calculator_app_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_calculator_app_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_calculator_app_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_calculator_app_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_calculator_app)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_calculator_app_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_calculator_app_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_calculator_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
