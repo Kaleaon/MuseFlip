@@ -294,6 +294,13 @@
         <intent>
             <action android:name="android.intent.action.SET_TIMER"/>
         </intent>
+        <!-- Voice recorder app status counts apps that
+             can record a voice note without naming them;
+             Android 11+ package visibility would hide them
+             without this. -->
+        <intent>
+            <action android:name="android.provider.MediaStore.RECORD_SOUND"/>
+        </intent>
     </queries>
 
     <application
