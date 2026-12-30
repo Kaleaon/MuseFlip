@@ -272,6 +272,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="text/html"/>
         </intent>
+        <!-- APK file app status counts apps that
+             can open an APK file without naming
+             them; Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/vnd.android.package-archive"/>
+        </intent>
     </queries>
 
     <application
