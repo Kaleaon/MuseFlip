@@ -301,6 +301,13 @@
         <intent>
             <action android:name="android.provider.MediaStore.RECORD_SOUND"/>
         </intent>
+        <!-- Camera app status counts apps that can
+             take a photo without naming them; Android
+             11+ package visibility would hide them
+             without this. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
     </queries>
 
     <application
