@@ -372,6 +372,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_CONTACTS"/>
         </intent>
+        <!-- Browser app status counts apps that can
+             browse the web without naming them; Android
+             11+ package visibility would hide them
+             without this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_BROWSER"/>
+        </intent>
     </queries>
 
     <application
