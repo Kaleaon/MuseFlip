@@ -264,6 +264,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="text/vcard"/>
         </intent>
+        <!-- HTML file app status counts apps that
+             can open an HTML file without naming
+             them; Android 11+ package visibility
+             would hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="text/html"/>
+        </intent>
     </queries>
 
     <application
