@@ -308,6 +308,13 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>
         </intent>
+        <!-- Video camera app status counts apps that
+             can record a video without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE"/>
+        </intent>
     </queries>
 
     <application
