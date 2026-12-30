@@ -280,6 +280,13 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="application/vnd.android.package-archive"/>
         </intent>
+        <!-- Alarm app status counts apps that can set
+             an alarm without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM"/>
+        </intent>
     </queries>
 
     <application
