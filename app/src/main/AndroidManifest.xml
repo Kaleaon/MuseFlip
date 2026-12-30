@@ -364,6 +364,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_CALCULATOR"/>
         </intent>
+        <!-- Contacts app status counts apps that can
+             show contacts without naming them; Android
+             11+ package visibility would hide them
+             without this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_CONTACTS"/>
+        </intent>
     </queries>
 
     <application

@@ -2880,14 +2880,23 @@ internal class KeypadLayer(
             // with no way to see which default did it.
             // Existing rows keep their places.
             R.string.keypad_menu_music_app to { showMusicApp() },
-            // Calculator app ends Device apps: how many
-            // apps could do sums, whether MuseFlip is
-            // among them and where a calculator would
-            // open, instead of a sums request landing
+            // Calculator app keeps Music app company
+            // in Device apps: how many apps could do
+            // sums, whether MuseFlip is among them and
+            // where a calculator would open, instead of
+            // a sums request landing nowhere or in the
+            // wrong app with no way to see which
+            // default did it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_calculator_app to { showCalculatorApp() },
+            // Contacts app ends Device apps: how many
+            // apps could show contacts, whether MuseFlip
+            // is among them and where contacts would
+            // open, instead of a contacts request landing
             // nowhere or in the wrong app with no way to
             // see which default did it. Existing rows
             // keep their places.
-            R.string.keypad_menu_calculator_app to { showCalculatorApp() },
+            R.string.keypad_menu_contacts_app to { showContactsApp() },
             // PDF app leads File apps, the group the
             // file-type app rows moved to when App and
             // account filled again: how many apps could open
@@ -3502,6 +3511,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_folder_picker_app,
                 R.string.keypad_menu_music_app,
                 R.string.keypad_menu_calculator_app,
+                R.string.keypad_menu_contacts_app,
             ),
         )
         // A row added later without a group must not become
@@ -11025,6 +11035,102 @@ internal class KeypadLayer(
                 )
             }
             .setNegativeButton(R.string.keypad_calculator_app_ok, null)
+            .showOrNull()
+            // 1 copies and 2 closes, matching the numbers in the
+            // button labels; right softkey still cancels.
+            ?.buttonsByNumber(
+                DialogInterface.BUTTON_POSITIVE,
+                DialogInterface.BUTTON_NEGATIVE,
+            ) ?: run { dialogFailed(); return }
+        body.post { body.requestFocus() }
+    }
+
+
+    /**
+     * Contacts app status: how many apps could
+     * show contacts, whether MuseFlip is among
+     * them, and where contacts would open -- MuseFlip, asks each
+     * time, another app, or no app at all -- in one
+     * D-pad-scrollable dialog with Copy on the
+     * positive button. A contacts request landing
+     * nowhere, or in an app never chosen, is
+     * otherwise a guess about which default Android
+     * holds. Nothing here shows contacts, opens another
+     * app, asks Android to choose, or changes a
+     * default; other apps are counted once by
+     * package, never named. Every lookup fails soft
+     * to unknown instead of closing the app over a
+     * status, and the text copied is the text shown.
+     */
+    private fun showContactsApp() {
+        val unknown = activity.getString(R.string.keypad_app_details_unknown)
+        val contactsIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_APP_CONTACTS)
+        val receivers = runCatching {
+            activity.packageManager.queryIntentActivities(
+                contactsIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            ).mapNotNull { it.activityInfo?.packageName }.distinct()
+        }.getOrNull()
+        val count = receivers?.size?.toString() ?: unknown
+        val own = activity.getString(
+            when (receivers?.contains(activity.packageName)) {
+                true -> R.string.keypad_contacts_app_yes
+                false -> R.string.keypad_contacts_app_no
+                null -> R.string.keypad_app_details_unknown
+            }
+        )
+        val destination = run {
+            val lookup = runCatching {
+                activity.packageManager.resolveActivity(
+                    contactsIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            if (lookup.isFailure) return@run unknown
+            val resolved = lookup.getOrNull()
+                ?: return@run activity.getString(
+                    R.string.keypad_contacts_app_none
+                )
+            val info = resolved.activityInfo ?: return@run unknown
+            activity.getString(
+                when {
+                    info.packageName == activity.packageName ->
+                        R.string.keypad_contacts_app_museflip
+                    info.packageName == "android" ||
+                        info.name == "android.app.ResolverActivity" ->
+                        R.string.keypad_contacts_app_asks
+                    else -> R.string.keypad_contacts_app_another
+                }
+            )
+        }
+        val details = activity.getString(
+            R.string.keypad_contacts_app_body,
+            count,
+            own,
+            destination,
+            activity.getString(R.string.keypad_contacts_app_not_named),
+        )
+        val body = scrollableDialogMessage(
+            activity,
+            details + "\n\n" +
+                activity.getString(R.string.keypad_contacts_app_hint),
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.keypad_menu_contacts_app)
+            .setView(body)
+            .setPositiveButton(R.string.keypad_contacts_app_copy) { _, _ ->
+                toast(
+                    activity.getString(
+                        if (activity.copyText(details)) {
+                            R.string.keypad_contacts_app_copied
+                        } else {
+                            R.string.keypad_copy_failed
+                        }
+                    )
+                )
+            }
+            .setNegativeButton(R.string.keypad_contacts_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.
