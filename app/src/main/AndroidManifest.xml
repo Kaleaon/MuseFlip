@@ -341,6 +341,13 @@
             <category android:name="android.intent.category.OPENABLE"/>
             <data android:mimeType="*/*"/>
         </intent>
+        <!-- Folder picker app status counts apps that
+             can pick a folder without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE"/>
+        </intent>
     </queries>
 
     <application
