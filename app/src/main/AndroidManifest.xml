@@ -332,6 +332,15 @@
             <category android:name="android.intent.category.OPENABLE"/>
             <data android:mimeType="*/*"/>
         </intent>
+        <!-- Document picker app status counts apps that
+             can pick a document without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT"/>
+            <category android:name="android.intent.category.OPENABLE"/>
+            <data android:mimeType="*/*"/>
+        </intent>
     </queries>
 
     <application
