@@ -185,6 +185,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="audio/*"/>
         </intent>
+        <!-- Video app status counts apps that can play a
+             video file without naming them; Android 11+
+             package visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="video/*"/>
+        </intent>
     </queries>
 
     <application
