@@ -240,6 +240,14 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
         </intent>
+        <!-- CSV file app status counts apps that can
+             open a CSV file without naming them;
+             Android 11+ package visibility would hide
+             them without this. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="text/csv"/>
+        </intent>
     </queries>
 
     <application
