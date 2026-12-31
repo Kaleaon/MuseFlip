@@ -412,6 +412,13 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_FILES"/>
         </intent>
+        <!-- Web search app status counts apps that
+             can search the web without naming them;
+             Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH"/>
+        </intent>
     </queries>
 
     <application
