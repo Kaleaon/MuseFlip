@@ -404,6 +404,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_FITNESS"/>
         </intent>
+        <!-- Files app status counts apps that can
+             browse and manage files without naming
+             them; Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_FILES"/>
+        </intent>
     </queries>
 
     <application
