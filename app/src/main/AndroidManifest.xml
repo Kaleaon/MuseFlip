@@ -388,6 +388,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_MARKET"/>
         </intent>
+        <!-- Weather app status counts apps that can
+             show the weather without naming them;
+             Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_WEATHER"/>
+        </intent>
     </queries>
 
     <application
