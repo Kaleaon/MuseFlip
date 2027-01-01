@@ -2954,6 +2954,15 @@ internal class KeypadLayer(
             // to see which default did it. Existing
             // rows keep their places.
             R.string.keypad_menu_web_search_app to { showWebSearchApp() },
+            // Assist app keeps Web search app company
+            // in More device apps: how many apps could
+            // assist you, whether MuseFlip is among
+            // them and where assist would open, instead
+            // of an assist request landing nowhere or
+            // in the wrong app with no way to see which
+            // default did it. Existing rows keep their
+            // places.
+            R.string.keypad_menu_assist_app to { showAssistApp() },
             // PDF app leads File apps, the group the
             // file-type app rows moved to when App and
             // account filled again: how many apps could open
@@ -3585,6 +3594,7 @@ internal class KeypadLayer(
                 R.string.keypad_menu_fitness_app,
                 R.string.keypad_menu_files_app,
                 R.string.keypad_menu_web_search_app,
+                R.string.keypad_menu_assist_app,
             ),
         )
         // A row added later without a group must not become
@@ -11408,90 +11418,90 @@ internal class KeypadLayer(
     }
 
     /**
-     * Web search app status: how many apps could
-     * search the web, whether MuseFlip is among
-     * them, and where a web search would open --
+     * Assist app status: how many apps could
+     * assist you, whether MuseFlip is among
+     * them, and where assist would open --
      * MuseFlip, asks each time, another app, or no
      * app at all -- in one D-pad-scrollable dialog
-     * with Copy on the positive button. A web
-     * search landing nowhere, or in an app never
+     * with Copy on the positive button. An assist
+     * request landing nowhere, or in an app never
      * chosen, is otherwise a guess about which
-     * default Android holds. Nothing here searches
-     * the web, opens another app, asks Android to
+     * default Android holds. Nothing here assists
+     * you, opens another app, asks Android to
      * choose, or changes a default; other apps are
      * counted once by package, never named. Every
      * lookup fails soft to unknown instead of
      * closing the app over a status, and the text
      * copied is the text shown.
      */
-    private fun showWebSearchApp() {
+    private fun showAssistApp() {
         val unknown = activity.getString(R.string.keypad_app_details_unknown)
-        val searchIntent = Intent(Intent.ACTION_WEB_SEARCH)
+        val assistIntent = Intent(Intent.ACTION_ASSIST)
         val receivers = runCatching {
             activity.packageManager.queryIntentActivities(
-                searchIntent,
+                assistIntent,
                 PackageManager.MATCH_DEFAULT_ONLY,
             ).mapNotNull { it.activityInfo?.packageName }.distinct()
         }.getOrNull()
         val count = receivers?.size?.toString() ?: unknown
         val own = activity.getString(
             when (receivers?.contains(activity.packageName)) {
-                true -> R.string.keypad_web_search_app_yes
-                false -> R.string.keypad_web_search_app_no
+                true -> R.string.keypad_assist_app_yes
+                false -> R.string.keypad_assist_app_no
                 null -> R.string.keypad_app_details_unknown
             }
         )
         val destination = run {
             val lookup = runCatching {
                 activity.packageManager.resolveActivity(
-                    searchIntent,
+                    assistIntent,
                     PackageManager.MATCH_DEFAULT_ONLY,
                 )
             }
             if (lookup.isFailure) return@run unknown
             val resolved = lookup.getOrNull()
                 ?: return@run activity.getString(
-                    R.string.keypad_web_search_app_none
+                    R.string.keypad_assist_app_none
                 )
             val info = resolved.activityInfo ?: return@run unknown
             activity.getString(
                 when {
                     info.packageName == activity.packageName ->
-                        R.string.keypad_web_search_app_museflip
+                        R.string.keypad_assist_app_museflip
                     info.packageName == "android" ||
                         info.name == "android.app.ResolverActivity" ->
-                        R.string.keypad_web_search_app_asks
-                    else -> R.string.keypad_web_search_app_another
+                        R.string.keypad_assist_app_asks
+                    else -> R.string.keypad_assist_app_another
                 }
             )
         }
         val details = activity.getString(
-            R.string.keypad_web_search_app_body,
+            R.string.keypad_assist_app_body,
             count,
             own,
             destination,
-            activity.getString(R.string.keypad_web_search_app_not_named),
+            activity.getString(R.string.keypad_assist_app_not_named),
         )
         val body = scrollableDialogMessage(
             activity,
             details + "\n\n" +
-                activity.getString(R.string.keypad_web_search_app_hint),
+                activity.getString(R.string.keypad_assist_app_hint),
         )
         MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.keypad_menu_web_search_app)
+            .setTitle(R.string.keypad_menu_assist_app)
             .setView(body)
-            .setPositiveButton(R.string.keypad_web_search_app_copy) { _, _ ->
+            .setPositiveButton(R.string.keypad_assist_app_copy) { _, _ ->
                 toast(
                     activity.getString(
                         if (activity.copyText(details)) {
-                            R.string.keypad_web_search_app_copied
+                            R.string.keypad_assist_app_copied
                         } else {
                             R.string.keypad_copy_failed
                         }
                     )
                 )
             }
-            .setNegativeButton(R.string.keypad_web_search_app_ok, null)
+            .setNegativeButton(R.string.keypad_assist_app_ok, null)
             .showOrNull()
             // 1 copies and 2 closes, matching the numbers in the
             // button labels; right softkey still cancels.

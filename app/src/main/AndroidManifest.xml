@@ -419,6 +419,13 @@
         <intent>
             <action android:name="android.intent.action.WEB_SEARCH"/>
         </intent>
+        <!-- Assist app status counts apps that can
+             assist you without naming them;
+             Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.ASSIST"/>
+        </intent>
     </queries>
 
     <application
