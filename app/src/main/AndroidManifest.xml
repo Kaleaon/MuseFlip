@@ -434,6 +434,14 @@
         <intent>
             <action android:name="android.intent.action.VOICE_COMMAND"/>
         </intent>
+        <!-- Messaging app status counts apps that
+             can show your messages without naming
+             them; Android 11+ package visibility
+             would hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_MESSAGING"/>
+        </intent>
     </queries>
 
     <application
