@@ -449,6 +449,13 @@
         <intent>
             <action android:name="android.intent.action.DEFINE"/>
         </intent>
+        <!-- Translate app status counts apps that
+             can translate text without naming them;
+             Android 11+ package visibility would
+             hide them without this. -->
+        <intent>
+            <action android:name="android.intent.action.TRANSLATE"/>
+        </intent>
     </queries>
 
     <application
