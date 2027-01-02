@@ -426,6 +426,14 @@
         <intent>
             <action android:name="android.intent.action.ASSIST"/>
         </intent>
+        <!-- Voice command app status counts apps
+             that can take a voice command without
+             naming them; Android 11+ package
+             visibility would hide them without
+             this. -->
+        <intent>
+            <action android:name="android.intent.action.VOICE_COMMAND"/>
+        </intent>
     </queries>
 
     <application
